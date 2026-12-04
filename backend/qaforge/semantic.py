@@ -36,9 +36,11 @@ def inspect_dialog(page, base, responses, errors, step, check, emit):
     if (control.count() != 1 or dialog.count() != 1
             or not control.is_visible() or not control.is_enabled()
             or control.evaluate("""b => ({
+                attrs:b.getAttributeNames().sort(),
                 tag:b.tagName, type:b.type, controls:b.getAttribute('aria-controls'),
                 popup:b.getAttribute('aria-haspopup'), inForm:b.form!==null
-            })""") != {"tag":"BUTTON","type":"button","controls":DIALOG_ID,
+            })""") != {"attrs":["aria-controls","aria-haspopup","id","type"],
+                         "tag":"BUTTON","type":"button","controls":DIALOG_ID,
                          "popup":"dialog","inForm":False}
             or dialog.evaluate("d => [d.tagName,d.open,d.getAttribute('aria-label')]")
             != ["DIALOG",False,"Product details"]):
