@@ -1,6 +1,6 @@
 # M1 — first vertical slice: persistent fixture results
 
-Status: initial persistence/API, lifecycle, dashboard, PNG previews and graph validated by maintainer (59 expected script checks, all reported passed). TypeScript regression export passed 60 local script checks as reported; focused replay and warning regression gate passed 98 checks as reported; persisted browser activity passed the 117-check gate as reported; configurable budgets passed 143 checks; persistent fixture projects passed 159 checks; deterministic form generation and the third oracle passed 179 checks; form regression export passed the expanded 179-check gate; focused form replay passed 197 checks as reported; form screenshot evidence awaits local acceptance. M0 functional reference gate passed (38 tests). No release.
+Status: initial persistence/API, lifecycle, dashboard, PNG previews and graph validated by maintainer (59 expected script checks, all reported passed). TypeScript regression export passed 60 local script checks as reported; focused replay and warning regression gate passed 98 checks as reported; persisted browser activity passed the 117-check gate as reported; configurable budgets passed 143 checks; persistent fixture projects passed 159 checks; deterministic form generation and the third oracle passed 179 checks; form regression export passed the expanded 179-check gate; focused form replay passed 197 checks as reported; form screenshot evidence passed 202 checks as reported. Integral technical and product acceptance remain open. M0 functional reference gate passed (38 tests). No release.
 
 ## Local acceptance (Windows PowerShell / Docker Desktop)
 
@@ -225,3 +225,8 @@ The existing fixture_evidence storage and authenticated GET /api/v1/runs/{run_id
 Run Test-M1.ps1 after git pull. Expected 202 script checks (197 + 5), 55 pytest cases (form-policy suite expanded to five). Checks cover real PNG metadata, local SHA-256 and length, missing form image rejection, complete bundle reimport, no clean-case evidence, legacy metadata compatibility and authenticated byte-identical retrieval/download from the actual dashboard after service recreation. Pending local execution; no GitHub Actions.
 
 Manual review: restart launcher, open the form-enabled project and run a new Defective exploration. Expand Form evidence in the at-min case; expect a real screenshot showing HTTP 500 and a Download PNG link. Clean runs have no defect PNGs. Old reports are not backfilled.
+
+
+## Integral M1 review
+
+Maintainer reported 202 script checks passed. Exact checkout and detailed output were not supplied. The current UI has been explicitly rejected by the maintainer; no release candidate is authorized. See [M1 acceptance audit](M1_ACCEPTANCE_AUDIT.md) for technical and product UX blockers. A real redesigned dashboard walkthrough and explicit visual approval are required in addition to the complete local technical acceptance suite. No implementation changes or new tests at this documentation checkpoint.
