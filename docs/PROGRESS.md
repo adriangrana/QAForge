@@ -2,7 +2,7 @@
 
 ## Current baseline — 2026-12-04
 
-Status: **M1 persistence, lifecycle and initial dashboard validated; authenticated PNG and graph gate passed as reported; TypeScript regression export passed; focused replay and warning regression gate passed 98 checks; persisted browser activity passed; configurable budgets passed 143 checks; fixture projects passed 159 checks; deterministic forms and third oracle passed 179 checks; form-specific regression export passed; focused form replay passed 197 checks; form evidence implemented, validation pending.** M0 functional acceptance (38 tests, maintainer-reported) reviewed and approved to proceed. No release or merge.
+Status: **M1 persistence, lifecycle and initial dashboard validated; authenticated PNG and graph gate passed as reported; TypeScript regression export passed; focused replay and warning regression gate passed 98 checks; persisted browser activity passed; configurable budgets passed 143 checks; fixture projects passed 159 checks; deterministic forms and third oracle passed 179 checks; form-specific regression export passed; focused form replay passed 197 checks; form evidence passed 202 checks; integral technical audit and professional UI redesign are required before M1 closure.** M0 functional acceptance (38 tests, maintainer-reported) reviewed and approved to proceed. No release or merge.
 
 Existing repository baseline: initial commit `c29ac720d1b996bafc6b45fbf69b5e270865bca7`, README and MIT license. Preserve the license.
 
@@ -18,14 +18,14 @@ Existing repository baseline: initial commit `c29ac720d1b996bafc6b45fbf69b5e2708
 | Milestone | Status | Evidence |
 | --- | --- | --- |
 | M0 CLI autonomous demo | Functional gate passed — reviewed | I |
-| M1 local MVP dashboard | Persistence/API, lifecycle and initial dashboard passed; PNG/graph and export gates passed; focused replay passed; browser activity passed; budget gate passed; project gate passed; form gate passed; form export passed; focused form replay passed; form evidence pending | I |
+| M1 local MVP dashboard | Persistence/API, lifecycle and initial dashboard passed; PNG/graph and export gates passed; focused replay passed; browser activity passed; budget gate passed; project gate passed; form gate passed; form export passed; focused form replay passed; form evidence passed; integral technical and product UI gates open | I |
 | M2 staging / regression | Not started | D |
 | M3 continuous testing / integrations | Not started | D |
 | M4 production readiness | Not started | D |
 
 ### Next action
 
-Run the extended local acceptance script in [M1 validation](M1_VALIDATION.md). Maintainer supplied the 197-check focused form replay acceptance summary. Validate the form PNG increment (202 expected script checks, 55 pytest cases). Keep external targets disabled; do not run GitHub Actions.
+Run the extended local acceptance script in [M1 validation](M1_VALIDATION.md). Maintainer reported 202 checks passed and explicitly rejected the current UI quality. See [M1 acceptance audit](M1_ACCEPTANCE_AUDIT.md). Next: professional dashboard redesign with real-data workflows and visual approval, plus remaining technical gates. Keep external targets disabled; do not run GitHub Actions.
 
 ### Open design decisions / limits
 
@@ -245,6 +245,13 @@ Run the extended local acceptance script in [M1 validation](M1_VALIDATION.md). M
 - Form case metadata validates confirmed classification, replay index, exact digest-based filename, size and SHA-256 shape. Legacy form case metadata remains accepted. The trusted importer includes form references and verifies the entire evidence bundle against the persisted report; existing authenticated PNG route and database storage are reused. The dashboard adds Form evidence preview/download and omission text. Report completion and evidence import remain separate transactions.
 - Added five script checks for second-replay association, local hash/length, rejection of incomplete bundle, successful complete reimport, and absence of clean-case PNGs. Expanded form-policy suite with one metadata validation case and form-dashboard acceptance with authenticated retrieval, cross-run denial, actual image rendering and byte-identical download after service recreation. Expected 202 script checks, 55 pytest cases. No execution by agent. No new dependencies, GitHub Actions, merge or external targets.
 - Next: validate this gate locally, then perform integral M1 requirements review. Remaining items include same-route state transition, redaction canaries, real in-flight cancellation, shutdown diagnostics, infrastructure/locking/reproducibility backlog. Do not mark the milestone or release complete based only on the functional feature list.
+
+## M1 checkpoint — 202-check functional gate and integral review
+
+- Maintainer supplied "M1 acceptance: 202 checks passed." for form screenshot evidence. Individual pytest output, exact local checkout and timings not supplied; expected suite contains 55 pytest cases. Last detailed log remains 95ad46e (179 checks, 54 pytest cases).
+- Maintainer explicitly rejected the current dashboard's visual/product quality. No release or milestone closure without a professional working UI and explicit visual approval. Automated functional acceptance is necessary but insufficient.
+- [M1_ACCEPTANCE_AUDIT.md](M1_ACCEPTANCE_AUDIT.md) maps FR-01–07, original technical acceptance gaps, unresolved architecture decision and proposed product redesign acceptance. No implementation changes or new runtime validation in this checkpoint.
+- Next: redesign the UI against the existing API in a bounded slice; preserve every validated workflow. Address technical blockers separately. No release tag, merge, M2 or GitHub Actions.
 
 ## Handoff template (append at each functional checkpoint)
 
