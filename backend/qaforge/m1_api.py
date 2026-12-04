@@ -161,3 +161,16 @@ def regression(run_id: UUID, state_id: str):
         "X-Content-Type-Options": "nosniff",
         "Content-Security-Policy": "default-src 'none'",
     })
+
+
+@app.post("/api/v1/runs/{run_id}/findings/{state_id}/replay", status_code=202,
+          dependencies=[Depends(authorize)])
+def start_replay(run_id: UUID, state_id: str, body: StartJob,
+                 idempotency_key: UUID = Header(alias="Idempotency-Key")):
+    try:
+        return jobs.enqueue(idempotency_key, body.mode, source_run_id=run_id,
+                            source_state_id=state_id)
+    except jobs.Conflict as exc:
+        raise HTTPException(409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(404, detail="Replayable finding not found") from exc
