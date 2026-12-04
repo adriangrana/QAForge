@@ -1,0 +1,44 @@
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: qaforge
+      POSTGRES_USER: qaforge
+      POSTGRES_PASSWORD: ${QAFORGE_DB_PASSWORD:?Set QAFORGE_DB_PASSWORD}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    networks: [storage]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U qaforge -d qaforge"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  api:
+    build:
+      context: .
+      dockerfile: infra/Dockerfile.m1-api
+    environment:
+      QAFORGE_DB_HOST: db
+      QAFORGE_DB_NAME: qaforge
+      QAFORGE_DB_USER: qaforge
+      QAFORGE_DB_PASSWORD: ${QAFORGE_DB_PASSWORD:?Set QAFORGE_DB_PASSWORD}
+      QAFORGE_API_TOKEN: ${QAFORGE_API_TOKEN:?Set QAFORGE_API_TOKEN}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${QAFORGE_API_PORT:-18080}:8000"
+    networks: [storage, local]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3).close()"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+networks:
+  storage:
+    internal: true
+  local: {}
+volumes:
+  db-data: {}
