@@ -87,6 +87,17 @@ export function ExecutionPipeline({items,status,loaded,error,onInspectResults}:{
   const lastEvent=items[items.length-1];
   const live=status==="running"||status==="cancelling";
   const signals=items.filter(e=>["anomaly_detected","finding_confirmed","finding_diverged","form_finding_confirmed"].includes(e.kind));
+  const selectedIndex=nodes.findIndex(n=>n.id===selected?.id);
+  const firstSignal=nodes.find(n=>n.events.some(e=>signals.includes(e)));
+  function selectNode(id:number) {
+    setPicked(id);
+    const el=rail.current;
+    const button=el?.querySelector<HTMLButtonElement>('[data-sequence="'+id+'"]');
+    if(el&&button) {
+      const railRect=el.getBoundingClientRect(),nodeRect=button.getBoundingClientRect();
+      if(nodeRect.left<railRect.left||nodeRect.right>railRect.right)el.scrollLeft+=nodeRect.left-railRect.left-12;
+    }
+  }
   useEffect(()=>{
     const el=rail.current;
     if(follow&&el)el.scrollLeft=el.scrollWidth;
@@ -96,13 +107,13 @@ export function ExecutionPipeline({items,status,loaded,error,onInspectResults}:{
     {error&&<p role="alert" className="error">{error} · Retrying</p>}
     {!items.length?<p className="empty">{loaded?"No recorded browser activity yet. Older jobs may not have telemetry.":"Loading activity…"}</p>:<>
       <div className="trace-summary"><div><span className="field-caption">ACTIONS OBSERVED</span><strong>{lastEvent.actions}</strong></div><div><span className="field-caption">SIGNAL EVENTS</span><strong>{signals.length}</strong></div><div><span className="field-caption">LATEST OBSERVATION</span><strong>{names[lastEvent.kind]??lastEvent.kind}</strong><small>{clock(lastEvent.received_at)}</small></div></div>
-      <div className="trace-toolbar"><span className="muted">{nodes.length} recorded steps · {live?"receiving activity":"recorded history"}</span><button aria-pressed={follow} onClick={()=>setPicked(null)}>Follow latest</button></div>
+      <div className="trace-toolbar"><span className="muted">{nodes.length} recorded steps · {live?"receiving activity":"recorded history"}</span><div className="controls trace-controls"><button disabled={selectedIndex<=0} onClick={()=>selectNode(nodes[selectedIndex-1].id)}>Previous</button><button disabled={selectedIndex<0||selectedIndex>=nodes.length-1} onClick={()=>selectNode(nodes[selectedIndex+1].id)}>Next</button>{firstSignal&&<button onClick={()=>selectNode(firstSignal.id)}>First signal</button>}<button aria-pressed={follow} onClick={()=>setPicked(null)}>Follow latest</button></div></div>
       <div className="trace-rail" ref={rail} aria-label="Execution steps" tabIndex={0}>
         {nodes.map((node,i)=>{
           const last=node.events[node.events.length-1], response=[...node.events].reverse().find(e=>e.http_status!==null);
           const tone=nodeTone(node),current=live&&node.id===latest.id&&!terminal(lastEvent.status);
           return <div className="trace-step" key={node.id}>{i>0&&<span className="trace-connector" aria-hidden="true"/>}
-            <button data-testid="trace-node" data-sequence={node.id} className={"trace-node "+tone+(current?" latest":"")} aria-pressed={selected?.id===node.id} onClick={()=>setPicked(node.id)}>
+            <button data-testid="trace-node" data-sequence={node.id} className={"trace-node "+tone+(current?" latest":"")} aria-pressed={selected?.id===node.id} onClick={()=>selectNode(node.id)}>
               <div className="trace-node-top"><span className="trace-symbol"><Symbol kind={nodeIcon(node)}/></span><small>#{node.id}</small></div>
               <strong>{node.title}</strong><span className="trace-path">{node.url?path(node.url):last.status?label(last.status):"—"}</span>
               <div className="trace-node-bottom">{response?<span className="badge">HTTP {response.http_status}</span>:<small>{node.events.length} event{node.events.length===1?"":"s"}</small>}{current&&<span className="latest-dot" title="Latest received operation"/>}</div>
