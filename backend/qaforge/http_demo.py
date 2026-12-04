@@ -17,6 +17,7 @@ from .form_contract import FIELDS, generate_cases
 from .http_fixture import ORIGIN, allowed, fixture
 from .semantic import DIALOG_URL, SEMANTIC_VERSION, inspect_dialog, transition
 from .frontier import snapshot
+from .browser_policy import NavigationGate, safe_anchor
 from .observation_policy import (VERSION as OBSERVATION_VERSION, page_error,
                                  require_known_errors, heading_for, scoped_links,
                                  error_summary, approved_evidence_document)
@@ -107,30 +108,25 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
         context = browser.new_context(service_workers="block", accept_downloads=False)
         try:
             semantic_active = False
-            semantic_request_attempted = False
+            page = context.new_page()
+            gate = NavigationGate(page, report, max_requests)
 
             def route_guard(route):
-                nonlocal semantic_request_attempted
-                if semantic_active:
-                    semantic_request_attempted = True
-                    if report["requests"] < max_requests:
-                        report["requests"] += 1
-                        report["denials"].append({"source": "request", "reason": "semantic action is network-free"})
-                    route.abort()
-                else:
-                    guard_request(route, report, max_requests)
+                gate.route(route, allowed_request=lambda r: not semantic_active and r.method == "GET" and allowed(r.url),
+                           reason="semantic action is network-free" if semantic_active else "scope or method")
 
             context.route("**/*", route_guard)
-            context.route_web_socket("**/*", lambda ws: ws.close())
-            page = context.new_page()
+            context.route_web_socket("**/*", gate.websocket)
             errors = []
             responses = []
             page.on("pageerror", lambda e: errors.append(page_error(e)))
             page.on("response", lambda r: responses.append((r.url, r.status)) if r.request.is_navigation_request() else None)
             timeout = step()
+            gate.arm(ORIGIN + "/")
             emit("navigation_started", url=ORIGIN + "/")
             page.goto(ORIGIN + "/", wait_until="load", timeout=timeout)
             check()
+            gate.verify(ORIGIN + "/")
             if responses and responses[-1][0] == ORIGIN + "/" and page.url == ORIGIN + "/":
                 emit("navigation_verified", url=page.url, http_status=responses[-1][1])
             for target in path:
@@ -140,19 +136,24 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
                 matches = page.locator("a[href]").evaluate_all("els => els.map(e => e.href)")
                 if matches.count(target) != 1:
                     raise RuntimeError("Replay locator missing or ambiguous")
+                link = page.locator("a[href]").nth(matches.index(target))
+                if not safe_anchor(link):
+                    report["denials"].append({"source": "action", "reason": "unapproved link omitted"})
+                    raise RuntimeError("Unapproved navigation control")
                 require_known_errors(errors)
                 errors.clear()
                 responses.clear()
                 timeout = step()
+                gate.arm(target)
                 emit("navigation_started", url=target)
-                page.locator("a[href]").nth(matches.index(target)).click(timeout=timeout)
+                link.click(timeout=timeout)
                 page.wait_for_load_state("load", timeout=max(1, min(5000, int((deadline-time.monotonic())*1000))))
                 check()
-                if page.url != target:
-                    raise RuntimeError("Replay diverged")
+                gate.verify(target)
                 if responses and responses[-1][0] == target:
                     emit("navigation_verified", url=target, http_status=responses[-1][1])
             check()
+            gate.check()
             if not allowed(page.url) or not responses or responses[-1][0] != page.url:
                 raise RuntimeError("Missing scoped navigation response")
             status = responses[-1][1]
@@ -175,8 +176,7 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
 
                 def semantic_check():
                     check()
-                    if semantic_request_attempted:
-                        raise RuntimeError("Unexpected semantic action request")
+                    gate.check()
 
                 modal = inspect_dialog(page, state, responses, errors, step, semantic_check, emit)
                 report["states"].append(modal)
@@ -196,6 +196,7 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
                 except PlaywrightError:
                     omission = "fixture screenshot capture failed"
                 check()
+            gate.finish()
             return state, image, omission
         finally:
             context.close()
