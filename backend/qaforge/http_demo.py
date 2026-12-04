@@ -6,7 +6,6 @@ import tempfile
 import time
 from collections import deque
 from pathlib import Path
-from urllib.parse import urljoin
 
 from playwright.sync_api import Error as PlaywrightError, sync_playwright
 
@@ -17,6 +16,9 @@ from .form_contract import FIELDS, generate_cases
 from .http_fixture import ORIGIN, allowed, fixture
 from .semantic import DIALOG_URL, SEMANTIC_VERSION, inspect_dialog, transition
 from .frontier import snapshot
+from .observation_policy import (VERSION as OBSERVATION_VERSION, page_error,
+                                 require_known_errors, heading_for, scoped_links,
+                                 error_summary, approved_evidence_document)
 
 
 def guard_request(route, report, max_requests):
@@ -56,6 +58,7 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
               "status": "completed", "actions": 0,
               "requests": 0, "states": [], "transitions": [], "denials": [],
               "findings": [], "transport": "fixed non-forwarding HTTP fixture"}
+    report["observation_policy"] = OBSERVATION_VERSION
     if replay_path is None and form_replay is None:
         report["semantic_version"] = SEMANTIC_VERSION
     activity = Activity(activity_sink)
@@ -107,7 +110,7 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
             page = context.new_page()
             errors = []
             responses = []
-            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.on("pageerror", lambda e: errors.append(page_error(e)))
             page.on("response", lambda r: responses.append((r.url, r.status)) if r.request.is_navigation_request() else None)
             timeout = step()
             emit("navigation_started", url=ORIGIN + "/")
@@ -121,6 +124,7 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
                 matches = page.locator("a[href]").evaluate_all("els => els.map(e => e.href)")
                 if matches.count(target) != 1:
                     raise RuntimeError("Replay locator missing or ambiguous")
+                require_known_errors(errors)
                 errors.clear()
                 responses.clear()
                 timeout = step()
@@ -135,8 +139,11 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
             if not allowed(page.url) or not responses or responses[-1][0] != page.url:
                 raise RuntimeError("Missing scoped navigation response")
             status = responses[-1][1]
-            heading = page.locator("h1").inner_text(timeout=1000)
-            links = sorted(set(urljoin(page.url, href) for href in page.locator("a[href]").evaluate_all("els => els.map(e => e.getAttribute('href'))")))
+            require_known_errors(errors)
+            heading = heading_for(page.url, page.locator("h1").inner_text(timeout=1000))
+            links, denied_links = scoped_links(page.url, page.locator("a[href]").evaluate_all("els => els.map(e => e.getAttribute('href'))"))
+            if denied_links:
+                report["denials"].append({"source": "action", "reason": "unapproved link omitted"})
             signals = []
             if status >= 400:
                 signals.append(f"HTTP {status}")
@@ -164,8 +171,11 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
             if capture_state is not None and state == capture_state:
                 check()
                 try:
-                    image = page.screenshot(timeout=max(1, min(5000, int(
-                        (deadline - time.monotonic()) * 1000))), animations="disabled")
+                    if approved_evidence_document(page, status):
+                        image = page.screenshot(timeout=max(1, min(5000, int(
+                            (deadline - time.monotonic()) * 1000))), animations="disabled")
+                    else:
+                        omission = "unapproved evidence document omitted"
                 except PlaywrightError:
                     omission = "fixture screenshot capture failed"
                 check()
@@ -285,9 +295,7 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
     except Exception as exc:
         report["status"] = ("budget_exhausted" if report["requests"] >= max_requests
                             or time.monotonic() >= deadline else "failed")
-        report["error_type"] = type(exc).__name__
-        # Fixed synthetic content only; useful when a managed browser denies navigation.
-        report["error"] = str(exc)[:500]
+        report["error_type"], report["error"] = error_summary(exc)
     if replay_path is None and form_replay is None:
         report["frontier"] = snapshot(report, queue, active, dialog_pending)
     emit("run_finished", status=report["status"])
