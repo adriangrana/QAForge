@@ -10,7 +10,7 @@ import psycopg
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, FileResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from . import m1_store as store
 from . import m1_jobs as jobs
@@ -83,12 +83,16 @@ def findings(run_id: UUID):
 class StartJob(BaseModel):
     model_config = ConfigDict(extra="forbid")
     mode: Literal["clean", "defective"]
+    max_actions: int = Field(default=60, strict=True, ge=1, le=60)
+    max_states: int = Field(default=10, strict=True, ge=1, le=10)
+    max_requests: int = Field(default=100, strict=True, ge=1, le=100)
+    seconds: int = Field(default=45, strict=True, ge=1, le=45)
 
 
 @app.post("/api/v1/jobs", status_code=202, dependencies=[Depends(authorize)])
 def start_job(body: StartJob, idempotency_key: UUID = Header(alias="Idempotency-Key")):
     try:
-        return jobs.enqueue(idempotency_key, body.mode)
+        return jobs.enqueue(idempotency_key, body.mode, budget=body.model_dump(exclude={'mode'}))
     except jobs.Conflict as exc:
         raise HTTPException(409, detail=str(exc)) from exc
 
@@ -170,7 +174,7 @@ def start_replay(run_id: UUID, state_id: str, body: StartJob,
                  idempotency_key: UUID = Header(alias="Idempotency-Key")):
     try:
         return jobs.enqueue(idempotency_key, body.mode, source_run_id=run_id,
-                            source_state_id=state_id)
+                            source_state_id=state_id, budget=body.model_dump(exclude={'mode'}))
     except jobs.Conflict as exc:
         raise HTTPException(409, detail=str(exc)) from exc
     except ValueError as exc:
