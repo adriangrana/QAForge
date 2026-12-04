@@ -1,6 +1,6 @@
 # M1 — first vertical slice: persistent fixture results
 
-Status: initial persistence/API, lifecycle and dashboard validated by maintainer (55 checks). Authenticated PNG delivery and interactive graph increment awaiting local acceptance. M0 functional reference gate passed (38 tests). No release.
+Status: initial persistence/API, lifecycle and dashboard validated by maintainer (55 checks). PNG previews and graph rendering passed manual visual review; automated acceptance pending. M0 functional reference gate passed (38 tests). No release.
 
 ## Local acceptance (Windows PowerShell / Docker Desktop)
 
@@ -100,3 +100,10 @@ Replace placeholders with the actual run UUID and folder (normally artifacts/m1-
 Run Start-M1.ps1 as previously documented, connect using the existing token, and create a new Defective job. Confirm two findings, expand their reproduction/evidence sections, check both actual PNG previews and download one. Select Resource in the graph: the detail should show HTTP 404 and two connected transitions; Reset selection should restore all seven transitions. Clean mode should still have no findings.
 
 No GitHub Actions are used for this increment. Await the maintainer's actual local results before marking it validated.
+
+
+### Manual review evidence — 2026-12-04
+
+Maintainer screenshots show the new Defective run with 4 states, 7 transitions, 2 confirmed findings and 2/2 matching replays for each. Both PNG previews render and show download links, sizes and digest metadata. Resource and Status are highlighted in the directed graph. A new Clean run shows 4 states, 7 transitions, zero findings and four HTTP 200 nodes. Both runs completed in approximately five seconds each and are present alongside previous saved reports.
+
+Manual rendering review passed. Actual download, node selection/filtering and the new automated 59-check result have not been independently confirmed by the supplied screenshots. Do not mark the automated gate passed without its output.
