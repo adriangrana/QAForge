@@ -97,12 +97,14 @@ The [architecture design](docs/ARCHITECTURE.md) also describes future components
 
 ## Local validation
 
-Stop the running dashboard/dispatcher first to free port 18080. From Git Bash:
+Validation uses loopback port 18081 by default, independently of the local dashboard on 18080. It builds a separately tagged disposable worker image. From Git Bash:
 
 ```bash
 git pull
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1.ps1
 ```
+
+If 18081 is occupied, append `-Port 18082` (or another free port) to the PowerShell invocation. Avoid simultaneous heavy jobs if the host is resource constrained.
 
 The script builds images, reruns the 38 M0 tests, creates a disposable Compose project, checks real fixture execution, persistence, authentication, job lifecycle, evidence integrity and UI behavior, then removes only its own test containers and volume. Local exported reports remain under `artifacts/`.
 
