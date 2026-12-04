@@ -195,7 +195,43 @@ def validate_completed_observations(worker):
                      and re.fullmatch(r"http-evidence-[A-Za-z0-9_-]+/[a-f0-9]{64}\.png", item["file"])
                      and type(item["bytes"]) is int and 8 <= item["bytes"] <= 524288
                      and type(item["replay"]) is int and item["replay"] == 2)
+    if "semantic_version" in worker:
+        _require(worker["semantic_version"] == "fixture-dialog-v1")
+    if "frontier" in worker:
+        from .frontier import validate_worker_frontier
+        validate_worker_frontier(worker, completed=True)
+    if "form_suite" in worker:
+        from .form_contract import validate_suite
+        validate_suite(worker["form_suite"], audit)
+    if "form_replay" in worker:
+        value = worker["form_replay"]
+        from .form_contract import FIELDS, generate_cases
+        _require(isinstance(value, dict) and set(value) == {"id", "observations"}
+                 and value["id"] in [case["id"] for case in generate_cases(FIELDS)]
+                 and isinstance(value["observations"], list)
+                 and len(value["observations"]) == 2
+                 and all(type(s) is int and s in (200, 400, 409, 500)
+                         for s in value["observations"]))
+    if "replay_path" in worker:
+        _require(_path(worker["replay_path"]) and "observations" in worker)
     if "observations" in worker:
         _require(isinstance(worker["observations"], list) and _path(worker.get("replay_path")))
         for state in worker["observations"]:
             validate_state(state)
+
+
+def validate_completed_envelope(report, *, require_version=True):
+    import math
+    _require(isinstance(report, dict) and set(report) == {"supervisor", "worker"})
+    supervisor, worker = report["supervisor"], report["worker"]
+    _require(isinstance(supervisor, dict) and set(supervisor) == {"status", "returncode", "elapsed_seconds"}
+             and supervisor["status"] == "completed" and type(supervisor["returncode"]) is int
+             and supervisor["returncode"] == 0
+             and type(supervisor["elapsed_seconds"]) in (int, float)
+             and math.isfinite(supervisor["elapsed_seconds"]) and supervisor["elapsed_seconds"] >= 0)
+    _require(isinstance(worker, dict))
+    if not require_version and "observation_policy" not in worker:
+        # Historical trusted local imports retain their shape/digest. Validate
+        # their vocabulary too, without rewriting the report.
+        worker = {**worker, "observation_policy": VERSION}
+    validate_completed_observations(worker)
