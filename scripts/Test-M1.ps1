@@ -179,6 +179,8 @@ try {
     Check (($second -join '') -eq 'null') "second worker cannot claim active job"
     $cancelling = Invoke-RestMethod -Method Post -Uri "$base/jobs/$($running.id)/cancel" -Headers $headers -TimeoutSec 10
     Check ($cancelling.status -eq 'cancelling') "claimed job enters cancelling"
+    $cancelDenied = (Docker @compose exec -T api python -m qaforge.m1_jobs authorize-start $claim.id $claim.lease_token) | ConvertFrom-Json
+    Check (-not $cancelDenied.authorized -and $cancelDenied.reason -eq 'cancel_requested') "cancel request blocks browser start authorization"
     Docker @compose exec -T api python -m qaforge.m1_jobs finish $claim.id $claim.lease_token --stopped --failed | Out-Null
     Check ((Get-JobState $running.id).status -eq 'cancelled') "worker acknowledged cancellation"
     Check-Events $running.id 'queued,running,cancelling,cancelled'
@@ -224,8 +226,9 @@ try {
         Receive-Job -Job $contender -ErrorAction Stop
         $stillExpired = Get-JobState $lost.id
         Check ($stillExpired.failure_code -eq 'lease_expired' -and (Get-JobState $waiting.id).status -eq 'queued') "expired lease cannot be reconciled while original host owner holds mutex"
-        $raceContainers = & docker.exe ps -a --filter "name=^/qaforge-job-$($lost.id)$" --filter "name=^/qaforge-job-$($waiting.id)$" --format '{{.ID}}'
-        Check ($LASTEXITCODE -eq 0 -and -not ($raceContainers -join '').Trim()) "paused-start race produces no browser containers"
+        $oldContainers = Docker ps -a --filter "name=^/qaforge-job-$($lost.id)$" --format '{{.ID}}'
+        $nextContainers = Docker ps -a --filter "name=^/qaforge-job-$($waiting.id)$" --format '{{.ID}}'
+        Check (-not ($oldContainers -join '').Trim() -and -not ($nextContainers -join '').Trim()) "paused-start race produces no browser containers"
     }
     finally {
         if ($null -ne $contender) {
