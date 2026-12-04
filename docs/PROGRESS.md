@@ -2,7 +2,7 @@
 
 ## Current baseline — 2026-12-04
 
-Status: **M1 persistence, lifecycle and initial dashboard validated; authenticated PNG and graph gate passed as reported; TypeScript regression export passed; focused replay passed 94 checks; dispatcher evidence warning fix pending revalidation.** M0 functional acceptance (38 tests, maintainer-reported) reviewed and approved to proceed. No release or merge.
+Status: **M1 persistence, lifecycle and initial dashboard validated; authenticated PNG and graph gate passed as reported; TypeScript regression export passed; focused replay and warning regression gate passed 98 checks; persisted browser activity implemented, validation pending.** M0 functional acceptance (38 tests, maintainer-reported) reviewed and approved to proceed. No release or merge.
 
 Existing repository baseline: initial commit `c29ac720d1b996bafc6b45fbf69b5e270865bca7`, README and MIT license. Preserve the license.
 
@@ -18,14 +18,14 @@ Existing repository baseline: initial commit `c29ac720d1b996bafc6b45fbf69b5e2708
 | Milestone | Status | Evidence |
 | --- | --- | --- |
 | M0 CLI autonomous demo | Functional gate passed — reviewed | I |
-| M1 local MVP dashboard | Persistence/API, lifecycle and initial dashboard passed; PNG/graph and export gates passed; focused replay passed; warning fix pending | I |
+| M1 local MVP dashboard | Persistence/API, lifecycle and initial dashboard passed; PNG/graph and export gates passed; focused replay passed; browser activity pending | I |
 | M2 staging / regression | Not started | D |
 | M3 continuous testing / integrations | Not started | D |
 | M4 production readiness | Not started | D |
 
 ### Next action
 
-Run the extended local acceptance script in [M1 validation](M1_VALIDATION.md). Maintainer supplied the 94-check focused replay pass with four evidence-import warnings. Rerun after the dispatcher correction (98 expected checks, including four warning-free replay assertions). Keep external targets disabled; do not run GitHub Actions.
+Run the extended local acceptance script in [M1 validation](M1_VALIDATION.md). Maintainer supplied the 98-check pass, closing the replay warning regression gate. Validate the new browser activity increment (117 expected script checks; five dashboard/API and two isolated export pytest cases). Keep external targets disabled; do not run GitHub Actions.
 
 ### Open design decisions / limits
 
@@ -183,6 +183,15 @@ Run the extended local acceptance script in [M1 validation](M1_VALIDATION.md). M
 - All four replay completions incorrectly attempted PNG import, yielding "Evidence import rejected or database unavailable" and a dispatcher warning. Focused replay has no full fixture_runs row or PNG bundle by design. Functional outcome persistence passed but this integration defect must be corrected before closing the increment.
 - Dispatcher now guards evidence import by completed full-run status, absence of replay plan and absence of source run ID. Full exploration evidence import remains unchanged. Added CmdletBinding and strict WarningAction Stop on each of the four replay acceptance invocations, with an explicit check after each warning-free invocation. A repeated warning now fails the acceptance gate. Expected total 98 checks; correction has not yet been executed locally.
 - Next: maintainer pulls and reruns Test-M1.ps1. Require 98 checks passed and no replay PNG-import warning. Then continue M1. No GitHub Actions, merge, or external targets. No new dependencies.
+
+## M1 checkpoint — replay warning gate passed; persisted browser activity
+
+- Maintainer supplied the final line "M1 acceptance: 98 checks passed." The four strict warning checks close the previous dispatcher issue. Detailed output, timings and checkout were not supplied for this rerun.
+- Migration 005 adds a separate bounded activity stream for each job. The actual browser worker emits structured stdout events for navigation, verified responses, state discovery, anomaly detection, reproduction attempts/observations, finding confirmation/divergence and worker completion. Optional telemetry preserves the existing offline fixture test workflow. No page text, arbitrary error strings, credentials or outside URLs are included.
+- Trusted dispatcher polls Docker logs, relays validated activity prefixes through a local CLI with its current lease token and checks for a successful terminal event before committing successful reports. PostgreSQL rejects stale leases, invalid scope, gaps, changed history and out-of-order action counts. Exact repeated prefixes are idempotent. Maximum 400 events and 256 KiB input per batch. Browser remains network-none; no direct API or database access.
+- Authenticated GET /api/v1/jobs/{id}/activity?after=N returns up to 100 records; dashboard polls independently and shows actual events, received timestamps and action counters. Old jobs have no activity backfill. Cancellation or forced termination can leave a partial stream; lifecycle state remains authoritative. This is near-real-time REST polling, not a WebSocket stream or live video.
+- Acceptance adds 19 script checks (seven full/clean job activity checks, eight focused replay checks and four persistence checks), plus UI rendering and authenticated API coverage in the existing explicit dashboard suite. Expected 117 script checks; five dashboard/API pytest cases, two export pytest cases and existing M0 tests. Tests compare activity to actual report actions/findings and check timestamps, cursor, stale terminal write rejection and persistence. Strict ingestion failures prevent a successful report commit. New increment not executed locally by agent; no GitHub Actions.
+- Next: maintainer pulls and reruns Test-M1.ps1, then restarts local launcher to review activity on new jobs. M1 remaining: project/scope model, configurable budgets, form generation, third oracle, hardening and integral acceptance.
 
 ## Handoff template (append at each functional checkpoint)
 
