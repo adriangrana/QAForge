@@ -2,7 +2,7 @@
 
 ## Current baseline — 2026-12-04
 
-Status: **M1 persistence, lifecycle and initial dashboard validated; authenticated PNG and graph gate passed as reported; TypeScript regression export passed; focused replay and warning regression gate passed 98 checks; persisted browser activity implemented, validation pending.** M0 functional acceptance (38 tests, maintainer-reported) reviewed and approved to proceed. No release or merge.
+Status: **M1 persistence, lifecycle and initial dashboard validated; authenticated PNG and graph gate passed as reported; TypeScript regression export passed; focused replay and warning regression gate passed 98 checks; persisted browser activity passed; configurable budgets implemented, validation pending.** M0 functional acceptance (38 tests, maintainer-reported) reviewed and approved to proceed. No release or merge.
 
 Existing repository baseline: initial commit `c29ac720d1b996bafc6b45fbf69b5e270865bca7`, README and MIT license. Preserve the license.
 
@@ -18,14 +18,14 @@ Existing repository baseline: initial commit `c29ac720d1b996bafc6b45fbf69b5e2708
 | Milestone | Status | Evidence |
 | --- | --- | --- |
 | M0 CLI autonomous demo | Functional gate passed — reviewed | I |
-| M1 local MVP dashboard | Persistence/API, lifecycle and initial dashboard passed; PNG/graph and export gates passed; focused replay passed; browser activity pending | I |
+| M1 local MVP dashboard | Persistence/API, lifecycle and initial dashboard passed; PNG/graph and export gates passed; focused replay passed; browser activity passed; budget gate pending | I |
 | M2 staging / regression | Not started | D |
 | M3 continuous testing / integrations | Not started | D |
 | M4 production readiness | Not started | D |
 
 ### Next action
 
-Run the extended local acceptance script in [M1 validation](M1_VALIDATION.md). Maintainer supplied the 98-check pass, closing the replay warning regression gate. Validate the new browser activity increment (117 expected script checks; five dashboard/API and two isolated export pytest cases). Keep external targets disabled; do not run GitHub Actions.
+Run the extended local acceptance script in [M1 validation](M1_VALIDATION.md). Maintainer confirmed all checks passed in the previous 117-check browser activity gate. Validate the budget increment (143 expected script checks, six dashboard/API and two isolated export pytest cases). Keep external targets disabled; do not run GitHub Actions.
 
 ### Open design decisions / limits
 
@@ -192,6 +192,15 @@ Run the extended local acceptance script in [M1 validation](M1_VALIDATION.md). M
 - Authenticated GET /api/v1/jobs/{id}/activity?after=N returns up to 100 records; dashboard polls independently and shows actual events, received timestamps and action counters. Old jobs have no activity backfill. Cancellation or forced termination can leave a partial stream; lifecycle state remains authoritative. This is near-real-time REST polling, not a WebSocket stream or live video.
 - Acceptance adds 19 script checks (seven full/clean job activity checks, eight focused replay checks and four persistence checks), plus UI rendering and authenticated API coverage in the existing explicit dashboard suite. Expected 117 script checks; five dashboard/API pytest cases, two export pytest cases and existing M0 tests. Tests compare activity to actual report actions/findings and check timestamps, cursor, stale terminal write rejection and persistence. Strict ingestion failures prevent a successful report commit. New increment not executed locally by agent; no GitHub Actions.
 - Next: maintainer pulls and reruns Test-M1.ps1, then restarts local launcher to review activity on new jobs. M1 remaining: project/scope model, configurable budgets, form generation, third oracle, hardening and integral acceptance.
+
+## M1 checkpoint — activity gate passed; configurable budgets
+
+- Maintainer confirmed all checks passed for the previous 117-check activity gate. Detailed output, timings, image digest and checkout were not supplied. Record as maintainer-reported acceptance, not independent evidence.
+- Migration 006 persists four immutable per-job limits: actions 1–60, discovered states 1–10, intercepted requests 1–100, and supervisor seconds 1–45. Defaults preserve the reference fixture. Strict integer API validation, database range checks and idempotency comparison prevent invalid or silently changed settings. The dashboard exposes limits on full exploration jobs; focused replay uses defaults in the UI and accepts the same bounded fields via API.
+- Host dispatcher passes stored limits to the supervisor and browser worker; the existing action/state/request guards remain active. Activity ingestion and final report validation check action/count bounds. Timeout is supervised independently of the worker; cleanup/container overhead is outside the configured worker time budget. No increase to the hard caps, lease duration or network permissions.
+- Dispatcher now preserves supervised nonzero-exit envelopes locally. Genuine budget exhaustion becomes failed with failure_code budget_exhausted, without creating a successful fixture_runs record. Partial activity remains persisted. Other worker failure is not a successful run. No partial graph/finding display from local envelopes; old reports are unchanged.
+- Added 26 script checks (four limit-exhaustion cases x five checks, two queue/default checks and four persistence checks), API strict-value/idempotency test and dashboard control acceptance. Expected 143 script checks, six dashboard/API pytest cases, two export pytest cases, existing 38 M0 tests. Actual local execution pending; timing threshold may need verification on the reference host. No GitHub Actions, dependencies or merge.
+- Next: local budget gate, then project/scope model and deterministic form generation. External targets remain disabled.
 
 ## Handoff template (append at each functional checkpoint)
 
