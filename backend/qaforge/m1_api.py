@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict
 from . import m1_store as store
 from . import m1_jobs as jobs
 from . import m1_evidence as evidence
+from .regression_export import export_regression
 
 
 @asynccontextmanager
@@ -141,6 +142,21 @@ def screenshot(run_id: UUID, digest: str):
     if png is None:
         raise HTTPException(404, detail="Evidence not available")
     return Response(png, media_type="image/png", headers={
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'",
+    })
+
+
+@app.get("/api/v1/runs/{run_id}/findings/{state_id}/regression", dependencies=[Depends(authorize)])
+def regression(run_id: UUID, state_id: str):
+    worker = require_run(run_id)["report"]["worker"]
+    try:
+        source = export_regression(worker, state_id)
+    except ValueError as exc:
+        raise HTTPException(404, detail="Exportable finding not found") from exc
+    return Response(source, media_type="text/plain", headers={
+        "Content-Disposition": f'attachment; filename="qaforge-{state_id}.spec.ts"',
         "Cache-Control": "no-store",
         "X-Content-Type-Options": "nosniff",
         "Content-Security-Policy": "default-src 'none'",
