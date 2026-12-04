@@ -4,7 +4,7 @@
 
 QAForge is an autonomous QA automation platform designed to explore web applications, generate and execute tests, detect and reproduce bugs, and continuously monitor regressions using deterministic algorithms, without relying on LLMs or external AI services.
 
-> **Status: M0 functional acceptance passed in local Docker (38 tests, maintainer-reported).** Bounded real HTTP fixture navigation, defect replay, JSON/PNG evidence, isolation and Chromium cleanup have passed the reference fixture gates. Awaiting first review; no dashboard, arbitrary targets or release yet. See [development progress](docs/PROGRESS.md).
+> **Status: M1 first increment pending local acceptance.** M0 passed 38 local Docker tests (maintainer-reported). M1 adds PostgreSQL fixture result persistence and a read-only local API. No dashboard, arbitrary targets or release yet. See [development progress](docs/PROGRESS.md).
 
 ## Vision
 
@@ -74,13 +74,13 @@ Dependency versions will be verified and pinned during implementation. Start wit
 
 | Milestone | Deliverable | Status |
 | --- | --- | --- |
-| M0 | Autonomous CLI run against controlled demo | Functional gate passed; review pending |
-| M1 | Local dashboard, generation, replay, durable results | Planned |
+| M0 | Autonomous CLI run against controlled demo | Functional gate passed; reviewed |
+| M1 | Local dashboard, generation, replay, durable results | In progress — persistence/API slice |
 | M2 | Authorized staging targets and regression engine | Planned |
 | M3 | Scheduled QA, visual/accessibility testing, integrations | Planned |
 | M4 | Scaling, hardening and production readiness | Planned |
 
-Each milestone has executable acceptance criteria, not just component checklists. M0 is at its first review gate.
+Each milestone has executable acceptance criteria, not just component checklists. M0 was reviewed and M1 is in progress.
 
 ## Documentation
 
@@ -114,7 +114,17 @@ docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privi
 
 The default command runs the three suites separately: regression (28), HTTP acceptance (4), isolated acceptance (6). Keep runtime network isolation and Chromium sandbox enabled.
 
-See [M0 validation and limitations](docs/M0_VALIDATION.md) for the results and outstanding engineering checks. This prototype accepts no arbitrary target URLs. Read AGENTS.md; stop at the M0 user review before M1.
+See [M0 validation and limitations](docs/M0_VALIDATION.md) for the results and outstanding engineering checks. This prototype accepts no arbitrary target URLs. Read AGENTS.md and [M1 validation](docs/M1_VALIDATION.md) for the next acceptance gate.
+
+### M1 first increment
+
+On the M1 branch, run the disposable local integration gate from PowerShell:
+
+```powershell
+.\scripts\Test-M1.ps1
+```
+
+See [M1 validation](docs/M1_VALIDATION.md) for prerequisites, API routes and limitations.
 
 ## License
 
