@@ -230,3 +230,9 @@ Manual review: restart launcher, open the form-enabled project and run a new Def
 ## Integral M1 review
 
 Maintainer reported 202 script checks passed. Exact checkout and detailed output were not supplied. The current UI has been explicitly rejected by the maintainer; no release candidate is authorized. See [M1 acceptance audit](M1_ACCEPTANCE_AUDIT.md) for technical and product UX blockers. A real redesigned dashboard walkthrough and explicit visual approval are required in addition to the complete local technical acceptance suite. No implementation changes or new tests at this documentation checkpoint.
+
+## Product UI iteration 1
+
+First product UI iteration: light neutral canvas, restrained blue accents, semantic status colors, persistent project context, sidebar navigation, Overview, Projects, Test runs and dedicated New run views. Run investigation separates Activity, Findings & tests, State explorer and Replay result. Job history supports search and status filtering. Form finding actions/evidence are outside the case table. Existing API, auth, budgets, replay/export, and persistence contracts unchanged. No mock data or added dependencies.
+
+Run the usual Test-M1.ps1 after pulling; expected 202 script checks and 55 pytest cases. Existing real UI tests now use the dedicated views and tabs and include overflow checks at 1440, 1024 and 390px. Restart Start-M1.ps1 and inspect the real UI for visual review. Not executed by agent; no GitHub Actions. Visual approval remains mandatory.
