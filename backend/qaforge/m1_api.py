@@ -98,7 +98,7 @@ class StartJob(BudgetSettings):
 
 class CreateProject(BudgetSettings):
     name: str = Field(strict=True, min_length=1, max_length=80)
-    scope_version: Literal["http-demo-v1"] = SCOPE_VERSION
+    scope_version: Literal["http-demo-v1", "http-demo-form-v1"] = SCOPE_VERSION
 
 
 def require_project(project_id):
@@ -122,7 +122,7 @@ def project_detail(project_id: UUID):
 @app.post("/api/v1/projects", status_code=201, dependencies=[Depends(authorize)])
 def create_project(body: CreateProject, idempotency_key: UUID = Header(alias="Idempotency-Key")):
     try:
-        return projects.create(idempotency_key, body.name, body.model_dump(exclude={"name","scope_version"}))
+        return projects.create(idempotency_key, body.name, body.model_dump(exclude={"name","scope_version"}), body.scope_version)
     except projects.ProjectConflict as exc:
         raise HTTPException(409, detail=str(exc)) from exc
     except ValueError as exc:
@@ -232,3 +232,8 @@ def job_activity(job_id: UUID, after: int = Query(default=0, ge=0)):
     if rows is None:
         raise HTTPException(404, detail="Job not found")
     return {"items": rows}
+
+
+@app.get("/api/v1/runs/{run_id}/forms", dependencies=[Depends(authorize)])
+def form_results(run_id: UUID):
+    return {"suite": require_run(run_id)["report"]["worker"].get("form_suite")}
