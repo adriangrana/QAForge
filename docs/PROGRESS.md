@@ -154,6 +154,12 @@ Run the extended local acceptance script in [M1 validation](M1_VALIDATION.md). I
 - Clean run 1f4e0a8f completed in approximately five seconds (15:23:09–15:23:14): four states, seven transitions, zero findings, all four nodes HTTP 200. Defective graph highlights Resource and Status; both graphs show all seven observed transitions. Node selection/filtering not shown in these screenshots.
 - Earlier reports remain visible alongside the new runs. Manual rendering review passed. This does not independently establish byte-level integrity, authentication denial, node interaction or download behavior; await the automated 59-check gate log and explicit download confirmation. No GitHub Actions, no merge. Screenshots reviewed in conversation, not uploaded to the public repository.
 
+## M1 checkpoint — local test environment port conflict
+
+- Maintainer reported Docker could not bind 127.0.0.1:18080 because it was already allocated. API startup failed; the temporary Compose project and volume were removed. The new 59-check acceptance gate was not reached.
+- Test-M1.ps1 now defaults to port 18081 with optional -Port override, while Start-M1.ps1 retains 18080. Test workers use a uniquely tagged image, passed explicitly to Invoke-M1Worker.ps1 and removed at test cleanup. This avoids overwriting the local workspace's worker image tag. No changes to product behavior, browser sandbox or network policy.
+- Pending maintainer rerun. No CI execution or merge.
+
 ## Handoff template (append at each functional checkpoint)
 
 - Date, local commit, milestone and status:
