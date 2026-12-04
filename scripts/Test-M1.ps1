@@ -199,6 +199,39 @@ try {
     $exportBuilt = $true
     Docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m $exportImage python -m pytest -q -p no:cacheprovider backend/tests/export_acceptance.py
     Check $true "generated TypeScript regressions distinguish defective and clean fixtures"
+    # Focused replay: four real browser jobs, same queue and isolated dispatcher.
+    $source = Invoke-RestMethod -Uri "$base/runs/$($job.id)" -Headers $headers -TimeoutSec 10
+    $before = Invoke-RestMethod -Uri "$base/runs" -Headers $headers -TimeoutSec 10
+    $replayIds = @()
+    foreach ($finding in $source.report.worker.findings) {
+        $route = "$base/runs/$($job.id)/findings/$($finding.state_id)/replay"
+        foreach ($mode in @('defective','clean')) {
+            $h = @{Authorization=$headers.Authorization; 'Idempotency-Key'=[guid]::NewGuid().ToString()}
+            $body = @{mode=$mode} | ConvertTo-Json -Compress
+            $replay = Invoke-RestMethod -Method Post -Uri $route -Headers $h -ContentType 'application/json' -Body $body -TimeoutSec 10
+            Check ($replay.status -eq 'queued' -and $replay.source_run_id -eq $job.id -and $replay.source_state_id -eq $finding.state_id) "$mode focused replay queued with source"
+            $duplicate = Invoke-RestMethod -Method Post -Uri $route -Headers $h -ContentType 'application/json' -Body $body -TimeoutSec 10
+            Check ($duplicate.id -eq $replay.id) "focused replay idempotency"
+            & ./scripts/Invoke-M1Worker.ps1 -Project $project -ArtifactRoot $root -WorkerImage $workerImage
+            $result = Get-JobState $replay.id
+            $expected = if ($mode -eq 'defective') { 'reproduced' } else { 'not_observed' }
+            Check ($result.status -eq 'completed' -and $result.replay_result.outcome -eq $expected) "focused replay: $expected"
+            Check (@($result.replay_result.observations).Count -eq 2 -and $result.replay_result.actions -eq (2*(1+@($finding.path).Count))) "only recorded path replayed twice"
+            Check (($result.replay_result.path -join ',') -ceq ($finding.path -join ',')) "focused replay path preserved"
+            Check-Events $replay.id 'queued,running,completed'
+            $replayIds += $replay.id
+        }
+    }
+    $after = Invoke-RestMethod -Uri "$base/runs" -Headers $headers -TimeoutSec 10
+    Check (@($before.items).Count -eq @($after.items).Count) "replays do not create or overwrite full reports"
+    $again = Invoke-RestMethod -Uri "$base/runs/$($job.id)" -Headers $headers -TimeoutSec 10
+    Check ($again.report_sha256 -eq $source.report_sha256) "original source report unchanged"
+    Docker @compose down
+    Docker @compose up -d --wait
+    foreach ($replayId in $replayIds) {
+        $result = Get-JobState $replayId
+        Check ($result.status -eq 'completed' -and $null -ne $result.replay_result) "focused replay result survived service recreation"
+    }
     Write-Host "M1 acceptance: $checks checks passed. Reports retained at $root"
 }
 finally {
