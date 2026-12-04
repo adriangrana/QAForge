@@ -324,6 +324,13 @@ Maintainer reported 'M1 acceptance: 251 checks passed' with retained disposable 
 
 - Next: review the actual short-deadline diagnostic and new acceptance result; if EPIPE persists, distinguish forced fallback from cooperative shutdown before proceeding to resource and threat controls.
 
+
+## Repeated isolated-worker resource profile
+
+Maintainer reported `M1 acceptance: 251 checks passed.` for the shared-deadline increment, with retained artifact directory `qaforge-m1-test-5d6b86bb`. Detailed pytest results and the one-second EPIPE observation were not provided; the diagnostic remains open. The next local gate retains the existing engine test output and saves the explicit one-second diagnostic in `epipe-diagnostic.txt` without filtering driver errors. It also executes three sequential full form-enabled fixture runs (clean/defective/clean) in a fresh isolated worker container with the existing 2 GiB memory and 256-task limits. The new acceptance test reads Linux cgroup v1/v2 limits and memory events, samples memory and task counts at 50 ms, reads the cumulative kernel memory peak where available, verifies the original action/request bounds, graph, all three defect oracles, exact PNG bundle size/digests, per-run report <=512 KiB and total logical artifacts <=2 MiB, and checks for surviving browser/driver processes. The host copies only `resource-profile.json` from that test container and removes the container. This is measured test evidence, not production telemetry: samples can miss transient peaks, cgroup memory includes cache/harness, task counts include threads, artifact size excludes temporary browser storage, Docker layers and DB, and no long-term disk retention, request-rate or large cyclic graph claim is made.
+
+Expected 253 script checks (251 + diagnostic retained + resource profile) and 70 pytest cases (69 + one resource test). New gate not executed by agent; Docker/Windows acceptance remains local. No runtime, frontend, dependency or schema changes; no GitHub Actions, merge or release. Next: review the retained EPIPE result and measured resources, then address applicable request flood/threat controls and retention/reproducibility.
+
 # Handoff template (append at each functional checkpoint)
 
 - Date, local commit, milestone and status:
