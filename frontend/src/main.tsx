@@ -24,6 +24,13 @@ async function api<T>(token:string,path:string,options:RequestInit={}):Promise<T
 const errorText = (err:unknown) => err instanceof ApiError ? "Request failed: "+err.message : "Connection unavailable. Retry.";
 const date = (value:string) => new Date(value).toLocaleString();
 const short = (value:string) => value.slice(0,8);
+function newKey():string {
+  // getRandomValues is also available on the isolated HTTP test origin.
+  const bytes=crypto.getRandomValues(new Uint8Array(16));
+  bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;
+  const h=Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("");
+  return [h.slice(0,8),h.slice(8,12),h.slice(12,16),h.slice(16,20),h.slice(20)].join("-");
+}
 function Badge({status}:{status:string}) {return <span className={"badge "+status}>{status}</span>}
 function Login({connect}:{connect:(token:string)=>void}) {
   const [token,setToken]=useState(""), [error,setError]=useState(""), [busy,setBusy]=useState(false);
@@ -96,7 +103,7 @@ function Dashboard({token,logout}:{token:string;logout:()=>void}){
   },[token,version]);
   async function start(){
     if(busy)return;
-    if(!pending.current)pending.current={key:crypto.randomUUID(),mode};
+    if(!pending.current)pending.current={key:newKey(),mode};
     const intent=pending.current;setBusy(true);setActionError("");
     try{const j=await api<Job>(token,"/jobs",{method:"POST",headers:{"Content-Type":"application/json","Idempotency-Key":intent.key},body:JSON.stringify({mode:intent.mode})});pending.current=null;setSelected({id:j.id,kind:"job"});setVersion(n=>n+1)}
     catch(e){if(e instanceof ApiError&&e.status>=400&&e.status<500)pending.current=null;setActionError(errorText(e))}finally{setBusy(false)}
