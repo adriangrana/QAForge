@@ -2,7 +2,7 @@
 
 ## Current baseline — 2026-12-04
 
-Status: **M1 persistence, lifecycle and initial dashboard validated; authenticated PNG evidence and interactive graph implemented, pending local acceptance.** M0 functional acceptance (38 tests, maintainer-reported) reviewed and approved to proceed. No release or merge.
+Status: **M1 persistence, lifecycle and initial dashboard validated; authenticated PNG previews and graph rendering visually reviewed, automated acceptance pending.** M0 functional acceptance (38 tests, maintainer-reported) reviewed and approved to proceed. No release or merge.
 
 Existing repository baseline: initial commit `c29ac720d1b996bafc6b45fbf69b5e270865bca7`, README and MIT license. Preserve the license.
 
@@ -18,7 +18,7 @@ Existing repository baseline: initial commit `c29ac720d1b996bafc6b45fbf69b5e2708
 | Milestone | Status | Evidence |
 | --- | --- | --- |
 | M0 CLI autonomous demo | Functional gate passed — reviewed | I |
-| M1 local MVP dashboard | Persistence/API, lifecycle and initial dashboard passed; PNG/graph increment pending | I |
+| M1 local MVP dashboard | Persistence/API, lifecycle and initial dashboard passed; PNG/graph visual review passed; automated gate pending | I |
 | M2 staging / regression | Not started | D |
 | M3 continuous testing / integrations | Not started | D |
 | M4 production readiness | Not started | D |
@@ -147,6 +147,12 @@ Run the extended local acceptance script in [M1 validation](M1_VALIDATION.md). I
 - Dispatcher ingests evidence after successful report commit; the two transactions are separate. A completed report can precede its images. Import failure leaves local files and a warning; the UI shows absence and offers a retry. Existing reports are not automatically backfilled. The new React preview uses authenticated fetch and temporary object URLs, with cleanup; graph edges derive from the persisted transitions, node selection filters connections, and the original table remains available.
 - Added clean/defective import checks, corrupt/unreferenced artifact rejection and two explicit UI/evidence pytest cases (image display, graph selection, protected PNG retrieval, SHA-256, missing run association). Expected 59 script checks; execution is pending maintainer results. No GitHub Actions. No new dependency or release.
 - Remaining: full M1 acceptance, project/scope model, deterministic form generator, individual defect replay/export, live action events, artifact retention and recovery, dispatcher hardening and Redis/Celery/WebSocket decisions. Current API is a single-operator local prototype, not multi-tenant isolation.
+
+## M1 checkpoint — manual evidence and graph review
+
+- Maintainer supplied six dashboard screenshots from the new increment. Defective run cf170b11 completed in approximately five seconds (15:22:09–15:22:14 local UI time): four states, seven transitions, two confirmed findings, matching 2/2 replays for each. Both PNG previews rendered (Resource and Status), with displayed sizes 7808 and 7140 bytes and SHA-256 metadata. Download links are visible; actual download not established by screenshots.
+- Clean run 1f4e0a8f completed in approximately five seconds (15:23:09–15:23:14): four states, seven transitions, zero findings, all four nodes HTTP 200. Defective graph highlights Resource and Status; both graphs show all seven observed transitions. Node selection/filtering not shown in these screenshots.
+- Earlier reports remain visible alongside the new runs. Manual rendering review passed. This does not independently establish byte-level integrity, authentication denial, node interaction or download behavior; await the automated 59-check gate log and explicit download confirmation. No GitHub Actions, no merge. Screenshots reviewed in conversation, not uploaded to the public repository.
 
 ## Handoff template (append at each functional checkpoint)
 
