@@ -61,6 +61,13 @@ finally {
             $report | & docker.exe @compose exec -T api python -m qaforge.m1_jobs finish $id $token --stopped
         }
         if ($LASTEXITCODE -ne 0) { throw "Job completion rejected; inspect job status" }
+        if ($null -ne $report) {
+            $final = Invoke-RestMethod -Uri "$base/jobs/$id" -Headers $headers -TimeoutSec 5
+            if ($final.status -eq 'completed') {
+                try { & ./scripts/Import-M1Evidence.ps1 -Project $Project -RunId $id -Folder $folder }
+                catch { Write-Warning "Report saved, evidence import failed; local PNG files retained at $folder" }
+            }
+        }
     } else {
         Write-Warning "Container cleanup unverified. Lease will expire and block dispatch; inspect $container before operator recovery."
     }
