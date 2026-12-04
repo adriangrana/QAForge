@@ -4,7 +4,7 @@
 
 QAForge is an autonomous QA automation platform designed to explore web applications, generate and execute tests, detect and reproduce bugs, and continuously monitor regressions using deterministic algorithms, without relying on LLMs or external AI services.
 
-> **Status: partial M0 prototype.** A bounded offline browser fixture is implemented and tested; real HTTP navigation and full M0 acceptance remain pending. No dashboard yet. See [development progress](docs/PROGRESS.md).
+> **Status: M0 functional acceptance passed in local Docker (38 tests, maintainer-reported).** Bounded real HTTP fixture navigation, defect replay, JSON/PNG evidence, isolation and Chromium cleanup have passed the reference fixture gates. Awaiting first review; no dashboard, arbitrary targets or release yet. See [development progress](docs/PROGRESS.md).
 
 ## Vision
 
@@ -74,13 +74,13 @@ Dependency versions will be verified and pinned during implementation. Start wit
 
 | Milestone | Deliverable | Status |
 | --- | --- | --- |
-| M0 | Autonomous CLI run against controlled demo | In progress |
+| M0 | Autonomous CLI run against controlled demo | Functional gate passed; review pending |
 | M1 | Local dashboard, generation, replay, durable results | Planned |
 | M2 | Authorized staging targets and regression engine | Planned |
 | M3 | Scheduled QA, visual/accessibility testing, integrations | Planned |
 | M4 | Scaling, hardening and production readiness | Planned |
 
-Each milestone has executable acceptance criteria, not just component checklists. Start with M0.
+Each milestone has executable acceptance criteria, not just component checklists. M0 is at its first review gate.
 
 ## Documentation
 
@@ -103,7 +103,18 @@ PYTHONPATH=backend python -m qaforge.demo --output artifacts/defective.json
 python -m pytest -q
 ```
 
-See [M0 validation and limitations](docs/M0_VALIDATION.md) for the clean control, PowerShell instructions and prior test evidence. This prototype accepts no arbitrary target URLs. Contributors should read AGENTS.md and complete M0 acceptance before advancing.
+### Reference Docker validation
+
+From the repository root on the M0 feature branch:
+
+```powershell
+docker build -f infra/Dockerfile.m0 -t qaforge-m0 .
+docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m qaforge-m0
+```
+
+The default command runs the three suites separately: regression (28), HTTP acceptance (4), isolated acceptance (6). Keep runtime network isolation and Chromium sandbox enabled.
+
+See [M0 validation and limitations](docs/M0_VALIDATION.md) for the results and outstanding engineering checks. This prototype accepts no arbitrary target URLs. Read AGENTS.md; stop at the M0 user review before M1.
 
 ## License
 
