@@ -3,9 +3,11 @@ import os
 import sys
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
+from qaforge import supervisor
 from qaforge.supervisor import atomic_json, run_supervised, supervise
 
 pytestmark = pytest.mark.skipif(os.name != "posix", reason="POSIX process group gate")
@@ -78,3 +80,28 @@ def test_invalid_deadlines():
     for seconds in (0, -1, 301, float("nan"), float("inf")):
         with pytest.raises(ValueError):
             supervise(command("pass"), seconds=seconds)
+
+
+def test_worker_import_independent_of_cwd_and_parent_pythonpath(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("PYTHONPATH", raising=False)
+    package_root = Path(supervisor.__file__).resolve().parents[1]
+
+    def probe(argv, *, seconds, cancel_file, env):
+        assert argv[:3] == [sys.executable, "-m", "qaforge.http_demo"]
+        assert env["PYTHONPATH"] == str(package_root)
+        result = supervise(
+            [sys.executable, "-c",
+             "import qaforge; from pathlib import Path; "
+             "assert Path(qaforge.__file__).resolve() == Path(" +
+             repr(str(package_root / "qaforge" / "__init__.py")) + ")"],
+            seconds=seconds, env=env)
+        assert result.status == "completed", result
+        return result
+
+    monkeypatch.setattr(supervisor, "supervise", probe)
+    result = run_supervised(output=tmp_path / "report.json")
+    # The import probe intentionally does not write a worker report.
+    assert result["supervisor"]["status"] == "invalid_worker_report"
+    assert result["worker"] is None
+    assert "PYTHONPATH" not in os.environ
