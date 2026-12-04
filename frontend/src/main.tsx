@@ -44,6 +44,50 @@ function Login({connect}:{connect:(token:string)=>void}) {
     <form onSubmit={submit}><label htmlFor="token">Operator token</label><input id="token" type="password" autoComplete="off" required value={token} onChange={e=>setToken(e.target.value)}/><button className="primary" disabled={busy}>Connect</button></form>
     {error&&<p role="alert" className="error">{error}</p>}</main>
 }
+function EvidencePreview({token,id,digest}:{token:string;id:string;digest:string}) {
+  const [url,setUrl]=useState(""),[status,setStatus]=useState(""),[attempt,setAttempt]=useState(0);
+  useEffect(()=>{
+    const controller=new AbortController();let objectUrl="";
+    setUrl("");setStatus("Loading screenshot...");
+    fetch("/api/v1/runs/"+encodeURIComponent(id)+"/evidence/"+encodeURIComponent(digest),{
+      headers:{Authorization:"Bearer "+token},cache:"no-store",signal:controller.signal
+    }).then(async r=>{
+      if(r.status===404){if(!controller.signal.aborted)setStatus("Image not stored yet. Local evidence metadata is retained.");return}
+      if(!r.ok||r.headers.get("content-type")!=="image/png")throw new Error("Image request failed");
+      const blob=await r.blob();
+      if(controller.signal.aborted)return;
+      objectUrl=URL.createObjectURL(blob);setUrl(objectUrl);setStatus("");
+    }).catch(()=>{if(!controller.signal.aborted)setStatus("Screenshot unavailable. Retry.")});
+    return()=>{controller.abort();if(objectUrl)URL.revokeObjectURL(objectUrl)};
+  },[token,id,digest,attempt]);
+  return url?<div className="preview"><img src={url} alt="Captured fixture screenshot" data-testid="evidence-image"/><a href={url} download={digest+".png"}>Download PNG</a></div>:<p className="muted">{status} <button onClick={()=>setAttempt(n=>n+1)}>Retry image</button></p>
+}
+function StateGraph({graph,findings}:{graph:Graph;findings:Finding[]}) {
+  const [selected,setSelected]=useState<string|null>(null);
+  const states=graph.states;
+  const active=states.find(s=>s.id===selected);
+  const positions=new Map(states.map((s,i)=>[s.id,{x:i===0?300:100+(i-1)*200,y:i===0?60:230}]));
+  const defects=new Set(findings.filter(f=>f.classification==="confirmed").map(f=>f.state_id));
+  const neighbors=active?graph.transitions.filter(t=>t.from===active.id||t.to===active.id):graph.transitions;
+  return <section className="panel"><div className="section-head"><div><h2>State graph</h2><p className="muted">Observed states and verified clicks. Select a node to inspect its connections.</p></div><button onClick={()=>setSelected(null)}>Reset selection</button></div>
+    <svg viewBox="0 0 600 300" className="graph-svg" role="group" aria-label="Observed navigation graph">
+      <defs><marker id="state-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10z" className="edge-arrow"/></marker></defs>
+      {graph.transitions.map((e,i)=>{
+        const a=positions.get(e.from),b=positions.get(e.to);if(!a||!b)return null;
+        const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);if(!len)return null;
+        const ux=dx/len,uy=dy/len,nx=-uy,ny=ux;
+        const offset=graph.transitions.some(t=>t.from===e.to&&t.to===e.from)?12:0;
+        const inset=(Math.min(76/Math.max(Math.abs(ux),0.001),30/Math.max(Math.abs(uy),0.001)))+7;
+        return <line key={i} x1={a.x+ux*inset+nx*offset} y1={a.y+uy*inset+ny*offset} x2={b.x-ux*inset+nx*offset} y2={b.y-uy*inset+ny*offset} markerEnd="url(#state-arrow)" className={"graph-edge "+(selected&&!neighbors.includes(e)?"dim":"")}/>;
+      })}
+      {states.map(s=>{const p=positions.get(s.id)!;return <g key={s.id} role="button" tabIndex={0} aria-label={"Inspect "+s.heading} aria-pressed={selected===s.id} onClick={()=>setSelected(s.id)} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();setSelected(s.id)}}} className={"graph-node "+(defects.has(s.id)?"defect ":"")+(selected===s.id?"active":"")}>
+        <rect x={p.x-76} y={p.y-30} width={152} height={60} rx={10}/><text x={p.x} y={p.y-5} textAnchor="middle">{s.heading}</text><text x={p.x} y={p.y+15} textAnchor="middle" className="graph-sub">{defects.has(s.id)?"Confirmed defect":"HTTP "+s.status}</text>
+      </g>})}
+    </svg>
+    {active&&<div className="node selected-node" data-testid="selected-state"><b>{active.heading} · HTTP {active.status}</b><small>{active.url}</small><p>{neighbors.length} connected transitions · {findings.filter(f=>f.state_id===active.id).length} findings</p></div>}
+    <div className="table-scroll"><table><thead><tr><th>From</th><th>To</th><th>Action</th></tr></thead><tbody>{neighbors.map((e,i)=><tr key={i}><td>{states.find(s=>s.id===e.from)?.heading}</td><td>{states.find(s=>s.id===e.to)?.heading}</td><td>{e.kind}</td></tr>)}</tbody></table></div>
+  </section>
+}
 function Results({token,id}:{token:string;id:string}) {
   const [graph,setGraph]=useState<Graph|null>(null),[findings,setFindings]=useState<Finding[]|null>(null),[error,setError]=useState(""),[retry,setRetry]=useState(0);
   useEffect(()=>{
@@ -55,15 +99,13 @@ function Results({token,id}:{token:string;id:string}) {
   },[token,id,retry]);
   if(error)return <section className="panel error" role="alert">{error} <button onClick={()=>setRetry(n=>n+1)}>Retry</button></section>;
   if(!graph||!findings)return <section className="panel" role="status">Loading results...</section>;
-  const labels=new Map(graph.states.map(s=>[s.id,s.heading]));
   return <>
     <div className="metrics"><div><span>Discovered states</span><strong data-testid="state-count">{graph.states.length}</strong></div><div><span>Verified transitions</span><strong>{graph.transitions.length}</strong></div><div><span>Confirmed findings</span><strong data-testid="finding-count">{findings.filter(f=>f.classification==="confirmed").length}</strong></div></div>
     <section className="panel"><h2>Findings</h2>{!findings.length&&<p className="muted">No findings in this run.</p>}
       {findings.map((f,i)=><article className="finding" key={f.state_id+i}><Badge status={f.classification}/><h3>{f.actual.join(" · ")}</h3><p className="mono">{f.url}</p><p>Matching replays: {f.replay_details.filter(r=>r.matches).length}/{f.replay_details.length}</p>
-        <details><summary>Reproduction path and evidence</summary><ol>{f.path.map((p,n)=><li className="mono" key={n}>{p}</li>)}</ol>{f.evidence.map(e=><div className="evidence" key={e.sha256}><b>Local PNG · {e.bytes} bytes</b><p className="mono">{e.file}</p><p className="mono">SHA-256: {e.sha256}</p></div>)}<small>PNG files remain in the local operator artifact folder.</small></details>
+        <details><summary>Reproduction path and evidence</summary><ol>{f.path.map((p,n)=><li className="mono" key={n}>{p}</li>)}</ol>{f.evidence.map(e=><div className="evidence" key={e.sha256}><EvidencePreview token={token} id={id} digest={e.sha256}/><b>PNG · {e.bytes} bytes</b><p className="mono">{e.file}</p><p className="mono">SHA-256: {e.sha256}</p></div>)}<small>Local files are also retained by the dispatcher.</small></details>
       </article>)}</section>
-    <section className="panel"><h2>State graph</h2><p className="muted">Observed states and verified clicks. Not total application coverage.</p><div className="nodes">{graph.states.map(s=><div className="node" key={s.id}><b>{s.heading}</b><span>HTTP {s.status}</span><small>{s.url}</small></div>)}</div>
-      <div className="table-scroll"><table><thead><tr><th>From</th><th>To</th><th>Action</th></tr></thead><tbody>{graph.transitions.map((e,i)=><tr key={i}><td>{labels.get(e.from)}</td><td>{labels.get(e.to)}</td><td>{e.kind}</td></tr>)}</tbody></table></div></section>
+    <StateGraph graph={graph} findings={findings}/>
   </>
 }
 function JobDetail({token,id,refresh}:{token:string;id:string;refresh:()=>void}) {
