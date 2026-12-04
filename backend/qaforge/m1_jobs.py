@@ -14,6 +14,7 @@ from .regression_export import replay_plan
 from .form_export import form_replay_plan
 from .semantic import SEMANTIC_VERSION
 from .frontier import validate_worker_frontier
+from .observation_policy import validate_completed_observations
 from .budgets import normalize, DEFAULTS
 from .project_policy import DEFAULT_PROJECT, SCOPES, FORM_SCOPE
 
@@ -228,6 +229,7 @@ def finish(job_id: UUID, token: UUID, report: dict | None, *, stopped: bool):
             return _transition(conn, job_id, "failed", "budget_exhausted", "budget_exhausted")
         if supervisor.get("status") != "completed":
             return _transition(conn, job_id, "failed", "worker_failed", "worker_failed")
+        validate_completed_observations(worker)
         if row["replay_plan"] is not None:
             if row["replay_plan"].get("kind") == "form":
                 result = validate_form_replay(report, row["replay_plan"], row["mode"])
