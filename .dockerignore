@@ -4,3 +4,6 @@ artifacts
 **/__pycache__
 **/.pytest_cache
 .env
+
+frontend/node_modules/
+frontend/dist/
