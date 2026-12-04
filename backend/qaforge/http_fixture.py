@@ -55,7 +55,7 @@ def fixture(*, defective: bool, max_requests: int = 100):
                     audit["accepted"] += 1
                     status = 200
             if status != 200:
-                self.reply(status)
+                self.reply(status, "Fixture request denied")
                 return
             path = urlsplit(self.path).path
             body = PAGES[path]
