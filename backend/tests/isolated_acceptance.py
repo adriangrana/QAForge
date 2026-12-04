@@ -282,3 +282,77 @@ def test_one_second_fixture_deadline_retains_diagnostics(tmp_path, capfd):
     assert not browser_processes()
     print("One-second deadline: EPIPE observed=" + str("EPIPE" in captured.err)
           + "; worker report available=" + str(worker is not None))
+
+
+@pytest.mark.parametrize("surface", ["asset", "same-origin-asset", "subframe", "popup"])
+def test_unexpected_browser_surface_is_blocked(monkeypatch, tmp_path, surface):
+    from qaforge import http_fixture
+    import json
+
+    with local_trap() as (trap, hits):
+        # Test-only CSP relaxation: otherwise CSP could block the attempt
+        # before the browser request gate sees it. Never enabled in runtime.
+        original_header = BaseHTTPRequestHandler.send_header
+
+        def relaxed_header(self, keyword, value):
+            if keyword.lower() == "content-security-policy":
+                return
+            return original_header(self, keyword, value)
+
+        monkeypatch.setattr(BaseHTTPRequestHandler, "send_header", relaxed_header)
+        html = {
+            "asset": f'<img src="{trap}">',
+            "same-origin-asset": '<img src="/status">',
+            "subframe": f'<iframe src="{trap}"></iframe>',
+            "popup": f'<script>window.open("{trap}", "_blank")</script>',
+        }[surface]
+        monkeypatch.setitem(http_fixture.PAGES, "/", http_fixture.PAGES["/"] + html)
+        events = []
+        report = http_demo.run_http_demo(defective=False, evidence_dir=tmp_path,
+                                         activity_sink=events.append)
+        assert report["status"] == "failed", report
+        assert report["denials"], report
+        assert report["transport_audit"]["accepted"] == 1, report
+        assert hits == []
+        assert not report["findings"]
+        assert not list(tmp_path.rglob("*.png"))
+        assert not any(e.get("status") == "completed" for e in events)
+        assert trap not in json.dumps(report)
+
+
+def test_disallowed_redirect_remains_denied_by_independent_proxy(monkeypatch, tmp_path):
+    with local_trap() as (trap, hits):
+        original_response = BaseHTTPRequestHandler.send_response
+
+        def redirect(self, code, message=None):
+            if self.path == ORIGIN + "/" and code == 200:
+                original_response(self, 302)
+                self.send_header("Location", trap)
+            else:
+                original_response(self, code, message)
+
+        monkeypatch.setattr(BaseHTTPRequestHandler, "send_response", redirect)
+        # Positive control for the redirect, independent of Playwright routing.
+        with fixture(defective=False) as (proxy, audit):
+            with sync_playwright() as pw:
+                browser = pw.chromium.launch(headless=True, chromium_sandbox=True,
+                                             proxy={"server": proxy, "bypass": "<-loopback>"})
+                try:
+                    context = browser.new_context(service_workers="block", accept_downloads=False)
+                    page = context.new_page()
+                    response = page.goto(ORIGIN + "/", timeout=5000)
+                    assert response.status == 403
+                    assert response.request.redirected_from is not None
+                    assert audit["accepted"] == 1 and audit["denied"] >= 1
+                finally:
+                    browser.close()
+        assert hits == []
+        events = []
+        report = http_demo.run_http_demo(defective=False, evidence_dir=tmp_path,
+                                         activity_sink=events.append)
+        assert report["status"] == "failed", report
+        assert report["denials"], report
+        assert hits == []
+        assert not report["findings"]
+        assert not list(tmp_path.rglob("*.png"))
+        assert not any(e["kind"] == "navigation_verified" for e in events)
