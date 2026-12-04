@@ -25,7 +25,7 @@ Existing repository baseline: initial commit `c29ac720d1b996bafc6b45fbf69b5e2708
 
 ### Next action
 
-Read AGENTS.md and [M0 validation](M0_VALIDATION.md). Maintainer Docker browser acceptance passed. Complete remaining gates: HTTP evidence, explicit egress probes and complete browser-process cleanup. Use maintainer local Docker validation for feature work; no automatic feature-branch CI. Do not start M1 or test external targets before relevant gates pass.
+Read AGENTS.md and [M0 validation](M0_VALIDATION.md). Maintainer Docker browser acceptance passed. HTTP evidence passed maintainer validation. Complete remaining gates: explicit egress probes and actual browser-process cleanup. Use maintainer local Docker validation for feature work; no automatic feature-branch CI. Do not start M1 or test external targets before relevant gates pass.
 
 ### Open design decisions / limits
 
@@ -90,6 +90,15 @@ Read AGENTS.md and [M0 validation](M0_VALIDATION.md). Maintainer Docker browser 
 - Added real subprocess import regression without inherited PYTHONPATH, and strengthened supervised browser acceptance to launch from an unrelated working directory without PYTHONPATH (aee3cbc, 6033e71).
 - Minimal independent Python 3.13 subprocess reproducer passed in agent environment: import failed without PYTHONPATH and succeeded with an explicit source root. This is not a full repository or browser test. No Docker or Git checkout available in agent environment; no GitHub Actions requested.
 - Next: maintainer rebuilds and runs both suites. Expected 28 regression + 4 HTTP acceptance, pending verification. M0 remains incomplete; independent egress and actual Chromium process cleanup remain pending.
+
+## M0 checkpoint — evidence validated; isolated acceptance gates added
+
+- Maintainer Docker result after worker import fix: 28 regression tests passed (11.73s), 4 HTTP acceptance tests passed (6.39s). This validates fixture evidence, replay, clean/incomplete controls and supervised persistence. Exact checkout/image digest not supplied; evidence is maintainer-reported.
+- Extracted existing request policy into guard_request without changing allow/deny semantics. Proxy denied responses now include a fixed non-sensitive body to support observing HTTP 403 in Chromium.
+- Added explicit Linux Docker acceptance suite: non-root/no capabilities/no-new-privileges and loopback-only network namespace with a reserved IPv4 route probe; reachable loopback trap positive control and independent actual browser request/proxy denial; live Chromium/Playwright process observation after successful run, in-flight cancellation, controlled observation failure and a hard supervisor deadline.
+- The process probe observes actual live processes in a dedicated PID namespace, ignoring exited zombies reaped by Docker init. It does not establish a general cgroup cleanup guarantee. A supervisor cleanup failure is a real gate failure, not a skipped or passing result. No external service or arbitrary target is used.
+- Docker default command now runs three explicit suites; expected 28 regression + 4 HTTP + 6 isolated tests. New gates have not yet been executed in Docker. No GitHub Actions requested. M0 stays partial pending local results; external targets remain disabled.
+- Next: inspect local output and address any failed isolation/cleanup gates. Review M0 acceptance before starting M1.
 
 ## Handoff template (append at each functional checkpoint)
 
