@@ -172,8 +172,9 @@ def fixture(*, defective: bool, max_requests: int = 100, forms: bool = False):
             form_values = None
             if (forms and self.command == "POST" and self.path == ORIGIN + FORM_ROUTE
                     and self.headers.get_all("Host", []) == ["qaforge-demo.invalid"]
-                    and not self.headers.get("Transfer-Encoding")
-                    and len(self.headers.get_all("Content-Length", [])) == 1):
+                    and not self.headers.get_all("Transfer-Encoding", [])
+                    and len(self.headers.get_all("Content-Length", [])) == 1
+                    and self.headers.get_all("Content-Type", []) == ["application/x-www-form-urlencoded"]):
                 try:
                     length = int(self.headers["Content-Length"])
                     if 0 < length <= 256:
