@@ -32,8 +32,8 @@ def migrate() -> None:
         conn.execute("SELECT pg_advisory_xact_lock(716391)")
         conn.execute("CREATE TABLE IF NOT EXISTS qaforge_migrations (version integer PRIMARY KEY)")
         versions = {r["version"] for r in conn.execute("SELECT version FROM qaforge_migrations")}
-        migrations = {1: "001_runs.sql", 2: "002_jobs.sql"}
-        if versions not in (set(), {1}, {1, 2}):
+        migrations = {1: "001_runs.sql", 2: "002_jobs.sql", 3: "003_evidence.sql"}
+        if versions not in (set(), {1}, {1, 2}, {1, 2, 3}):
             raise RuntimeError("Unsupported database schema version")
         for version, filename in migrations.items():
             if version not in versions:
