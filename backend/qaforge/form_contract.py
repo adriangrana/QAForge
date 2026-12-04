@@ -105,7 +105,8 @@ def validate_suite(suite, audit):
                     raise ValueError("Invalid form evidence metadata")
                 evidence_count += 1
             elif omission not in ("case not confirmed", "evidence directory not requested",
-                                  "form evidence limit reached", "fixture screenshot capture failed"):
+                                  "form evidence limit reached", "fixture screenshot capture failed",
+                                  "unapproved evidence document omitted"):
                 raise ValueError("Missing form evidence omission")
         posts += 1 + len(case["replays"])
     if evidence_count > 1:
