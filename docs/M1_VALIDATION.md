@@ -1,6 +1,6 @@
 # M1 — first vertical slice: persistent fixture results
 
-Status: initial persistence/API, lifecycle, dashboard, PNG previews and graph validated by maintainer (59 expected script checks, all reported passed). TypeScript regression export passed 60 local script checks as reported; focused replay awaits local acceptance. M0 functional reference gate passed (38 tests). No release.
+Status: initial persistence/API, lifecycle, dashboard, PNG previews and graph validated by maintainer (59 expected script checks, all reported passed). TypeScript regression export passed 60 local script checks as reported; focused replay passed 94 functional checks with a dispatcher warning; correction awaits revalidation. M0 functional reference gate passed (38 tests). No release.
 
 ## Local acceptance (Windows PowerShell / Docker Desktop)
 
@@ -135,3 +135,10 @@ Outcome reproduced means both observations match the original signal/status; not
 Run the usual Test-M1.ps1. Expected 94 script checks (60 previous + 34 focused replay checks), four explicit dashboard/API tests, two isolated export tests, and existing M0 suites. The new gate covers UI queue/cancel, rejection of unauthorized and out-of-scope requests, both confirmed defects in both fixture modes, idempotency, only the recorded path executed, persistence after restart, and unchanged original report. Not yet executed. No GitHub Actions.
 
 For manual review, stop the old launcher and restart after git pull. Open a previous confirmed finding, choose Defective next to Replay finding, click the button and inspect the new job: expected reproduced, two observations, four navigation actions for a one-click path. Repeat in Clean mode: expected not_observed. These results are specific to the controlled fixture.
+
+
+### Focused replay result and warning regression gate
+
+Maintainer reported 94 checks passed; two export pytest tests passed in 7.95s. Both defect paths reproduced in Defective mode and were not observed in Clean mode. Each replay performed four navigation actions, persisted two observations, and survived container recreation. The source full report was unchanged.
+
+Four nonfatal PNG-import warnings exposed a dispatcher integration defect: replay-only jobs intentionally have no full-run row or screenshot bundle. The dispatcher now skips PNG import for these jobs; ordinary full-run evidence ingestion remains enabled. The four replay dispatch invocations use WarningAction Stop so any dispatcher warning fails the test, with four additional explicit checks. Rerun the usual local Test-M1.ps1 after pulling. Expected 98 checks passed, no replay evidence-import warnings. The correction has not yet been locally executed. No GitHub Actions.
