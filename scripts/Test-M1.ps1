@@ -118,21 +118,26 @@ try {
     }
 
     $badEvidence = @(@{sha256=('0'*64);base64='aW52YWxpZA=='})
+    Write-Host "[EXPECTED REJECTION] unreferenced evidence rejected (exit 2 expected)"
     ConvertTo-Json -InputObject $badEvidence -Compress | & docker.exe @compose exec -T api python -m qaforge.m1_evidence $runIds['defective']
     Check ($LASTEXITCODE -eq 2) "unreferenced evidence rejected"
     $original = $reports['defective'] | ConvertFrom-Json
     $firstEvidence = $original.worker.findings[0].evidence[0]
     $badEvidence = @(@{sha256=$firstEvidence.sha256;base64='aW52YWxpZA=='})
+    Write-Host "[EXPECTED REJECTION] corrupted evidence rejected (exit 2 expected)"
     ConvertTo-Json -InputObject $badEvidence -Compress | & docker.exe @compose exec -T api python -m qaforge.m1_evidence $runIds['defective']
     Check ($LASTEXITCODE -eq 2) "corrupted evidence rejected"
     $reports['defective'] | & docker.exe @compose exec -T api python -m qaforge.m1_store --run-id $runIds['defective']
     Check ($LASTEXITCODE -eq 0) "identical run ID and report import is idempotent"
+    Write-Host "[EXPECTED REJECTION] conflicting run ID rejected (exit 2 expected)"
     $reports['clean'] | & docker.exe @compose exec -T api python -m qaforge.m1_store --run-id $runIds['defective']
     Check ($LASTEXITCODE -eq 2) "conflicting run ID rejected"
+    Write-Host "[EXPECTED REJECTION] invalid report rejected (exit 2 expected)"
     '{}' | & docker.exe @compose exec -T api python -m qaforge.m1_store
     Check ($LASTEXITCODE -eq 2) "invalid report rejected"
     $unsafe = $reports['defective'] | ConvertFrom-Json
     $unsafe.worker.states[0].heading = 'QAFORGE_SYNTHETIC_SECRET_7f91c2'
+    Write-Host "[EXPECTED REJECTION] report with unapproved sensitive observation rejected before persistence (exit 2 expected)"
     ConvertTo-Json -InputObject $unsafe -Depth 50 -Compress | & docker.exe @compose exec -T api python -m qaforge.m1_store
     Check ($LASTEXITCODE -eq 2) "report with unapproved sensitive observation rejected before persistence"
     $listing = Invoke-RestMethod -Uri "$base/runs" -Headers $headers -TimeoutSec 10
@@ -225,6 +230,7 @@ try {
         Check ($expired.status -eq 'failed' -and $expired.failure_code -eq 'lease_expired') "expired lease fails closed"
         $blocked = Docker @compose exec -T api python -m qaforge.m1_jobs claim
         Check (($blocked -join '') -eq 'null') "expired lease blocks subsequent dispatch"
+        Write-Host "[EXPECTED REJECTION] expired lease completion rejected (exit 2 expected)"
         & docker.exe @compose exec -T api python -m qaforge.m1_jobs finish $claim.id $claim.lease_token --stopped --failed
         Check ($LASTEXITCODE -eq 2) "expired lease completion rejected"
         $denied = (Docker @compose exec -T api python -m qaforge.m1_jobs authorize-start $claim.id $claim.lease_token) | ConvertFrom-Json
@@ -303,6 +309,7 @@ try {
     $fullState = Get-JobState $job.id
     Check ([DateTimeOffset]$activity[-1].received_at -le [DateTimeOffset]$fullState.updated_at) "activity committed before job completion"
     $late = @{sequence=1;kind='navigation_started';url='http://qaforge-demo.invalid/';http_status=$null;attempt=$null;actions=1;status=$null}
+    Write-Host "[EXPECTED REJECTION] terminal job rejects activity ingestion (exit 2 expected)"
     ConvertTo-Json -InputObject @($late) -Compress | & docker.exe @compose exec -T api python -m qaforge.m1_activity $job.id ([guid]::NewGuid().ToString())
     Check ($LASTEXITCODE -eq 2) "terminal job rejects activity ingestion"
     $cleanActivity = @(Get-Activity $waiting.id)
@@ -459,6 +466,7 @@ try {
                     $partial += @{sha256=$ev.sha256;base64=[Convert]::ToBase64String($bytes)}
                 }
             }
+            Write-Host "[EXPECTED REJECTION] incomplete bundle missing form PNG rejected (exit 2 expected)"
             ConvertTo-Json -InputObject @($partial) -Compress | & docker.exe @compose exec -T api python -m qaforge.m1_evidence $formJob.id
             Check ($LASTEXITCODE -eq 2) "incomplete bundle missing form PNG rejected"
             & ./scripts/Import-M1Evidence.ps1 -Project $project -RunId $formJob.id -Folder (Join-Path $root $formJob.id)
@@ -641,6 +649,7 @@ try {
     & ./scripts/Invoke-M1Worker.ps1 -Project $project -ArtifactRoot $root -WorkerImage $workerImage -WarningAction Stop
     $remainingLost = & docker.exe ps -a --filter "name=^/$lostContainer$" --format '{{.ID}}'
     Check ($LASTEXITCODE -eq 0 -and -not ($remainingLost -join '').Trim()) "recovery verifies removal of the real orphan container"
+    Write-Host '[EXPECTED REJECTION] Starting the removed container ID must fail; Docker will report No such container.'
     & docker.exe start $lostDockerId | Out-Null
     Check ($LASTEXITCODE -ne 0) "removed immutable container ID cannot be started after recovery"
     $recoveredLost = Get-JobState $lostJob.id
