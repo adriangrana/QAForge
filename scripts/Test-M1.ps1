@@ -48,7 +48,24 @@ try {
     Write-Host "M1 disposable validation: http://127.0.0.1:$Port (project $project)"
     Docker build -f infra/Dockerfile.m0 -t $workerImage .
     $imageBuilt = $true
-    Docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m $workerImage
+    # Keep the existing engine test output locally, including the explicit
+    # one-second deadline observation from pytest -rP. No diagnostic suppression.
+    $engineLog = Join-Path $root 'engine-acceptance.log'
+    Docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m $workerImage | Tee-Object -FilePath $engineLog
+    $diagnostic = @(Select-String -LiteralPath $engineLog -Pattern '^One-second deadline: EPIPE observed=(True|False); worker report available=(True|False)$')
+    Check ($diagnostic.Count -eq 1) "one-second deadline diagnostic retained"
+    $diagnostic[0].Line | Set-Content -LiteralPath (Join-Path $root 'epipe-diagnostic.txt') -Encoding UTF8
+    # Fresh cgroup for the resource profile. Only copy its bounded aggregate
+    # JSON, not the browser profile or temporary fixture artifacts.
+    $resourceContainer = "$project-resources"
+    $containers += $resourceContainer
+    Docker run --name $resourceContainer --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m $workerImage python -m pytest -q -rP -p no:cacheprovider backend/tests/resource_acceptance.py
+    $profilePath = Join-Path $root 'resource-profile.json'
+    Docker cp "$($resourceContainer):/tmp/qaforge-resource-profile.json" $profilePath
+    $profile = Get-Content -Raw -LiteralPath $profilePath | ConvertFrom-Json
+    Check ($profile.schema -eq 'fixture-resource-profile-v1' -and @($profile.samples).Count -eq 3 -and ($profile.samples.mode -join ',') -eq 'clean,defective,clean' -and $profile.memory_limit_bytes -eq 2147483648 -and $profile.tasks_limit -eq 256 -and $profile.artifact_bytes_total -gt 0) "three isolated runs measured within resource and artifact bounds"
+    Docker rm $resourceContainer | Out-Null
+    $containers = @($containers | Where-Object { $_ -ne $resourceContainer })
     Docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m $workerImage python -m pytest -q -p no:cacheprovider backend/tests/observation_acceptance.py
     Check $true "real browser synthetic secret canaries and output minimization passed"
     Docker @compose up -d --build --wait
