@@ -253,3 +253,9 @@ td p { font-size: 12px; }
   .trace-node { width: 140px; }
   .node-event { flex-wrap: wrap; }
 }
+
+/* Semantic states use the existing blue workspace palette, not defect colors. */
+.semantic-graph { max-height: 520px; }
+.semantic-node rect { fill: #edf3fd; stroke: #638cc8; }
+.semantic-node.active rect, .semantic-node:focus-visible rect { stroke: var(--accent); stroke-width: 3; }
+.graph-edge.semantic-edge { stroke: #638cc8; stroke-dasharray: 6 3; }
