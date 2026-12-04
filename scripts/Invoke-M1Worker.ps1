@@ -47,11 +47,14 @@ function Sync-Activity([int]$previousCount, [bool]$requireCompleted) {
 }
 try {
     $workerArgs = @('run','-d','--name',$container,'--init','--network','none','--cap-drop','ALL','--security-opt','no-new-privileges','--pids-limit','256','--memory','2g','--shm-size','512m','--pull','never','-e','PYTHONPATH=/app/backend',$WorkerImage,'python','-m','qaforge.supervisor','--output','/tmp/export/report.json','--seconds',[string]$job.seconds,'--max-actions',[string]$job.max_actions,'--max-states',[string]$job.max_states,'--max-requests',[string]$job.max_requests,'--activity')
-    if ($job.scope_version -eq 'http-demo-form-v1' -and $null -eq $job.replay_plan) { $workerArgs += '--forms' }
+    if ($job.scope_version -eq 'http-demo-form-v1' -and ($null -eq $job.replay_plan -or $job.replay_plan.kind -ceq 'form')) { $workerArgs += '--forms' }
     elseif ($job.scope_version -cnotin @('http-demo-v1','http-demo-form-v1')) { throw 'Unsupported fixture scope' }
     if ($job.mode -eq 'clean') { $workerArgs += '--clean' }
     elseif ($job.mode -ne 'defective') { throw "Unknown fixture mode" }
-    if ($null -ne $job.replay_plan) {
+    if ($null -ne $job.replay_plan -and $job.replay_plan.kind -ceq 'form') {
+        if ($job.scope_version -cne 'http-demo-form-v1' -or $job.replay_plan.id -cnotin @('required','invalid-email','below-min','at-min','at-max','conflict')) { throw 'Invalid form replay scope' }
+        $workerArgs += @('--form-replay',[string]$job.replay_plan.id)
+    } elseif ($null -ne $job.replay_plan) {
         foreach ($step in $job.replay_plan.path) {
             if ($step -cnotin @('http://qaforge-demo.invalid/','http://qaforge-demo.invalid/catalog','http://qaforge-demo.invalid/status','http://qaforge-demo.invalid/broken')) { throw 'Invalid replay step' }
             $workerArgs += @('--replay-step', [string]$step)
