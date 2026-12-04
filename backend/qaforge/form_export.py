@@ -1,6 +1,8 @@
 """Deterministic regression source for confirmed synthetic form contract defects."""
 import json
 
+from .export_policy import NAVIGATION_POLICY
+
 from .form_contract import FIELDS, FORM_PAGE, FORM_ROUTE, generate_cases, validate_suite
 from .http_fixture import ORIGIN
 
@@ -27,7 +29,7 @@ def export_form_regression(worker: dict, case_id: str) -> str:
     )
     template = r"""// QAForge generated regression — explicitly authorized stateless fixture only.
 // Execute inside the repository's isolated, non-forwarding fixture harness.
-import { test, expect } from '@playwright/test';
+import { test, expect, type Request } from '@playwright/test';
 
 __CONSTANTS__
 const proxy = process.env.QAFORGE_FIXTURE_PROXY ?? '';
@@ -43,39 +45,35 @@ test.use({
 test('QAForge regression: form-__CASE__', async ({ page, context }) => {
   test.setTimeout(15000);
   page.setDefaultTimeout(5000);
-  let requests = 0, posts = 0, authorized = false;
-  await context.route('**/*', route => {
-    const request = route.request();
-    if (++requests > 10) return route.abort();
-    if (request.method() === 'GET' && request.url() === pageUrl) return route.continue();
-    if (authorized && posts === 0 && request.method() === 'POST'
-        && request.url() === submitUrl && request.isNavigationRequest()
-        && request.headers()['content-type'] === 'application/x-www-form-urlencoded') {
-      const body = request.postDataBuffer();
-      if (body && body.length <= 256) {
-        const entries = Array.from(new URLSearchParams(body.toString('utf8')).entries());
-        if (entries.length === 2
-            && entries.filter(([k,v]) => k === 'name' && v === values.name).length === 1
-            && entries.filter(([k,v]) => k === 'email' && v === values.email).length === 1) {
-          posts++;
-          return route.continue();
-        }
-      }
-    }
-    return route.abort();
-  });
-  await context.routeWebSocket('**/*', ws => ws.close());
-  const errors: string[] = [];
-  page.on('pageerror', e => errors.push(e.message));
+  const requestLimit = 10;
+  let posts = 0;
+  const allowedRequest = (request: Request) => {
+    if (request.method() === 'GET') return request.url() === pageUrl;
+    if (posts !== 0 || request.method() !== 'POST' || request.url() !== submitUrl
+        || request.headers()['content-type'] !== 'application/x-www-form-urlencoded') return false;
+    const body = request.postDataBuffer();
+    if (!body || body.length > 256 || !body.every(byte => byte < 128)) return false;
+    const entries = Array.from(new URLSearchParams(body.toString('ascii')).entries());
+    if (entries.length !== 2
+        || entries.filter(([k,v]) => k === 'name' && v === values.name).length !== 1
+        || entries.filter(([k,v]) => k === 'email' && v === values.email).length !== 1) return false;
+    posts++;
+    return true;
+  };
+__NAVIGATION_POLICY__
+  arm(pageUrl);
   const root = await page.goto(pageUrl, { waitUntil: 'load' });
+  verify(pageUrl);
   expect(root?.status(), 'QAForge fixture form page').toBe(200);
-  expect(page.url()).toBe(pageUrl);
+  if (errors.length) throw new Error('QAForge policy: unexpected form page error');
   const form = page.locator('form');
   await expect(form).toHaveCount(1);
-  expect(await form.evaluate(f => {
+  const schema = await form.evaluate(f => {
     const x = f as HTMLFormElement;
     return {
       id: x.id, action: x.action, method: x.method, enctype: x.enctype,
+      attrs: x.getAttributeNames().sort(),
+      controlAttrs: Array.from(x.elements).map(el => el.getAttributeNames().sort()),
       controls: Array.from(x.elements).map(el => {
         const e = el as HTMLInputElement;
         return [e.tagName,e.name,e.id,e.type,e.formNoValidate || false];
@@ -83,30 +81,38 @@ test('QAForge regression: form-__CASE__', async ({ page, context }) => {
       fields: Array.from(x.querySelectorAll('input')).map(e =>
         [e.name,e.type,e.required,e.minLength,e.maxLength])
     };
-  })).toEqual({
+  });
+  const approvedSchema = {
     id: 'fixture-form', action: submitUrl, method: 'post',
     enctype: 'application/x-www-form-urlencoded',
+    attrs: ['action','id','method'],
+    controlAttrs: [['maxlength','minlength','name','required','type'],['name','required','type'],['formnovalidate','id','type']],
     controls: [['INPUT','name','','text',false],['INPUT','email','','email',false],
                ['BUTTON','','fixture-submit','submit',true]],
     fields: [['name','text',true,2,8],['email','email',true,-1,-1]],
-  });
+  };
+  if (JSON.stringify(schema) !== JSON.stringify(approvedSchema))
+    throw new Error('QAForge policy: unapproved form schema');
   const name = form.locator('input[name="name"]');
   const email = form.locator('input[name="email"]');
+  verifySurface();
   await name.fill(values.name);
+  verifySurface();
   await email.fill(values.email);
   await expect(name).toHaveValue(values.name);
   await expect(email).toHaveValue(values.email);
-  authorized = true;
+  arm(submitUrl, 'POST');
   const [response] = await Promise.all([
     page.waitForResponse(r => r.url() === submitUrl && r.request().method() === 'POST'
       && r.request().isNavigationRequest()),
     form.locator('#fixture-submit').click(),
   ]);
   await page.waitForLoadState('load');
-  expect(page.url()).toBe(submitUrl);
+  verify(submitUrl);
+  verifySurface();
   expect(posts, 'QAForge exact authorized POST count').toBe(1);
   expect(errors, 'QAForge no uncaught form errors').toEqual([]);
   expect(response.status(), 'QAForge healthy oracle: form contract HTTP status').toBe(expected);
 });
 """
-    return template.replace("__CONSTANTS__", constants).replace("__CASE__", plan["id"])
+    return template.replace("__CONSTANTS__", constants).replace("__CASE__", plan["id"]).replace("__NAVIGATION_POLICY__", NAVIGATION_POLICY)
