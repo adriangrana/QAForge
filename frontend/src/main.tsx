@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import "./style.css";
+import { LifecyclePipeline, ExecutionPipeline } from "./execution";
+import type { ActivityEvent } from "./execution";
 
 type Status = "queued"|"running"|"cancelling"|"completed"|"cancelled"|"failed";
 type Mode = "clean"|"defective";
@@ -151,8 +153,7 @@ function Results({token,id,onQueued,view="findings"}:{token:string;id:string;onQ
     </>}{view==="graph"&&<StateGraph graph={graph} findings={findings}/>}
   </>
 }
-type ActivityEvent = {sequence:number;kind:string;url:string|null;http_status:number|null;attempt:number|null;actions:number;status:string|null;received_at:string};
-function RobotActivity({token,id}:{token:string;id:string}) {
+function RobotActivity({token,id,status,onInspectResults}:{token:string;id:string;status:string|null;onInspectResults?:()=>void}) {
   const [items,setItems]=useState<ActivityEvent[]>([]),[error,setError]=useState(""),[loaded,setLoaded]=useState(false);
   useEffect(()=>{
     const controller=new AbortController();let cursor=0;let timer:ReturnType<typeof setTimeout>;
@@ -167,12 +168,7 @@ function RobotActivity({token,id}:{token:string;id:string}) {
     }
     void poll();return()=>{controller.abort();clearTimeout(timer)};
   },[token,id]);
-  const names:Record<string,string>={navigation_started:"Navigating",navigation_verified:"Navigation verified",state_discovered:"State discovered",anomaly_detected:"Anomaly detected",replay_started:"Reproduction started",replay_observed:"Reproduction observed",finding_confirmed:"Finding confirmed",finding_diverged:"Finding diverged",form_case_started:"Form case started",form_submitted:"Form response observed",form_finding_confirmed:"Form defect confirmed",run_finished:"Browser run finished"};
-  return <section className="panel"><div className="section-head"><div><h2>Robot activity</h2><p className="muted">Persisted browser events · received by host dispatcher</p></div><span className="badge">{items.length} events</span></div>
-    {error&&<p role="alert" className="error">{error} · Retrying</p>}
-    {!items.length&&<p className="muted">{loaded?"No recorded browser activity yet. Older jobs may not have telemetry.":"Loading activity..."}</p>}
-    <ol className="activity-feed" data-testid="robot-activity">{items.map(e=><li key={e.sequence}><div><b>#{e.sequence} · {names[e.kind]??e.kind}</b><small>{date(e.received_at)} · {e.actions} actions</small></div><div>{e.url&&<span className="mono">{e.url}</span>}{e.http_status!==null&&<span className="badge">HTTP {e.http_status}</span>}{e.attempt!==null&&<span className="badge">Attempt {e.attempt}/2</span>}{e.status&&<Badge status={e.status}/>}</div></li>)}</ol>
-  </section>
+  return <ExecutionPipeline items={items} status={status} loaded={loaded} error={error} onInspectResults={onInspectResults}/>
 }
 function JobDetail({token,id,refresh,onQueued}:{token:string;id:string;refresh:()=>void;onQueued:(id:string)=>void}) {
   const [view,setView]=useState<"activity"|"findings"|"graph"|"replay">("activity");
@@ -195,8 +191,7 @@ function JobDetail({token,id,refresh,onQueued}:{token:string;id:string;refresh:(
     {job&&<><p className="muted">Updated {date(job.updated_at)}</p>{job.failure_code&&<p className="error">{job.failure_code==="budget_exhausted"?"Budget exhausted — incomplete run; no final report or coverage claim.":job.failure_code}</p>}<p data-testid="job-budget" className="muted">Limits: {job.max_actions} actions · {job.max_states} states · {job.max_requests} requests · {job.seconds}s</p>{job.status==="queued"&&<p className="notice">Waiting for the local host dispatcher.</p>}{(job.status==="queued"||job.status==="running")&&<button className="danger" disabled={busy} onClick={cancel}>Cancel job</button>}</>}
     {(error||actionError)&&<p role="alert" className="error">{error||actionError}</p>}</section>
     <nav className="detail-tabs" aria-label="Run details">{(["activity",...(job?.status==="completed"?(job.source_run_id?["replay"]:["findings","graph"]):[])] as const).map(v=><button key={v} aria-pressed={view===v} onClick={()=>setView(v as typeof view)}>{v==="activity"?"Activity":v==="findings"?"Findings & tests":v==="graph"?"State explorer":"Replay result"}</button>)}</nav>
-    {view==="activity"&&<><section className="panel"><h2>Event timeline</h2>{!events.length&&<p className="muted">Waiting for events...</p>}<ol className="timeline" data-testid="events">{events.map(e=><li key={e.sequence}><b>#{e.sequence} · {e.status}</b><span>{e.reason}</span><small>{date(e.occurred_at)}</small></li>)}</ol></section>
-    <RobotActivity key={id} token={token} id={id}/></>}
+    {view==="activity"&&<><LifecyclePipeline events={events} status={job?.status??null}/><RobotActivity key={id} token={token} id={id} status={job?.status??null} onInspectResults={job?.status==="completed"?()=>setView(job.source_run_id?"replay":"findings"):undefined}/></>}
     {job?.source_run_id&&<p className="muted">Source run: {job.source_run_id}</p>}{job?.status==="completed"&&(job.source_run_id?(view==="replay"&&job.replay_result&&<ReplayOutcome result={job.replay_result}/>):((view==="findings"||view==="graph")&&<Results token={token} id={id} onQueued={onQueued} view={view}/>))}</>
 }
 function Dashboard({token,logout}:{token:string;logout:()=>void}){
