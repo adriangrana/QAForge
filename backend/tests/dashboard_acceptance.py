@@ -8,6 +8,7 @@ from urllib.error import HTTPError
 import pytest
 
 from playwright.sync_api import sync_playwright, expect
+from qaforge.regression_export import export_regression
 
 
 def test_dashboard():
@@ -48,6 +49,7 @@ def test_dashboard():
                 expect(image).to_be_visible()
                 expect(image).to_have_js_property("complete", True)
                 assert image.evaluate("(img) => img.naturalWidth > 0")
+            expect(page.get_by_role("button", name="Export Playwright test", exact=True)).to_have_count(2)
             page.get_by_role("button", name="Inspect Resource").click()
             expect(page.get_by_test_id("selected-state")).to_contain_text("HTTP 404")
             expect(page.get_by_test_id("selected-state")).to_contain_text("2 connected transitions")
@@ -106,3 +108,32 @@ def test_evidence_api():
     with pytest.raises(HTTPError) as invalid:
         urlopen(Request(base + "/api/v1/runs/" + defective["id"] + "/evidence/not-a-hash", headers=headers), timeout=10)
     assert invalid.value.code == 404
+
+
+def test_regression_export_api():
+    base = os.environ["QAFORGE_UI_TEST_URL"]
+    assert base == "http://api:8000"
+    headers = {"Authorization": "Bearer " + os.environ["QAFORGE_API_TOKEN"]}
+
+    def get(path):
+        with urlopen(Request(base + "/api/v1" + path, headers=headers), timeout=10) as response:
+            return json.load(response)
+
+    jobs = get("/jobs")["items"]
+    job = next(j for j in jobs if j["status"] == "completed" and j["mode"] == "defective")
+    clean = next(j for j in jobs if j["status"] == "completed" and j["mode"] == "clean")
+    worker = get("/runs/" + job["id"])["report"]["worker"]
+    for finding in worker["findings"]:
+        state_id = finding["state_id"]
+        suffix = "/findings/" + state_id + "/regression"
+        path = base + "/api/v1/runs/" + job["id"] + suffix
+        with urlopen(Request(path, headers=headers), timeout=10) as response:
+            assert response.headers["Content-Type"].startswith("text/plain")
+            assert ".spec.ts" in response.headers["Content-Disposition"]
+            assert response.read().decode() == export_regression(worker, state_id)
+        with pytest.raises(HTTPError) as denied:
+            urlopen(path, timeout=10)
+        assert denied.value.code == 401
+        with pytest.raises(HTTPError) as missing:
+            urlopen(Request(base + "/api/v1/runs/" + clean["id"] + suffix, headers=headers), timeout=10)
+        assert missing.value.code == 404
