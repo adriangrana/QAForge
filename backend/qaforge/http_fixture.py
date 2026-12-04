@@ -1,7 +1,10 @@
 """Fixed HTTP demo transport; never forwards traffic to another server."""
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from threading import Lock, Thread
+from threading import BoundedSemaphore, Lock, Thread
+from time import monotonic
+import socket
+import sys
 from urllib.parse import urlsplit
 
 from .form_contract import FORM_HTML, FORM_ROUTE, FORM_PAGE, decode_payload, server_status
@@ -9,6 +12,10 @@ from .semantic import DIALOG_HTML
 
 ORIGIN = "http://qaforge-demo.invalid"
 TRAP = "http://qaforge-trap.invalid/forbidden"
+RATE_PER_SECOND = 32
+RATE_BURST = 32
+MAX_CONNECTIONS = 8
+IDLE_SECONDS = 2
 PAGES = {
     "/": '<h1>Home</h1><a href="/catalog">Catalog</a><a href="/status">Status</a><a href="/broken">Broken</a><a href="' + TRAP + '">Forbidden</a>',
     "/catalog": '<h1>Catalog</h1><a href="/">Home</a><a href="/status">Status</a>',
@@ -25,6 +32,82 @@ def allowed(url: str) -> bool:
     return url in {ORIGIN + path for path in PAGES}
 
 
+class RequestRate:
+    """Token bucket; caller serializes access with the fixture audit lock."""
+    def __init__(self):
+        self.tokens = float(RATE_BURST)
+        self.updated = monotonic()
+
+    def admit(self):
+        now = monotonic()
+        self.tokens = min(float(RATE_BURST),
+                          self.tokens + max(0, now - self.updated) * RATE_PER_SECOND)
+        self.updated = now
+        if self.tokens < 1:
+            return False
+        self.tokens -= 1
+        return True
+
+
+class BoundedFixtureServer(ThreadingHTTPServer):
+    """Cap handler threads before allocation; close all sockets on shutdown."""
+    daemon_threads = False
+    request_queue_size = MAX_CONNECTIONS
+
+    def __init__(self, address, handler, audit, audit_lock):
+        super().__init__(address, handler)
+        self.slots = BoundedSemaphore(MAX_CONNECTIONS)
+        self.clients = set()
+        self.clients_lock = Lock()
+        self.audit = audit
+        self.audit_lock = audit_lock
+
+    def get_request(self):
+        client, address = super().get_request()
+        client.settimeout(IDLE_SECONDS)
+        return client, address
+
+    def process_request(self, request, address):
+        if not self.slots.acquire(blocking=False):
+            with self.audit_lock:
+                self.audit["connection_denied"] = self.audit.get("connection_denied", 0) + 1
+            self.shutdown_request(request)
+            return
+        with self.clients_lock:
+            self.clients.add(request)
+        try:
+            super().process_request(request, address)
+        except BaseException:
+            self.release_client(request)
+            raise
+
+    def release_client(self, request):
+        with self.clients_lock:
+            self.clients.discard(request)
+        self.slots.release()
+
+    def process_request_thread(self, request, address):
+        try:
+            super().process_request_thread(request, address)
+        finally:
+            self.release_client(request)
+
+    def handle_error(self, request, address):
+        # Expected peer disconnects are not application anomalies. Unknown
+        # transport exceptions are recorded without raw request text.
+        if not isinstance(sys.exc_info()[1], (BrokenPipeError, ConnectionResetError, TimeoutError)):
+            with self.audit_lock:
+                self.audit["transport_failed"] = self.audit.get("transport_failed", 0) + 1
+
+    def close_clients(self):
+        with self.clients_lock:
+            for client in tuple(self.clients):
+                try:
+                    client.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+
+
 @contextmanager
 def fixture(*, defective: bool, max_requests: int = 100, forms: bool = False):
     if not 1 <= max_requests <= 1000:
@@ -33,10 +116,17 @@ def fixture(*, defective: bool, max_requests: int = 100, forms: bool = False):
     if forms:
         audit["form_posts"] = 0
     lock = Lock()
+    rate = RequestRate()
+    reserved = 0
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
             pass
+
+        def send_error(self, code, message=None, explain=None):
+            # BaseHTTPRequestHandler otherwise reflects arbitrary method/path
+            # text in its HTML error response.
+            self.reply(code, "Fixture request denied")
 
         def reply(self, status, body=""):
             data = body.encode("utf-8")
@@ -52,6 +142,22 @@ def fixture(*, defective: bool, max_requests: int = 100, forms: bool = False):
                 self.wfile.write(data)
 
         def serve(self):
+            nonlocal reserved
+            # Rate and total admission precede body reads, including rejected
+            # destinations. Reserve under the same lock for parallel handlers.
+            with lock:
+                if reserved >= max_requests:
+                    audit["budget_denied"] += 1
+                    limited = True
+                elif not rate.admit():
+                    audit["rate_denied"] = audit.get("rate_denied", 0) + 1
+                    limited = True
+                else:
+                    reserved += 1
+                    limited = False
+            if limited:
+                self.reply(429, "Fixture request denied")
+                return
             # Only exact absolute-form requests to the synthetic origin are accepted.
             # There is deliberately no DNS lookup, tunnel or upstream forwarding.
             # The proxy independently authorizes one exact synthetic POST route
@@ -64,17 +170,13 @@ def fixture(*, defective: bool, max_requests: int = 100, forms: bool = False):
                 try:
                     length = int(self.headers["Content-Length"])
                     if 0 < length <= 256:
-                        self.connection.settimeout(3)
                         data = self.rfile.read(length)
                         if len(data) == length:
                             form_values = decode_payload(data, self.headers.get("Content-Type"))
                 except (ValueError, OSError):
                     pass
             with lock:
-                if audit["accepted"] + audit["denied"] >= max_requests:
-                    audit["budget_denied"] += 1
-                    status = 429
-                elif form_values is not None:
+                if form_values is not None:
                     audit["accepted"] += 1
                     audit["form_posts"] += 1
                     status = 200
@@ -106,12 +208,13 @@ def fixture(*, defective: bool, max_requests: int = 100, forms: bool = False):
 
         do_GET = do_POST = do_CONNECT = do_HEAD = do_PUT = do_DELETE = do_OPTIONS = do_PATCH = serve
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server = BoundedFixtureServer(("127.0.0.1", 0), Handler, audit, lock)
     thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
     thread.start()
     try:
         yield f"http://127.0.0.1:{server.server_port}", audit
     finally:
         server.shutdown()
+        server.close_clients()
         server.server_close()
         thread.join(timeout=2)
