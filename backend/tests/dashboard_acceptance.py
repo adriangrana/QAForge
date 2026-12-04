@@ -23,7 +23,7 @@ def test_dashboard():
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True, chromium_sandbox=True)
         try:
-            context = browser.new_context(service_workers="block", accept_downloads=False)
+            context = browser.new_context(service_workers="block", accept_downloads=True)
             context.route("**/*", lambda route: route.continue_()
                           if route.request.url.startswith(base + "/") else route.abort())
             page = context.new_page()
@@ -50,6 +50,16 @@ def test_dashboard():
                 expect(image).to_have_js_property("complete", True)
                 assert image.evaluate("(img) => img.naturalWidth > 0")
             expect(page.get_by_role("button", name="Export Playwright test", exact=True)).to_have_count(2)
+            with page.expect_download() as exported:
+                page.get_by_role("button", name="Export Playwright test", exact=True).first.click()
+            download = exported.value
+            assert download.suggested_filename.endswith(".spec.ts")
+            source = download.path().read_text(encoding="utf-8")
+            assert "QAForge healthy oracle" in source and "@playwright/test" in source
+            with page.expect_download() as png_download:
+                page.get_by_role("link", name="Download PNG").first.click()
+            png_file = png_download.value.path()
+            assert png_file.read_bytes().startswith(bytes.fromhex("89504e470d0a1a0a"))
             page.get_by_role("button", name="Inspect Resource").click()
             expect(page.get_by_test_id("selected-state")).to_contain_text("HTTP 404")
             expect(page.get_by_test_id("selected-state")).to_contain_text("2 connected transitions")
