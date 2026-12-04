@@ -2,7 +2,7 @@
 
 ## Current baseline — 2026-12-04
 
-Status: **M1 persistence, lifecycle and initial dashboard validated; authenticated PNG and graph gate passed as reported; TypeScript regression export passed; focused replay and warning regression gate passed 98 checks; persisted browser activity passed; configurable budgets passed 143 checks; fixture projects implemented, validation pending.** M0 functional acceptance (38 tests, maintainer-reported) reviewed and approved to proceed. No release or merge.
+Status: **M1 persistence, lifecycle and initial dashboard validated; authenticated PNG and graph gate passed as reported; TypeScript regression export passed; focused replay and warning regression gate passed 98 checks; persisted browser activity passed; configurable budgets passed 143 checks; fixture projects passed 159 checks; deterministic forms and third oracle implemented, validation pending.** M0 functional acceptance (38 tests, maintainer-reported) reviewed and approved to proceed. No release or merge.
 
 Existing repository baseline: initial commit `c29ac720d1b996bafc6b45fbf69b5e270865bca7`, README and MIT license. Preserve the license.
 
@@ -18,14 +18,14 @@ Existing repository baseline: initial commit `c29ac720d1b996bafc6b45fbf69b5e2708
 | Milestone | Status | Evidence |
 | --- | --- | --- |
 | M0 CLI autonomous demo | Functional gate passed — reviewed | I |
-| M1 local MVP dashboard | Persistence/API, lifecycle and initial dashboard passed; PNG/graph and export gates passed; focused replay passed; browser activity passed; budget gate passed; project gate pending | I |
+| M1 local MVP dashboard | Persistence/API, lifecycle and initial dashboard passed; PNG/graph and export gates passed; focused replay passed; browser activity passed; budget gate passed; project gate passed; form gate pending | I |
 | M2 staging / regression | Not started | D |
 | M3 continuous testing / integrations | Not started | D |
 | M4 production readiness | Not started | D |
 
 ### Next action
 
-Run the extended local acceptance script in [M1 validation](M1_VALIDATION.md). Maintainer supplied the 143-check budget acceptance summary and dashboard screenshots. Validate the project increment (159 expected script checks, seven dashboard/API and two isolated export pytest cases). Keep external targets disabled; do not run GitHub Actions.
+Run the extended local acceptance script in [M1 validation](M1_VALIDATION.md). Maintainer supplied the 159-check project acceptance summary. Validate the scoped forms increment (179 expected script checks; seven existing dashboard/API, two export, four form-policy and one form-dashboard pytest cases). Keep external targets disabled; do not run GitHub Actions.
 
 ### Open design decisions / limits
 
@@ -211,6 +211,15 @@ Run the extended local acceptance script in [M1 validation](M1_VALIDATION.md). M
 - Authenticated project list/detail/create and optional project filters on jobs/runs; React creates and selects projects, shows fixed scope, restores project defaults, and filters history. Project defaults are immutable; per-run overrides remain bounded by the existing global hard caps.
 - Added 16 script checks covering real project execution, replay inheritance, filters, scope, idempotency, authentication and service recreation. Added API negative cases for external scope, write methods, invalid settings, unknown project and mismatched replay; UI creates and switches projects. Expected 159 script checks, seven dashboard/API pytest cases and two export pytest cases, plus existing 38 M0 tests. New gate not executed by agent. No dependencies, GitHub Actions, merge or external targets.
 - Next: local project acceptance, deterministic form generator and explicit contract oracle, then full M1 acceptance.
+
+## M1 checkpoint — project gate passed; deterministic form testing
+
+- Maintainer supplied "M1 acceptance: 159 checks passed." No detailed console output, timings or checkout supplied for this gate.
+- Migration 008 adds an explicit immutable http-demo-form-v1 project scope, retaining all prior http-demo-v1 projects and read-only defaults. The only approved write is a stateless POST to the fixed synthetic /form-submit route. No external targets, persistent mutations, identity data, arbitrary payloads or additional dependencies.
+- Approved form schema is read from the actual catalog DOM. The deterministic generator covers required, invalid email, below minimum, at minimum, at maximum and reserved conflict cases. Unknown schema, ambiguous controls, mismatched actions and out-of-scope requests are blocked. The browser request guard checks the exact authorized case, one navigation POST per context, and the independent non-forwarding fixture proxy verifies exact route, method, content type, bounded body and finite synthetic payload allowlist. Fresh contexts and a stateless endpoint provide reset semantics.
+- Contract expects HTTP 400,400,400,200,200,409. The actual fixture server validates inputs independently and seeds HTTP 500 for the valid minimum-length case in defective mode. Unexpected observations are repeated twice and classified confirmed only for two matching replays; divergent observations are not confirmed. Form results and bounded transport audit persist inside the full report; API /runs/{id}/forms and dashboard show actual statuses, counts and replay observations. Existing navigation graph, findings, PNGs, export and focused replay remain separate. Combined dashboard count is expected to be three in Defective and zero in Clean.
+- Added 20 script checks (two scope controls, seven per mode, two persistence checks and two explicit pytest suite gates). New form-policy suite has four cases, form-dashboard suite one actual-browser case. Existing suites retained. Expected 179 script checks. No independent execution by agent; scope and runtime compatibility are pending local validation.
+- Limitations: fixed form contract only; browser server-validation submission uses an explicit fixture-only formnovalidate button; upper-bound overflow case is not separately generated, at-max is covered. Form findings do not yet have individual PNG, export or focused replay controls. The form suite shares existing hard budgets. Do not equate this slice with full M1. Remaining M1 review includes form-specific replay/export, complete acceptance requirements and infrastructure/security backlog. No GitHub Actions or merge.
 
 ## Handoff template (append at each functional checkpoint)
 
