@@ -1,6 +1,6 @@
 # M1 — first vertical slice: persistent fixture results
 
-Status: initial persistence/API, lifecycle, dashboard, PNG previews and graph validated by maintainer (59 expected script checks, all reported passed). TypeScript regression export passed 60 local script checks as reported; focused replay passed 94 functional checks with a dispatcher warning; correction awaits revalidation. M0 functional reference gate passed (38 tests). No release.
+Status: initial persistence/API, lifecycle, dashboard, PNG previews and graph validated by maintainer (59 expected script checks, all reported passed). TypeScript regression export passed 60 local script checks as reported; focused replay and warning regression gate passed 98 checks as reported; persisted browser activity awaits local acceptance. M0 functional reference gate passed (38 tests). No release.
 
 ## Local acceptance (Windows PowerShell / Docker Desktop)
 
@@ -142,3 +142,14 @@ For manual review, stop the old launcher and restart after git pull. Open a prev
 Maintainer reported 94 checks passed; two export pytest tests passed in 7.95s. Both defect paths reproduced in Defective mode and were not observed in Clean mode. Each replay performed four navigation actions, persisted two observations, and survived container recreation. The source full report was unchanged.
 
 Four nonfatal PNG-import warnings exposed a dispatcher integration defect: replay-only jobs intentionally have no full-run row or screenshot bundle. The dispatcher now skips PNG import for these jobs; ordinary full-run evidence ingestion remains enabled. The four replay dispatch invocations use WarningAction Stop so any dispatcher warning fails the test, with four additional explicit checks. Rerun the usual local Test-M1.ps1 after pulling. Expected 98 checks passed, no replay evidence-import warnings. The correction has not yet been locally executed. No GitHub Actions.
+
+
+## Seventh increment — persisted robot activity
+
+Maintainer supplied "M1 acceptance: 98 checks passed." The prior strict warning checks passed; no detailed rerun output or timings were provided.
+
+Migration 005 introduces fixture_job_activity, separate from lifecycle events. The network-none worker emits bounded structured stdout events from actual browser operations; the trusted host dispatcher polls the container logs and appends the validated prefix through a lease-protected CLI. No additional browser network permissions or dependencies. The endpoint GET /api/v1/jobs/{job_id}/activity?after=N requires the operator token and returns at most 100 records. React uses a separate incremental polling cursor and displays receipt times, action counts, navigation, discovery, anomaly and reproduction events. It does not show a live browser video. Old jobs have no activity backfill; failed/cancelled jobs may retain only a partial stream. Successful job completion requires a terminal successful activity event.
+
+Run the usual Test-M1.ps1 after git pull. Expected 117 script checks (98 previous + 19 new activity assertions), five dashboard/API pytest cases and two isolated export pytest cases, alongside the 38 existing M0 tests. The new assertions compare actual action counts and findings with the persisted activity, check cursor and sequence, prove receipt before the job completion timestamp, reject ingestion on a terminal job, check clean-mode absence of anomalies and focused replay activity persistence. UI coverage verifies the feed renders real events; API coverage checks access, cursor and scoped event validation. This is not a measured live delivery latency guarantee. New gate pending local execution; no GitHub Actions.
+
+For manual review, restart the local launcher and create a new Defective job. Select it in Jobs and inspect Robot activity during and after execution. Expect navigation, discovered states, two anomalies and two confirmations, reproduction attempts and a terminal completed worker event. Fast fixture executions may complete before the next dashboard poll. Clean runs have no anomaly or confirmation events. Focused replay jobs show two attempts and no exploration discovery.
