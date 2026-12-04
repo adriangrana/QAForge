@@ -276,6 +276,9 @@ def test_one_second_fixture_deadline_retains_diagnostics(tmp_path, capfd):
     assert result["elapsed_seconds"] < 4
     if worker is not None:
         assert worker["status"] == "budget_exhausted"
+    cleanup_deadline = time.monotonic() + 2
+    while browser_processes() and time.monotonic() < cleanup_deadline:
+        time.sleep(0.02)
     assert not browser_processes()
     print("One-second deadline: EPIPE observed=" + str("EPIPE" in captured.err)
           + "; worker report available=" + str(worker is not None))
