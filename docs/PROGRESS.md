@@ -42,6 +42,15 @@ Read AGENTS.md and [M0 validation](M0_VALIDATION.md). Complete the remaining M0 
 - Evidence: [M0_VALIDATION.md](M0_VALIDATION.md) records commands, environment and limitations. The browser could not navigate real HTTP in the validation environment; fixture documents were loaded directly. No worker-level egress or live navigation acceptance claimed.
 - Publication: prototype published to `feature/m0-autonomous-engine` with maintainer authorization; `main` and `develop` remain at documentation baseline. No release or merge.
 
+
+## M0 checkpoint — HTTP transport
+
+- Implemented fixed local non-forwarding HTTP transport and real browser link-click/path-replay code; no arbitrary URLs accepted.
+- Verified eleven new transport tests (HTTP 200/404, synthetic JS defect, exact scope, method/host/tunnel denial, request budget). Default suite: 20/20 passed.
+- Explicit browser acceptance: 0/2 passed; both failed at initial navigation due to managed Chromium policy (ERR_BLOCKED_BY_ADMINISTRATOR). No real browser graph or HTTP defect confirmation claimed.
+- Four source/test files published and blob hashes matched against the locally tested files. Details and rerun commands in M0_VALIDATION.md.
+- Next: execute the browser acceptance suite in an authorized environment, diagnose any genuine implementation failures, add HTTP evidence and independent egress/hard cancellation tests, lock dependencies and CI. M0 remains partial; do not start M1 yet.
+
 ## Handoff template (append at each functional checkpoint)
 
 - Date, local commit, milestone and status:
