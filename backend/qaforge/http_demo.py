@@ -223,7 +223,8 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
     except KeyboardInterrupt:
         report["status"] = "cancelled"
     except Exception as exc:
-        report["status"] = "budget_exhausted" if report["requests"] >= max_requests else "failed"
+        report["status"] = ("budget_exhausted" if report["requests"] >= max_requests
+                            or time.monotonic() >= deadline else "failed")
         report["error_type"] = type(exc).__name__
         # Fixed synthetic content only; useful when a managed browser denies navigation.
         report["error"] = str(exc)[:500]
