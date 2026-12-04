@@ -347,6 +347,52 @@ try {
     Check (@($persistedRuns.items).Count -eq 1 -and $persistedRuns.items[0].id -eq $pj.id) "project report association survived recreation"
     $persistedJobs = Invoke-RestMethod -Uri "$base/jobs?project_id=$($workspace.id)" -Headers $headers -TimeoutSec 10
     Check (@($persistedJobs.items).Count -eq 2) "project job association survived recreation"
+    # Explicit form scope: real POSTs are limited to synthetic stateless cases.
+    $formHeaders = @{Authorization=$headers.Authorization; 'Idempotency-Key'=[guid]::NewGuid().ToString()}
+    $formProject = Invoke-RestMethod -Method Post -Uri "$base/projects" -Headers $formHeaders -ContentType 'application/json' -Body '{"name":"Form contract workspace","scope_version":"http-demo-form-v1"}' -TimeoutSec 10
+    Check ($formProject.scope.version -eq 'http-demo-form-v1' -and ($formProject.scope.methods -join ',') -eq 'GET,POST' -and ($formProject.scope.write_routes -join ',') -eq '/form-submit' -and -not $formProject.scope.external_targets) "explicit synthetic form scope persisted"
+    $readOnlyForms = Invoke-RestMethod -Uri "$base/runs/$($pj.id)/forms" -Headers $headers -TimeoutSec 10
+    Check ($null -eq $readOnlyForms.suite -and -not $pr.report.worker.transport_audit.form_posts) "read-only project does not submit forms"
+    $formRuns = @()
+    foreach ($mode in @('defective','clean')) {
+        $h = @{Authorization=$headers.Authorization; 'Idempotency-Key'=[guid]::NewGuid().ToString()}
+        $body = @{mode=$mode;project_id=$formProject.id} | ConvertTo-Json -Compress
+        $formJob = Invoke-RestMethod -Method Post -Uri "$base/jobs" -Headers $h -ContentType 'application/json' -Body $body -TimeoutSec 10
+        & ./scripts/Invoke-M1Worker.ps1 -Project $project -ArtifactRoot $root -WorkerImage $workerImage -WarningAction Stop
+        $formState = Get-JobState $formJob.id
+        Check ($formState.status -eq 'completed' -and $formState.project_id -eq $formProject.id) "$mode form-enabled job completed"
+        $formReport = Invoke-RestMethod -Uri "$base/runs/$($formJob.id)" -Headers $headers -TimeoutSec 10
+        $formApi = Invoke-RestMethod -Uri "$base/runs/$($formJob.id)/forms" -Headers $headers -TimeoutSec 10
+        $cases = @($formApi.suite.cases)
+        Check ($formApi.suite.contract -eq 'http-demo-form-v1' -and $cases.Count -eq 6 -and ($cases.id -join ',') -eq 'required,invalid-email,below-min,at-min,at-max,conflict') "$mode six deterministic form cases"
+        Check (($cases.expected -join ',') -eq '400,400,400,200,200,409' -and ($cases[0].observed -eq 400) -and ($cases[1].observed -eq 400) -and ($cases[2].observed -eq 400) -and ($cases[4].observed -eq 200) -and ($cases[5].observed -eq 409) -and @($cases | Where-Object { $_.expected -in @(400,409) -and $_.classification -ne 'passed' }).Count -eq 0) "$mode expected validation and boundaries pass"
+        $confirmed = @($cases | Where-Object classification -eq 'confirmed')
+        if ($mode -eq 'defective') {
+            Check ($confirmed.Count -eq 1 -and $confirmed[0].id -eq 'at-min' -and $confirmed[0].observed -eq 500 -and ($confirmed[0].replays -join ',') -eq '500,500') "HTTP 500 contract defect confirmed by two real reproductions"
+            $expectedPosts = 8
+            $expectedNav = 2
+        } else {
+            Check (@($cases | Where-Object classification -ne 'passed').Count -eq 0) "clean form contract has no false positives"
+            $expectedPosts = 6
+            $expectedNav = 0
+        }
+        $worker = $formReport.report.worker
+        Check ($worker.transport_audit.form_posts -eq $expectedPosts -and $worker.transport_audit.denied -eq 0 -and $worker.transport_audit.budget_denied -eq 0 -and $worker.actions -le 60 -and $worker.requests -le 100) "$mode actual POST audit and budgets"
+        $events = @(Get-Activity $formJob.id)
+        Check (@($events | Where-Object kind -eq 'form_submitted').Count -eq $expectedPosts -and @($events | Where-Object kind -eq 'form_finding_confirmed').Count -eq $confirmed.Count) "$mode form telemetry matches actual responses"
+        Check (@($worker.states).Count -eq 4 -and @($worker.transitions).Count -eq 7 -and @($worker.findings).Count -eq $expectedNav) "$mode original navigation graph and oracles preserved"
+        $formRuns += @{id=$formJob.id;mode=$mode;confirmed=$confirmed.Count}
+    }
+    Docker @compose down
+    Docker @compose up -d --wait
+    foreach ($r in $formRuns) {
+        $formApi = Invoke-RestMethod -Uri "$base/runs/$($r.id)/forms" -Headers $headers -TimeoutSec 10
+        Check (@($formApi.suite.cases).Count -eq 6 -and @($formApi.suite.cases | Where-Object classification -eq 'confirmed').Count -eq $r.confirmed) "$($r.mode) form results survived service recreation"
+    }
+    Docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m $workerImage python -m pytest -q -p no:cacheprovider backend/tests/forms_policy_acceptance.py
+    Check $true "form generator and independent write policy acceptance passed"
+    Docker run --rm --init --network "$($project)_storage" --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m -e QAFORGE_API_TOKEN -e QAFORGE_UI_TEST_URL=http://api:8000 $workerImage python -m pytest -q -p no:cacheprovider backend/tests/forms_dashboard_acceptance.py
+    Check $true "real form dashboard acceptance passed"
     Write-Host "M1 acceptance: $checks checks passed. Reports retained at $root"
 }
 finally {
