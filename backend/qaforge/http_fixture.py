@@ -85,7 +85,7 @@ def fixture(*, defective: bool, max_requests: int = 100, forms: bool = False):
             if form_values is not None:
                 # Stateless validation: no database, identity or persistent mutation.
                 code = server_status(form_values, defective)
-                self.reply(code, "<!doctype html><meta charset=\"utf-8\"><h1>Fixture validation result</h1>")
+                self.reply(code, f"<!doctype html><meta charset=\"utf-8\"><h1>Fixture validation result</h1><p>HTTP {code}</p>")
                 return
             path = urlsplit(self.path).path
             body = PAGES[path]
