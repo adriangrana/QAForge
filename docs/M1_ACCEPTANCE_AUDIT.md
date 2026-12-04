@@ -1,0 +1,53 @@
+# M1 acceptance audit — 2026-12-04
+
+## Decision
+
+**M1 remains open. No v0.1 release, tag, merge, or external-target execution.**
+
+The maintainer reported `M1 acceptance: 202 checks passed.` for the form-evidence gate. The expected gate includes 55 pytest cases; individual results, timings and exact local checkout were not supplied. The last detailed log remains 179 checks / 54 pytest cases at `95ad46e`. Evidence level I (controlled fixture), not independent release acceptance.
+
+Static review snapshot: `0dbc44f71819f2a6e9b1eaf524f00c6af75b8658`. Reviewed normative documents, worker/fixture, API, job and evidence persistence, acceptance scripts, Compose/Dockerfiles and dashboard styling. No runtime execution by agent or GitHub Actions inspection/execution.
+
+**The maintainer explicitly rejects the current dashboard's visual/product quality.** It is a functional engineering interface, not an acceptable release UI. Technical acceptance alone cannot remove this release blocker. A redesigned, working interface must be reviewed and explicitly approved by the maintainer, separately from automated test results.
+
+## Requirements traceability
+
+| Requirement | Assessment | Remaining gap |
+|---|---|---|
+| FR-01 | Fixture integration passed | Fixed demo scopes and project budgets, not arbitrary targets or multi-tenant isolation. |
+| FR-02 | Partial | Real API-to-dispatcher cancellation while Chromium is active; measured termination. |
+| FR-03 | Partial | Same-URL semantic transitions and persisted unexplored frontier; current HTTP graph is URL-deduplicated and validated against four routes/seven edges. |
+| FR-04 | Fixture integration passed | Six contract cases and exact synthetic POST authorization; explicit seed and above-maximum case absent; stateless reset rather than reset endpoint. |
+| FR-05 | Partial, release blocker | Isolation and PNG integrity verified; redaction canaries, safe observation normalization and strict report schema not established. |
+| FR-06 | Fixture integration passed | Three seeded defects, clean controls, two matching fresh-context reproductions, evidence and focused replay. No generic business-rule claims. |
+| FR-07 | Fixture integration passed | Three executable TypeScript exports and JSON report API/local artifact; explicit JSON download and unsupported-export UX still desirable. |
+
+Later FR-08–FR-14 remain outside M1. No actual client/staging evidence.
+
+## Remaining original gates
+
+- **Redaction:** raw page errors, headings, links and exception strings may be persisted. Add positive-control synthetic credential canaries and verify absence across persisted/exported JSON, API diagnostics, logs, TypeScript and screenshots. Omit unsafe artifacts; PNG hashes alone do not prove privacy.
+- **Lifecycle:** real Chromium cleanup is covered in isolated M0 tests, but M1 running cancellation is a synthetic claim transaction. Exercise a genuine API-dispatched browser job, verify browser/container termination within five seconds from cancellation, no success report and queue continuation. Test real dispatcher loss during a stateless form job. Investigate the previously observed EPIPE on deliberate one-second deadline without suppressing errors or weakening limits.
+- **Discovery:** implement approved same-route modal/state changes and typed semantic identity; preserve older reports and replay behavior. Persist frontier/partial outcome; add benign third-party failure control and missing form boundary/seed controls.
+- **Scope and resource limits:** fixed non-forwarding proxy and network-none isolation are validated, including reachable loopback trap denial and explicit form POST controls. Complete applicable local threat matrix (redirect, subframe/popup/asset, unexpected action, flood, malicious DOM and paths), sustained request-rate gate, bounded retention, disk/memory measurement and larger cyclic fixture. External DNS/IPv6/metadata/rebinding and identity controls remain M2 prerequisites, not passed M1 claims.
+- **Engineering:** complete dependency lock/hash and base-image digest reproducibility, frontend lockfiles/npm ci, backend lint/types, versioned build identity, backup/restore and retention. Current reference environment is Windows with Docker Linux containers.
+- **Architecture decision:** existing PostgreSQL exclusive queue, foreground dispatcher and REST cursor polling are working. Original roadmap names Redis/Celery and WebSockets; document a proposed ADR to retain smaller local architecture, obtain explicit maintainer approval or implement the named components. No silent change to acceptance requirements.
+
+## Product UI/UX release gate
+
+The current dashboard aggregates project creation, scope, execution limits, history, telemetry, graph and findings into stacked panels with limited visual hierarchy. The existing stylesheet is a compact dark engineering prototype. Adding more panels or changing colors is not sufficient. The redesign must be implemented in React against the real API, preserving verified workflows; no mock metrics or fabricated activity.
+
+Proposed information architecture for review:
+- Persistent app shell with navigation and selected project context. Separate Projects, Runs, Findings and Settings views; Overview may summarize only data actually available.
+- Dedicated run creation flow with scope/permissions and limits, rather than exposing every setting on the main screen. Explicit primary action, clear destructive/cancel confirmations where appropriate.
+- Run workspace with concise status, elapsed time, actual budget usage where measurable, graph and activity, tabbed/sectioned investigation views and clear incomplete/blocked states.
+- Findings list with type, classification, source run, observed/expected, evidence and replay/export actions; full detail rather than crowded table cells. Keep form and navigation evidence semantics accurate.
+- Consistent typography, spacing, restrained color system, semantic status indicators, accessible contrast, keyboard focus, responsive desktop layout and usable smaller-screen behavior. Proper loading, empty, error, reconnect and historical-data states. Avoid arbitrary percentages, decorative fake charts and unsupported counters.
+
+Acceptance: real browser walkthrough on the reference host covering project selection/creation, start, live activity, graph, all three findings, image preview/download, replay/export, budget exhaustion, cancellation and reload. Verify no horizontal page overflow at agreed desktop and small viewport sizes, accessible names/focus and keyboard navigation. Capture actual local screenshots for visual review (do not commit private artifacts). Automated E2E and functional regressions must pass, but **explicit maintainer visual approval is mandatory**. This document proposes structure, not an approved mockup or implemented design.
+
+## Next steps
+
+1. Redesign the dashboard as a product interface, independently of engine changes; preserve backend contracts. Establish a visual review checkpoint before marking UI complete.
+2. Close technical blockers above in bounded slices, with positive/negative controls and actual local evidence.
+3. Full integral acceptance: record exact checkout, commands, environment, counts, timings, residual risks and maintainer approval of the real UI. Only then consider v0.1. No M2, GitHub Actions or release while blocked.
