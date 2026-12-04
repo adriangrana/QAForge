@@ -1,4 +1,5 @@
 # Trusted host-side dispatcher. Processes at most one queued fixed-fixture job.
+[CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][string]$Project,
     [Parameter(Mandatory=$true)][string]$ArtifactRoot,
@@ -70,7 +71,8 @@ finally {
         if ($LASTEXITCODE -ne 0) { throw "Job completion rejected; inspect job status" }
         if ($null -ne $report) {
             $final = Invoke-RestMethod -Uri "$base/jobs/$id" -Headers $headers -TimeoutSec 5
-            if ($final.status -eq 'completed') {
+            # Only full exploration jobs have a fixture_runs row and PNG bundle.
+            if ($final.status -eq 'completed' -and $null -eq $job.replay_plan -and $null -eq $final.source_run_id) {
                 try { & ./scripts/Import-M1Evidence.ps1 -Project $Project -RunId $id -Folder $folder }
                 catch { Write-Warning "Report saved, evidence import failed; local PNG files retained at $folder" }
             }
