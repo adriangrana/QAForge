@@ -15,6 +15,7 @@ from .activity import Activity, stdout_event
 from .form_runner import run_forms
 from .form_contract import FIELDS, generate_cases
 from .http_fixture import ORIGIN, allowed, fixture
+from .semantic import DIALOG_URL, SEMANTIC_VERSION, inspect_dialog, transition
 
 
 def guard_request(route, report, max_requests):
@@ -54,6 +55,8 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
               "status": "completed", "actions": 0,
               "requests": 0, "states": [], "transitions": [], "denials": [],
               "findings": [], "transport": "fixed non-forwarding HTTP fixture"}
+    if replay_path is None and form_replay is None:
+        report["semantic_version"] = SEMANTIC_VERSION
     activity = Activity(activity_sink)
 
     def emit(kind, **fields):
@@ -77,7 +80,7 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
         return max(1, min(5000, int((deadline - time.monotonic()) * 1000)))
 
 
-    def visit(browser, path, capture_state=None):
+    def visit(browser, path, capture_state=None, on_state=None):
         check()
         context = browser.new_context(service_workers="block", accept_downloads=False)
         try:
@@ -123,6 +126,13 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
             state = {"id": fingerprint(page.url, heading, links, signals), "url": page.url,
                      "heading": heading, "status": status, "links": links,
                      "signals": signals, "path": list(path)}
+            if on_state is not None and on_state(state) and page.url == DIALOG_URL:
+                if len(report["states"]) >= max_states:
+                    raise StopRun("budget_exhausted")
+                modal = inspect_dialog(page, state, responses, errors, step, check, emit)
+                report["states"].append(modal)
+                report["transitions"].append(transition(state, modal))
+                emit("state_discovered", url=modal["url"], http_status=modal["status"])
             image = None
             omission = None
             if capture_state is not None and state == capture_state:
@@ -163,19 +173,25 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
                                 raise StopRun("budget_exhausted")
                             source, path = queue.popleft()
                             target = path[-1] if path else ORIGIN + "/"
-                            if target not in visited and len(visited) >= max_states:
+                            if target not in visited and len(report["states"]) >= max_states:
                                 raise StopRun("budget_exhausted")
-                            state, _, _ = visit(browser, path)
-                            if source is not None:
-                                report["transitions"].append({"from": source, "to": state["id"],
-                                                              "kind": "verified_click", "path": list(path)})
-                            if target in visited:
-                                if visited[target]["id"] != state["id"]:
-                                    raise RuntimeError("State divergence in fixed fixture")
+                            def record_state(state):
+                                if source is not None:
+                                    report["transitions"].append({"from": source, "to": state["id"],
+                                                                  "kind": "verified_click", "path": list(path)})
+                                if target in visited:
+                                    if visited[target]["id"] != state["id"]:
+                                        raise RuntimeError("State divergence in fixed fixture")
+                                    return False
+                                visited[target] = state
+                                report["states"].append(state)
+                                emit("state_discovered", url=state["url"], http_status=state["status"])
+                                return True
+
+                            is_new = target not in visited
+                            state, _, _ = visit(browser, path, on_state=record_state)
+                            if not is_new:
                                 continue
-                            visited[target] = state
-                            report["states"].append(state)
-                            emit("state_discovered", url=state["url"], http_status=state["status"])
                             if state["signals"]:
                                 finding = {"url": target, "oracle": "fixture-navigation-v1", "expected": [],
                                            "actual": state["signals"], "classification": "suspected",
