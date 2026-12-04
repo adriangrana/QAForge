@@ -1,6 +1,6 @@
 # M1 — first vertical slice: persistent fixture results
 
-Status: initial persistence/API, lifecycle, dashboard, PNG previews and graph validated by maintainer (59 expected script checks, all reported passed). TypeScript regression export passed 60 local script checks as reported; focused replay and warning regression gate passed 98 checks as reported; persisted browser activity awaits local acceptance. M0 functional reference gate passed (38 tests). No release.
+Status: initial persistence/API, lifecycle, dashboard, PNG previews and graph validated by maintainer (59 expected script checks, all reported passed). TypeScript regression export passed 60 local script checks as reported; focused replay and warning regression gate passed 98 checks as reported; persisted browser activity passed the 117-check gate as reported; configurable budgets await local acceptance. M0 functional reference gate passed (38 tests). No release.
 
 ## Local acceptance (Windows PowerShell / Docker Desktop)
 
@@ -153,3 +153,16 @@ Migration 005 introduces fixture_job_activity, separate from lifecycle events. T
 Run the usual Test-M1.ps1 after git pull. Expected 117 script checks (98 previous + 19 new activity assertions), five dashboard/API pytest cases and two isolated export pytest cases, alongside the 38 existing M0 tests. The new assertions compare actual action counts and findings with the persisted activity, check cursor and sequence, prove receipt before the job completion timestamp, reject ingestion on a terminal job, check clean-mode absence of anomalies and focused replay activity persistence. UI coverage verifies the feed renders real events; API coverage checks access, cursor and scoped event validation. This is not a measured live delivery latency guarantee. New gate pending local execution; no GitHub Actions.
 
 For manual review, restart the local launcher and create a new Defective job. Select it in Jobs and inspect Robot activity during and after execution. Expect navigation, discovered states, two anomalies and two confirmations, reproduction attempts and a terminal completed worker event. Fast fixture executions may complete before the next dashboard poll. Clean runs have no anomaly or confirmation events. Focused replay jobs show two attempts and no exploration discovery.
+
+
+## Eighth increment — configurable execution budgets
+
+The maintainer confirmed the previous 117-check activity gate passed; exact console output and timings were not supplied.
+
+Migration 006 adds immutable per-job integer limits. Defaults and hard maxima are 60 actions, 10 discovered states, 100 intercepted requests and 45 supervisor seconds; each can be reduced to 1. The dashboard offers all four controls on new full exploration jobs. API requests can specify the same fields for replay jobs; replay does not perform state discovery. Existing callers without these fields retain the previous defaults. Invalid values return 422 and changes to a reused idempotency key return 409.
+
+The dispatcher forwards the persisted limits to the supervised isolated worker. The time limit bounds supervised work, not Docker startup, export or cleanup. Exhaustion is a failed terminal job with budget_exhausted, not a clean result. A supervised partial envelope is retained locally, with available activity persisted; no successful full-run record is created. This does not yet expose incomplete graph or findings via the API.
+
+Run the usual Test-M1.ps1 after git pull. Expected 143 script checks (117 previous + 26), six explicit dashboard/API pytest cases and two isolated export pytest cases, in addition to the 38 existing M0 tests. The new gate uses four real isolated workers with reduced individual budgets, validates the stored settings, incomplete result and absence of success reports, checks queue continuation, default compatibility and persistence after recreation. The API tests reject out-of-range and non-integer values and verify idempotency; the UI test checks invalid input and a custom queued job. The one-second deadline case is subject to reference-host timing and must be verified locally. No new gate has been executed by the agent. No GitHub Actions.
+
+For manual review, restart the launcher after pulling, set Max actions to 1 and start Defective mode. Expect a failed job with "Budget exhausted — incomplete run", preserved activity and no completed report. Reset limits and repeat; the full reference run should complete normally.
