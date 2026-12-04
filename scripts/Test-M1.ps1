@@ -460,8 +460,6 @@ try {
         $result = Get-JobState $id
         Check ($result.status -eq 'completed' -and $result.replay_result.kind -eq 'form' -and @($result.replay_result.observations).Count -eq 2) "focused form replay outcome survived service recreation"
     }
-    Docker run --rm --init --network "$($project)_storage" --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m -e QAFORGE_API_TOKEN -e QAFORGE_UI_TEST_URL=http://api:8000 $workerImage python -m pytest -q -p no:cacheprovider backend/tests/forms_dashboard_acceptance.py
-    Check $true "real form dashboard acceptance passed"
     # Actual in-flight cancellation. A separate acceptance-only image holds
     # a real form browser context after emitting its first verified response.
     Docker build -f infra/Dockerfile.m0 --target live-cancel-tests -t $cancelImage .
@@ -533,6 +531,9 @@ try {
     Check (@($nextResult.suite.cases).Count -eq 6 -and @($nextResult.suite.cases | Where-Object classification -ne 'passed').Count -eq 0) "next real form execution has six passing cases"
     $cancelEvidence = @{job_id=$liveJob.id;next_job_id=$nextJob.id;browser_observed=$observed;container_removed=$gone;terminal_status=$state.status;stop_elapsed_seconds=$elapsed;limit_seconds=5;prior_form_responses=@($liveEvents | Where-Object kind -eq 'form_submitted').Count}
     ConvertTo-Json -InputObject $cancelEvidence -Depth 4 | Set-Content -LiteralPath (Join-Path $root 'live-cancellation.json') -Encoding UTF8
+    $containers = @($containers | Where-Object { $_ -ne $liveContainer -and $_ -ne "qaforge-job-$($nextJob.id)" })
+    Docker run --rm --init --network "$($project)_storage" --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m -e QAFORGE_API_TOKEN -e QAFORGE_UI_TEST_URL=http://api:8000 $workerImage python -m pytest -q -p no:cacheprovider backend/tests/forms_dashboard_acceptance.py
+    Check $true "real form dashboard acceptance passed"
     Write-Host "M1 acceptance: $checks checks passed. Reports retained at $root"
 }
 finally {
