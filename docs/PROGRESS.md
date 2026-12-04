@@ -2,7 +2,7 @@
 
 ## Current baseline — 2026-12-04
 
-Status: **M1 persistence, lifecycle and initial dashboard validated; authenticated PNG and graph gate passed as reported; TypeScript regression export passed; focused replay and warning regression gate passed 98 checks; persisted browser activity passed; configurable budgets implemented, validation pending.** M0 functional acceptance (38 tests, maintainer-reported) reviewed and approved to proceed. No release or merge.
+Status: **M1 persistence, lifecycle and initial dashboard validated; authenticated PNG and graph gate passed as reported; TypeScript regression export passed; focused replay and warning regression gate passed 98 checks; persisted browser activity passed; configurable budgets passed 143 checks; fixture projects implemented, validation pending.** M0 functional acceptance (38 tests, maintainer-reported) reviewed and approved to proceed. No release or merge.
 
 Existing repository baseline: initial commit `c29ac720d1b996bafc6b45fbf69b5e270865bca7`, README and MIT license. Preserve the license.
 
@@ -18,14 +18,14 @@ Existing repository baseline: initial commit `c29ac720d1b996bafc6b45fbf69b5e2708
 | Milestone | Status | Evidence |
 | --- | --- | --- |
 | M0 CLI autonomous demo | Functional gate passed — reviewed | I |
-| M1 local MVP dashboard | Persistence/API, lifecycle and initial dashboard passed; PNG/graph and export gates passed; focused replay passed; browser activity passed; budget gate pending | I |
+| M1 local MVP dashboard | Persistence/API, lifecycle and initial dashboard passed; PNG/graph and export gates passed; focused replay passed; browser activity passed; budget gate passed; project gate pending | I |
 | M2 staging / regression | Not started | D |
 | M3 continuous testing / integrations | Not started | D |
 | M4 production readiness | Not started | D |
 
 ### Next action
 
-Run the extended local acceptance script in [M1 validation](M1_VALIDATION.md). Maintainer confirmed all checks passed in the previous 117-check browser activity gate. Validate the budget increment (143 expected script checks, six dashboard/API and two isolated export pytest cases). Keep external targets disabled; do not run GitHub Actions.
+Run the extended local acceptance script in [M1 validation](M1_VALIDATION.md). Maintainer supplied the 143-check budget acceptance summary and dashboard screenshots. Validate the project increment (159 expected script checks, seven dashboard/API and two isolated export pytest cases). Keep external targets disabled; do not run GitHub Actions.
 
 ### Open design decisions / limits
 
@@ -201,6 +201,16 @@ Run the extended local acceptance script in [M1 validation](M1_VALIDATION.md). M
 - Dispatcher now preserves supervised nonzero-exit envelopes locally. Genuine budget exhaustion becomes failed with failure_code budget_exhausted, without creating a successful fixture_runs record. Partial activity remains persisted. Other worker failure is not a successful run. No partial graph/finding display from local envelopes; old reports are unchanged.
 - Added 26 script checks (four limit-exhaustion cases x five checks, two queue/default checks and four persistence checks), API strict-value/idempotency test and dashboard control acceptance. Expected 143 script checks, six dashboard/API pytest cases, two export pytest cases, existing 38 M0 tests. Actual local execution pending; timing threshold may need verification on the reference host. No GitHub Actions, dependencies or merge.
 - Next: local budget gate, then project/scope model and deterministic form generation. External targets remain disabled.
+
+## M1 checkpoint — budget gate passed; persistent fixture projects
+
+- Maintainer supplied "M1 acceptance: 143 checks passed." and two dashboard screenshots. Detailed console output and timings were not supplied for this gate.
+- Migration 007 creates fixture_projects and assigns every existing job and report to the reserved Default fixture project without changing report content or digest. Named projects persist default execution limits, a fixed scope version and a unique case-insensitive name. Creation is idempotent by UUID request key. No update/delete or external target entry point is implemented.
+- Project scope is derived from the same fixed fixture allowlist: exact synthetic origin, four routes, GET only. All projects still run the same independently enforced network-none worker. Project grouping is not a tenant authorization boundary; the existing single operator token can access all projects.
+- Job creation inherits selected project defaults when fields are omitted, stores effective limits and project ID, and includes project ID in idempotency comparison. Reports inherit the job project; focused replays inherit the source report project and reject an explicitly mismatched project. Existing API callers and trusted imports retain the default project.
+- Authenticated project list/detail/create and optional project filters on jobs/runs; React creates and selects projects, shows fixed scope, restores project defaults, and filters history. Project defaults are immutable; per-run overrides remain bounded by the existing global hard caps.
+- Added 16 script checks covering real project execution, replay inheritance, filters, scope, idempotency, authentication and service recreation. Added API negative cases for external scope, write methods, invalid settings, unknown project and mismatched replay; UI creates and switches projects. Expected 159 script checks, seven dashboard/API pytest cases and two export pytest cases, plus existing 38 M0 tests. New gate not executed by agent. No dependencies, GitHub Actions, merge or external targets.
+- Next: local project acceptance, deterministic form generator and explicit contract oracle, then full M1 acceptance.
 
 ## Handoff template (append at each functional checkpoint)
 
