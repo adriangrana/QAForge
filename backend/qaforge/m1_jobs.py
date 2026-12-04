@@ -12,7 +12,7 @@ from psycopg.types.json import Jsonb
 from . import m1_store as store
 from .regression_export import replay_plan
 from .budgets import normalize, DEFAULTS
-from .project_policy import DEFAULT_PROJECT, SCOPE_VERSION
+from .project_policy import DEFAULT_PROJECT, SCOPES, FORM_SCOPE
 
 LEASE_SECONDS = 120
 LOCK = 716392
@@ -79,7 +79,7 @@ def enqueue(key: UUID, mode: str, *, source_run_id: UUID | None = None, source_s
             raise ValueError("Source run required")
         project_id = project_id or DEFAULT_PROJECT
         project = conn.execute("SELECT * FROM fixture_projects WHERE id=%s", (project_id,)).fetchone()
-        if not project or project["scope_version"] != SCOPE_VERSION:
+        if not project or project["scope_version"] not in SCOPES:
             raise ValueError("Project not found or unsupported scope")
         budget = normalize({**{k: project[k] for k in DEFAULTS}, **(budget or {})})
         existing = conn.execute(
@@ -163,7 +163,7 @@ def claim():
         ).fetchone():
             return None
         job = conn.execute(
-            "SELECT id,mode,replay_plan,max_actions,max_states,max_requests,seconds,project_id FROM fixture_jobs WHERE status='queued' ORDER BY created_at,id LIMIT 1"
+            "SELECT id,mode,replay_plan,max_actions,max_states,max_requests,seconds,project_id, (SELECT scope_version FROM fixture_projects WHERE id=fixture_jobs.project_id) AS scope_version FROM fixture_jobs WHERE status='queued' ORDER BY created_at,id LIMIT 1"
         ).fetchone()
         if not job:
             return None
@@ -215,6 +215,8 @@ def finish(job_id: UUID, token: UUID, report: dict | None, *, stopped: bool):
         if supervisor.get("status") != "completed":
             return _transition(conn, job_id, "failed", "worker_failed", "worker_failed")
         if row["replay_plan"] is not None:
+            if "form_suite" in worker or worker.get("transport_audit", {}).get("form_posts", 0):
+                raise ValueError("Focused navigation replay cannot submit forms")
             result = validate_replay(report, row["replay_plan"], row["mode"])
             conn.execute("UPDATE fixture_jobs SET replay_result=%s WHERE id=%s",
                          (Jsonb(result), job_id))
