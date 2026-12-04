@@ -153,6 +153,13 @@ def test_forms_dashboard():
             expect(page.get_by_test_id("job-status")).to_have_text("queued")
             page.get_by_role("button", name="Cancel job", exact=True).click()
             expect(page.get_by_test_id("job-status")).to_have_text("cancelled")
+            live_cancelled = next(j for j in get("/jobs?project_id="+project["id"])["items"]
+                                  if j["status"] == "cancelled" and not j["source_run_id"])
+            page.locator('[data-job-id="'+live_cancelled["id"]+'"]').click()
+            expect(page.get_by_test_id("job-status")).to_have_text("cancelled")
+            expect(page.get_by_test_id("cancelled-notice")).to_contain_text("No completed report is available.")
+            expect(page.get_by_test_id("events").get_by_test_id("lifecycle-node")).to_have_count(4)
+            expect(page.get_by_test_id("robot-activity")).to_contain_text("Form response observed")
             assert not errors, errors
             context.close()
         finally:
