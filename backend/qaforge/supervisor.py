@@ -22,7 +22,8 @@ class Outcome:
 
 
 def supervise(argv: list[str], *, seconds: float, cancel_file: Path | None = None,
-              grace: float = 0.5, env: dict[str, str] | None = None) -> Outcome:
+              grace: float = 0.5, env: dict[str, str] | None = None,
+              deadline: float | None = None, cooperative_stop: Path | None = None) -> Outcome:
     """Stop a dedicated process group on timeout/cancel (POSIX only).
 
     This is not a cgroup: descendants that leave the group need external containment.
@@ -32,12 +33,17 @@ def supervise(argv: list[str], *, seconds: float, cancel_file: Path | None = Non
     if not math.isfinite(seconds) or not 0 < seconds <= 300 or not 0 < grace <= 2:
         raise ValueError("Invalid supervisor budget")
     started = time.monotonic()
+    if deadline is not None and not math.isfinite(deadline):
+        raise ValueError("Invalid absolute deadline")
+    cutoff = min(started + seconds, deadline) if deadline is not None else started + seconds
 
     def outcome(status, code=None):
         return Outcome(status, code, round(time.monotonic() - started, 3))
 
     if cancel_file is not None and cancel_file.exists():
         return outcome("cancelled")
+    if time.monotonic() >= cutoff:
+        return outcome("budget_exhausted")
     try:
         child = subprocess.Popen(argv, start_new_session=True, stdin=subprocess.DEVNULL, env=env)
     except OSError:
@@ -49,13 +55,22 @@ def supervise(argv: list[str], *, seconds: float, cancel_file: Path | None = Non
         except ProcessLookupError:
             pass
 
+    def wait_group(until):
+        while time.monotonic() < until:
+            child.poll()
+            try:
+                os.killpg(child.pid, 0)
+            except ProcessLookupError:
+                return
+            time.sleep(min(0.02, max(0, until - time.monotonic())))
+
     status = "worker_failed"
     try:
         while True:
             if cancel_file is not None and cancel_file.exists():
                 status = "cancelled"
                 break
-            if time.monotonic() - started >= seconds:
+            if time.monotonic() >= cutoff:
                 status = "budget_exhausted"
                 break
             code = child.poll()
@@ -66,16 +81,20 @@ def supervise(argv: list[str], *, seconds: float, cancel_file: Path | None = Non
     except KeyboardInterrupt:
         status = "cancelled"
     finally:
-        # Also clean up same-group descendants if the direct child already exited.
-        send(signal.SIGTERM)
-        until = time.monotonic() + grace
-        while time.monotonic() < until:
-            child.poll()
+        # The fixed worker can unwind Playwright before tearing down its pipes.
+        # This spends part of the existing cleanup grace, never exploration time.
+        # Unknown/uncooperative workers still receive group TERM/KILL.
+        cleanup_started = time.monotonic()
+        if cooperative_stop is not None and status in {"cancelled", "budget_exhausted"}:
             try:
-                os.killpg(child.pid, 0)
-            except ProcessLookupError:
-                break
-            time.sleep(0.02)
+                cooperative_stop.touch()
+            except OSError:
+                # A failed notification is not grounds to skip forced cleanup.
+                pass
+            else:
+                wait_group(cleanup_started + grace * 0.7)
+        send(signal.SIGTERM)
+        wait_group(cleanup_started + grace)
         send(signal.SIGKILL)
         try:
             child.wait(timeout=2)
@@ -108,8 +127,11 @@ def run_supervised(*, output: Path, seconds: float = 45, clean: bool = False,
                    max_actions: int = 60, max_states: int = 10, max_requests: int = 100, forms: bool = False, form_replay: str | None = None) -> dict:
     with tempfile.TemporaryDirectory(prefix="qaforge-run-") as temp:
         child_report = Path(temp) / "worker.json"
+        stop = Path(temp) / "stop"
+        cutoff = time.monotonic() + seconds
         args = [sys.executable, "-m", "qaforge.http_demo", "--output", str(child_report),
-                "--seconds", str(seconds), "--evidence-dir", str(output.parent.resolve()),
+                "--seconds", str(seconds), "--deadline-monotonic", str(cutoff),
+                "--cancel-file", str(stop), "--evidence-dir", str(output.parent.resolve()),
                 "--max-actions", str(max_actions), "--max-states", str(max_states),
                 "--max-requests", str(max_requests)]
         if forms:
@@ -126,7 +148,8 @@ def run_supervised(*, output: Path, seconds: float = 45, clean: bool = False,
         # Resolve the source package independently of the caller's working directory.
         worker_env = dict(os.environ)
         worker_env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
-        result = supervise(args, seconds=seconds, cancel_file=cancel_file, env=worker_env)
+        result = supervise(args, seconds=seconds, cancel_file=cancel_file, env=worker_env,
+                           deadline=cutoff, cooperative_stop=stop)
         report = {"supervisor": asdict(result), "worker": None}
         if child_report.is_file():
             try:
