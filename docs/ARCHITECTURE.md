@@ -179,3 +179,5 @@ This section describes the implemented local reference environment; the main arc
 See [M1 validation](M1_VALIDATION.md) for executable commands and [development progress](PROGRESS.md) for actual evidence.
 
 The regression exporter uses a fixed TypeScript template from persisted, confirmed fixture findings and observed verified paths. It is an authenticated source download, not a code-execution endpoint. A separate local test-only image checks the generated tests against both fixture modes under network-none isolation. Individual UI replay jobs and external-target export remain planned.
+
+Focused replay (migration 004) reuses the same exclusive job lifecycle and supervised network-none browser with a persisted source run/state and validated path. A replay visits only that path twice; its terminal result and event commit together, without creating or changing a full report. Local validation pending. The prior export gate passed 60 maintainer-reported checks.
