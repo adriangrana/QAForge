@@ -5,6 +5,7 @@ from threading import Lock, Thread
 from urllib.parse import urlsplit
 
 from .form_contract import FORM_HTML, FORM_ROUTE, FORM_PAGE, decode_payload, server_status
+from .semantic import DIALOG_HTML
 
 ORIGIN = "http://qaforge-demo.invalid"
 TRAP = "http://qaforge-trap.invalid/forbidden"
@@ -89,6 +90,8 @@ def fixture(*, defective: bool, max_requests: int = 100, forms: bool = False):
                 return
             path = urlsplit(self.path).path
             body = PAGES[path]
+            if path == "/catalog":
+                body += DIALOG_HTML
             if forms and path == FORM_PAGE:
                 body += FORM_HTML
             if defective and path == "/status":
