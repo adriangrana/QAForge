@@ -51,3 +51,9 @@ Acceptance: real browser walkthrough on the reference host covering project sele
 1. Redesign the dashboard as a product interface, independently of engine changes; preserve backend contracts. Establish a visual review checkpoint before marking UI complete.
 2. Close technical blockers above in bounded slices, with positive/negative controls and actual local evidence.
 3. Full integral acceptance: record exact checkout, commands, environment, counts, timings, residual risks and maintainer approval of the real UI. Only then consider v0.1. No M2, GitHub Actions or release while blocked.
+
+## First redesign iteration (implemented; approval pending)
+
+First product UI iteration: light neutral canvas, restrained blue accents, semantic status colors, persistent project context, sidebar navigation, Overview, Projects, Test runs and dedicated New run views. Run investigation separates Activity, Findings & tests, State explorer and Replay result. Job history supports search and status filtering. Form finding actions/evidence are outside the case table. Existing API, auth, budgets, replay/export, and persistence contracts unchanged. No mock data or added dependencies.
+
+The maintainer requested an enterprise light visual direction inspired by Atlassian without copying it. The first implementation remains subject to local screenshots and functional validation. Independent cross-run findings/regression catalogues, deeper accessibility and product polish remain open. No release criteria waived.
