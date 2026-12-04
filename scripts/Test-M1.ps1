@@ -1,14 +1,17 @@
 # Run from repository root with Docker Desktop running. Isolated disposable test project.
+param([ValidateRange(1024,65535)][int]$Port = 18081)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 $project = "qaforge-m1-test-" + ([guid]::NewGuid().ToString("N").Substring(0,8))
 $compose = @('compose','-f','compose.m1.yaml','-p',$project)
+$workerImage = "qaforge-m0:$project"
+$imageBuilt = $false
 $oldPassword = $env:QAFORGE_DB_PASSWORD
 $oldToken = $env:QAFORGE_API_TOKEN
 $oldPort = $env:QAFORGE_API_PORT
 $env:QAFORGE_DB_PASSWORD = [guid]::NewGuid().ToString("N") + [guid]::NewGuid().ToString("N")
 $env:QAFORGE_API_TOKEN = [guid]::NewGuid().ToString("N") + [guid]::NewGuid().ToString("N")
-$env:QAFORGE_API_PORT = '18080'
+$env:QAFORGE_API_PORT = [string]$Port
 $base = "http://127.0.0.1:$($env:QAFORGE_API_PORT)/api/v1"
 $headers = @{ Authorization = "Bearer $($env:QAFORGE_API_TOKEN)" }
 $root = Join-Path (Get-Location) "artifacts/$project"
@@ -36,8 +39,10 @@ function Expect-Http([string]$url, [int]$status, [hashtable]$requestHeaders) {
 }
 
 try {
-    Docker build -f infra/Dockerfile.m0 -t qaforge-m0 .
-    Docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m qaforge-m0
+    Write-Host "M1 disposable validation: http://127.0.0.1:$Port (project $project)"
+    Docker build -f infra/Dockerfile.m0 -t $workerImage .
+    $imageBuilt = $true
+    Docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m $workerImage
     Docker @compose up -d --build --wait
     Expect-Http "$base/runs" 401 @{}
     Expect-Http "$base/runs" 401 @{Authorization='Bearer invalid'}
@@ -50,7 +55,7 @@ try {
         $container = "$project-$mode"
         $containers += $container
         $target = "/tmp/export/report.json"
-        $workerArgs = @('run','--name',$container,'--init','--network','none','--cap-drop','ALL','--security-opt','no-new-privileges','--pids-limit','256','--memory','2g','--shm-size','512m','-e','PYTHONPATH=/app/backend','qaforge-m0','python','-m','qaforge.supervisor','--output',$target)
+        $workerArgs = @('run','--name',$container,'--init','--network','none','--cap-drop','ALL','--security-opt','no-new-privileges','--pids-limit','256','--memory','2g','--shm-size','512m','-e','PYTHONPATH=/app/backend',$workerImage,'python','-m','qaforge.supervisor','--output',$target)
         if ($mode -eq 'clean') { $workerArgs += '--clean' }
         Docker @workerArgs
         $folder = Join-Path $root $mode
@@ -138,7 +143,7 @@ try {
         $conflict = [int]$_.Exception.Response.StatusCode
     }
     Check ($conflict -eq 409) "conflicting job key rejected"
-    & ./scripts/Invoke-M1Worker.ps1 -Project $project -ArtifactRoot $root
+    & ./scripts/Invoke-M1Worker.ps1 -Project $project -ArtifactRoot $root -WorkerImage $workerImage
     $finished = Get-JobState $job.id
     Check ($finished.status -eq 'completed') "queued job dispatched to real isolated browser and committed"
     $detail = Invoke-RestMethod -Uri "$base/runs/$($job.id)" -Headers $headers -TimeoutSec 10
@@ -175,7 +180,7 @@ try {
     Check ($LASTEXITCODE -eq 2) "expired lease completion rejected"
     # No container was created for this synthetic lease control.
     Docker @compose exec -T api python -m qaforge.m1_jobs recover $lost.id --verified-container-removed | Out-Null
-    & ./scripts/Invoke-M1Worker.ps1 -Project $project -ArtifactRoot $root
+    & ./scripts/Invoke-M1Worker.ps1 -Project $project -ArtifactRoot $root -WorkerImage $workerImage
     Check ((Get-JobState $waiting.id).status -eq 'completed') "dispatch resumes after verified recovery"
     Check-Events $lost.id 'queued,running,failed,failed'
     Check-Events $waiting.id 'queued,running,completed'
@@ -186,7 +191,7 @@ try {
     Check-Events $job.id 'queued,running,completed'
     # UI test browser is not the autonomous engine. It reaches the local API
     # only on the test project's internal Compose network.
-    Docker run --rm --init --network "$($project)_storage" --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m -e QAFORGE_API_TOKEN -e QAFORGE_UI_TEST_URL=http://api:8000 qaforge-m0 python -m pytest -q -p no:cacheprovider backend/tests/dashboard_acceptance.py
+    Docker run --rm --init --network "$($project)_storage" --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m -e QAFORGE_API_TOKEN -e QAFORGE_UI_TEST_URL=http://api:8000 $workerImage python -m pytest -q -p no:cacheprovider backend/tests/dashboard_acceptance.py
     Check $true "real browser dashboard acceptance passed"
     Write-Host "M1 acceptance: $checks checks passed. Reports retained at $root"
 }
@@ -194,6 +199,7 @@ finally {
     foreach ($container in $containers) { & docker.exe rm -f $container | Out-Null }
     # This project has a unique random name; never delete existing QAForge volumes.
     & docker.exe @compose down -v
+    if ($imageBuilt) { & docker.exe image rm $workerImage | Out-Null }
     $env:QAFORGE_DB_PASSWORD = $oldPassword
     $env:QAFORGE_API_TOKEN = $oldToken
     $env:QAFORGE_API_PORT = $oldPort
