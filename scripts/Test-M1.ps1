@@ -675,6 +675,64 @@ try {
     $containers = @($containers | Where-Object { $_ -ne $lostContainer -and $_ -ne "qaforge-job-$($successorJob.id)" })
     Docker run --rm --init --network "$($project)_storage" --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m -e QAFORGE_API_TOKEN -e QAFORGE_UI_TEST_URL=http://api:8000 $workerImage python -m pytest -q -p no:cacheprovider backend/tests/forms_dashboard_acceptance.py
     Check $true "real form dashboard acceptance passed"
+
+    # Retention is tested on a separate duplicate of a fully backed-up run.
+    # Only the disposable test database is aged/temporarily altered. The
+    # original local acceptance artifacts must remain intact.
+    $retentionId = ([guid]$formSourceId).ToString()
+    $retentionRoot = Join-Path $root 'retention-control'
+    New-Item -ItemType Directory -Path $retentionRoot | Out-Null
+    $originalFolder = Join-Path $root $retentionId
+    Copy-Item -LiteralPath $originalFolder -Destination $retentionRoot -Recurse
+    $retentionFolder = Join-Path $retentionRoot $retentionId
+    $retentionReport = Join-Path $retentionFolder 'report.json'
+    $retentionArgs = @{Project=$project;ArtifactRoot=$retentionRoot;RunId=$retentionId}
+    $fresh = & ./scripts/Remove-M1LocalArtifacts.ps1 @retentionArgs -Apply
+    Check ($fresh.status -eq 'retained' -and $fresh.reason -eq 'retention_age_not_reached' -and (Test-Path -LiteralPath $retentionReport)) "retention does not prune recent completed job"
+    Docker @compose exec -T db psql -v ON_ERROR_STOP=1 -U qaforge -d qaforge -c "UPDATE fixture_jobs SET updated_at=clock_timestamp()-interval '31 days' WHERE id='$retentionId';" | Out-Null
+    $agedState = Get-JobState $retentionId
+    $originalDetail = Invoke-RestMethod -Uri "$base/runs/$retentionId" -Headers $headers -TimeoutSec 10
+    $retentionEvidence = @()
+    foreach ($finding in (@($originalDetail.report.worker.findings) + @($originalDetail.report.worker.form_suite.cases))) {
+        foreach ($item in $finding.evidence) { $retentionEvidence += $item }
+    }
+    if ($retentionEvidence.Count -ne 3) { throw 'Retention control requires complete three-image bundle' }
+    $first = $retentionEvidence[0]
+    $digest = $first.sha256
+    if ($digest -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid retention control digest' }
+    Docker @compose exec -T db psql -v ON_ERROR_STOP=1 -U qaforge -d qaforge -c "DELETE FROM fixture_evidence WHERE run_id='$retentionId' AND sha256='$digest';" | Out-Null
+    $missingBackup = & ./scripts/Remove-M1LocalArtifacts.ps1 @retentionArgs -Apply
+    Check ($missingBackup.status -eq 'retained' -and $missingBackup.reason -eq 'evidence_bundle_not_backed_up' -and (Test-Path -LiteralPath $retentionReport)) "retention refuses incomplete persisted evidence bundle"
+    & ./scripts/Import-M1Evidence.ps1 -Project $project -RunId $retentionId -Folder $originalFolder
+    $preview = & ./scripts/Remove-M1LocalArtifacts.ps1 @retentionArgs
+    Check ($preview.status -eq 'eligible' -and $preview.bytes -gt 0 -and (Test-Path -LiteralPath $retentionReport)) "retention defaults to non-destructive dry run"
+    $extra = Join-Path $retentionFolder 'unrecognized.txt'
+    'synthetic retention control' | Set-Content -LiteralPath $extra
+    $unexpected = & ./scripts/Remove-M1LocalArtifacts.ps1 @retentionArgs -Apply
+    Check ($unexpected.status -eq 'retained' -and $unexpected.reason -eq 'unexpected_local_entry' -and (Test-Path -LiteralPath $extra)) "retention refuses unknown local files"
+    Remove-Item -LiteralPath $extra
+    $firstLocal = Join-Path $retentionFolder $first.file
+    [IO.File]::AppendAllText($firstLocal, 'synthetic mismatch')
+    $badLocal = & ./scripts/Remove-M1LocalArtifacts.ps1 @retentionArgs -Apply
+    Check ($badLocal.status -eq 'retained' -and $badLocal.reason -eq 'local_evidence_mismatch' -and (Test-Path -LiteralPath $firstLocal)) "retention refuses altered local evidence"
+    Copy-Item -LiteralPath (Join-Path $originalFolder $first.file) -Destination $firstLocal -Force
+    $altered = Get-Content -Raw -LiteralPath $retentionReport | ConvertFrom-Json
+    $altered.supervisor.elapsed_seconds = [double]$altered.supervisor.elapsed_seconds + 1
+    $altered | ConvertTo-Json -Depth 50 | Set-Content -LiteralPath $retentionReport -Encoding UTF8
+    $badReport = & ./scripts/Remove-M1LocalArtifacts.ps1 @retentionArgs -Apply
+    Check ($badReport.status -eq 'retained' -and $badReport.reason -eq 'report_mismatch' -and (Test-Path -LiteralPath $retentionReport)) "retention refuses local report digest mismatch"
+    Copy-Item -LiteralPath (Join-Path $originalFolder 'report.json') -Destination $retentionReport -Force
+    $applied = & ./scripts/Remove-M1LocalArtifacts.ps1 @retentionArgs -Apply
+    Check ($applied.status -eq 'removed' -and $applied.bytes -eq $preview.bytes -and -not (Test-Path -LiteralPath $retentionFolder)) "retention prunes only verified aged duplicate local artifact copy"
+    $afterRetention = Invoke-RestMethod -Uri "$base/runs/$retentionId" -Headers $headers -TimeoutSec 10
+    $afterRetentionJob = Get-JobState $retentionId
+    Check ($afterRetention.report_sha256 -eq $originalDetail.report_sha256 -and $afterRetentionJob.updated_at -eq $agedState.updated_at -and $afterRetentionJob.status -eq 'completed') "retention preserves database report and job history"
+    $remainingProof = Get-Content -Raw -LiteralPath (Join-Path $originalFolder 'report.json') | & docker.exe @compose exec -T api python -m qaforge.m1_retention $retentionId
+    if ($LASTEXITCODE -ne 0) { throw 'Post-retention integrity check failed' }
+    $remainingProof = $remainingProof | ConvertFrom-Json
+    Check ($remainingProof.eligible -and @($remainingProof.files).Count -eq 3 -and (Test-Path -LiteralPath (Join-Path $originalFolder 'report.json'))) "retention preserves original acceptance artifacts and verified database PNGs"
+    $againRetention = & ./scripts/Remove-M1LocalArtifacts.ps1 @retentionArgs -Apply
+    Check ($againRetention.status -eq 'retained' -and $againRetention.reason -eq 'local_copy_absent') "retention is idempotent after local copy removal"
     Write-Host "M1 acceptance: $checks checks passed. Reports retained at $root"
 }
 finally {
