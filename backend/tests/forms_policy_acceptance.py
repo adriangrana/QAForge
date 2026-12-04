@@ -82,3 +82,32 @@ def test_persisted_contract_rejects_false_confirmation():
     validate_suite(suite, {"form_posts":8})
     with pytest.raises(ValueError):
         validate_suite(suite, {"form_posts":7})
+
+
+def test_form_evidence_metadata_is_bounded_and_confirmed_only():
+    cases = [{"id": c["id"], "expected": c["expected"], "observed": c["expected"],
+              "classification": "passed", "replays": []} for c in generate_cases(FIELDS)]
+    suite = {"contract":"http-demo-form-v1", "cases":cases}
+    digest = "a" * 64
+    evidence = {"kind":"fixture_screenshot", "file":"http-evidence-test/"+digest+".png",
+                "sha256":digest, "bytes":8000, "replay":2}
+    cases[3].update(observed=500, replays=[500,500], classification="confirmed",
+                    evidence=[evidence], evidence_omission=None)
+    validate_suite(suite, {"form_posts":8})
+    for field, invalid in (("file","../secret.png"), ("sha256","b"*64),
+                           ("replay",1), ("bytes",524289), ("kind","unknown")):
+        altered = deepcopy(suite)
+        altered["cases"][3]["evidence"][0][field] = invalid
+        with pytest.raises(ValueError):
+            validate_suite(altered, {"form_posts":8})
+    altered = deepcopy(suite)
+    altered["cases"][4].update(evidence=[evidence], evidence_omission=None)
+    with pytest.raises(ValueError):
+        validate_suite(altered, {"form_posts":8})
+    altered = deepcopy(suite)
+    altered["cases"][3]["evidence"] = [evidence, evidence]
+    with pytest.raises(ValueError):
+        validate_suite(altered, {"form_posts":8})
+    # Legacy reports have no image metadata and must remain exportable/replayable.
+    del cases[3]["evidence"], cases[3]["evidence_omission"]
+    validate_suite(suite, {"form_posts":8})
