@@ -62,6 +62,8 @@ try {
         $runIds[$mode] = $id
         $reports[$mode] | & docker.exe @compose exec -T api python -m qaforge.m1_store --run-id $id
         Check ($LASTEXITCODE -eq 0) "$mode real worker report imported"
+        & ./scripts/Import-M1Evidence.ps1 -Project $project -RunId $id -Folder $folder
+        Check $true "$mode evidence bundle imported"
         $detail = Invoke-RestMethod -Uri "$base/runs/$id" -Headers $headers -TimeoutSec 10
         $graph = Invoke-RestMethod -Uri "$base/runs/$id/graph" -Headers $headers -TimeoutSec 10
         $findings = Invoke-RestMethod -Uri "$base/runs/$id/findings" -Headers $headers -TimeoutSec 10
@@ -80,6 +82,14 @@ try {
         }
     }
 
+    $badEvidence = @(@{sha256=('0'*64);base64='aW52YWxpZA=='})
+    ConvertTo-Json -InputObject $badEvidence -Compress | & docker.exe @compose exec -T api python -m qaforge.m1_evidence $runIds['defective']
+    Check ($LASTEXITCODE -eq 2) "unreferenced evidence rejected"
+    $original = $reports['defective'] | ConvertFrom-Json
+    $firstEvidence = $original.worker.findings[0].evidence[0]
+    $badEvidence = @(@{sha256=$firstEvidence.sha256;base64='aW52YWxpZA=='})
+    ConvertTo-Json -InputObject $badEvidence -Compress | & docker.exe @compose exec -T api python -m qaforge.m1_evidence $runIds['defective']
+    Check ($LASTEXITCODE -eq 2) "corrupted evidence rejected"
     $reports['defective'] | & docker.exe @compose exec -T api python -m qaforge.m1_store --run-id $runIds['defective']
     Check ($LASTEXITCODE -eq 0) "identical run ID and report import is idempotent"
     $reports['clean'] | & docker.exe @compose exec -T api python -m qaforge.m1_store --run-id $runIds['defective']
