@@ -156,6 +156,7 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
                                     finding["classification"] = "confirmed"
                                     finding["evidence_omission"] = omission or "evidence directory not requested"
                                     if image is not None:
+                                        finding["evidence_omission"] = "fixture screenshot persistence failed"
                                         root = Path(evidence_dir)
                                         if evidence_run is None:
                                             root.mkdir(parents=True, exist_ok=True)
