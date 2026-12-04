@@ -149,3 +149,81 @@ def test_form_export_rejects_unconfirmed_or_invalid_cases():
     assert clean["status"] == "completed", clean
     with pytest.raises(ValueError):
         export_form_regression(clean, "at-min")
+
+
+@pytest.mark.parametrize("scenario", ["unexpected-asset", "altered-link", "altered-form", "unexpected-post", "unknown-page-error"])
+def test_export_policy_rejects_unapproved_behavior(monkeypatch, scenario):
+    from http.server import BaseHTTPRequestHandler
+    from qaforge import http_fixture
+    from qaforge.form_export import export_form_regression
+    from isolated_acceptance import local_trap
+
+    forms = scenario in {"altered-form", "unexpected-post"}
+    report = run_http_demo(forms=forms)
+    assert report["status"] == "completed", report
+    if forms:
+        source = export_form_regression(report, "at-min")
+    else:
+        target = "/status" if scenario == "unknown-page-error" else "/broken"
+        finding = next(f for f in report["findings"] if f["url"].endswith(target))
+        source = export_regression(report, finding["state_id"])
+
+    with local_trap() as (trap, hits):
+        original_header = BaseHTTPRequestHandler.send_header
+
+        def relaxed_header(self, keyword, value):
+            if keyword.lower() != "content-security-policy":
+                return original_header(self, keyword, value)
+
+        # Test-only: exercise the browser gate rather than let fixture CSP
+        # prevent the attempted asset/POST before routing sees it.
+        monkeypatch.setattr(BaseHTTPRequestHandler, "send_header", relaxed_header)
+        expected = "QAForge policy: unexpected browser surface or request"
+        if scenario == "unexpected-asset":
+            monkeypatch.setitem(http_fixture.PAGES, "/", http_fixture.PAGES["/"] + f'<img src="{trap}">')
+        elif scenario == "altered-link":
+            monkeypatch.setitem(http_fixture.PAGES, "/", http_fixture.PAGES["/"].replace(
+                'href="/broken"', 'href="/broken" target="_blank"'))
+            expected = "QAForge policy: unapproved navigation control"
+        elif scenario == "altered-form":
+            monkeypatch.setattr(http_fixture, "FORM_HTML", http_fixture.FORM_HTML.replace(
+                'id="fixture-form"', 'id="fixture-form" target="_blank"'))
+            expected = "QAForge policy: unapproved form schema"
+        elif scenario == "unexpected-post":
+            monkeypatch.setitem(http_fixture.PAGES, "/catalog", http_fixture.PAGES["/catalog"] +
+                '<script>try {const r=new XMLHttpRequest();r.open("POST","/form-submit",false);'
+                'r.setRequestHeader("Content-Type","application/x-www-form-urlencoded");'
+                'r.send("name=aa&email=qa%40example.invalid");}catch(e){}</script>')
+        else:
+            monkeypatch.setitem(http_fixture.PAGES, "/status", http_fixture.PAGES["/status"] +
+                '<script>throw new Error("QAFORGE_EXPORT_CANARY_2026")</script>')
+            expected = "Unapproved fixture page error"
+
+        with tempfile.TemporaryDirectory(dir=ROOT) as folder:
+            root = Path(folder)
+            (root / "regression.spec.ts").write_text(source, encoding="utf-8")
+            (root / "playwright.config.ts").write_text(
+                "import { defineConfig } from '@playwright/test';\n"
+                "export default defineConfig({testDir: '.', workers: 1, retries: 0,"
+                " reporter: 'json', timeout: 20000});\n", encoding="utf-8")
+            with fixture(defective=False, forms=forms) as (proxy, audit):
+                result = subprocess.run(
+                    ["node", str(ROOT / "node_modules/@playwright/test/cli.js"),
+                     "test", "--config", str(root / "playwright.config.ts")],
+                    cwd=root, env={**os.environ, "QAFORGE_FIXTURE_PROXY": proxy},
+                    capture_output=True, text=True, timeout=70,
+                )
+                assert result.returncode == 1, result.stderr
+                data = json.loads(result.stdout)
+                assert not data.get("errors"), data
+                specs = [spec for suite in data["suites"] for spec in suite["specs"]]
+                assert len(specs) == 1 and len(specs[0]["tests"]) == 1
+                outcomes = specs[0]["tests"][0]["results"]
+                assert len(outcomes) == 1
+                outcome = outcomes[0]
+                assert outcome["status"] == "failed", outcome
+                assert expected in outcome["error"]["message"], outcome
+                assert "QAFORGE_EXPORT_CANARY_2026" not in result.stdout + result.stderr
+                assert audit.get("form_posts", 0) == 0
+                assert audit["accepted"] == (2 if scenario == "unknown-page-error" else 1)
+                assert hits == []
