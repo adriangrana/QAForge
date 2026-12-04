@@ -7,12 +7,14 @@ import sys
 from uuid import UUID, uuid4
 
 import psycopg
+from psycopg.types.json import Jsonb
 
 from . import m1_store as store
+from .regression_export import replay_plan
 
 LEASE_SECONDS = 120
 LOCK = 716392
-PUBLIC = "id, mode, status, created_at, updated_at, failure_code"
+PUBLIC = "id, mode, status, created_at, updated_at, failure_code, source_run_id, source_state_id, replay_result"
 
 
 class Conflict(ValueError):
@@ -56,26 +58,35 @@ def _expire(conn):
         _transition(conn, row["id"], "failed", "lease_expired", "lease_expired")
 
 
-def enqueue(key: UUID, mode: str):
+def enqueue(key: UUID, mode: str, *, source_run_id: UUID | None = None, source_state_id: str | None = None):
     if mode not in {"clean", "defective"}:
         raise ValueError("Invalid fixture mode")
     with store.connect() as conn:
         _lock(conn)
         _expire(conn)
+        plan = None
+        if source_run_id is not None:
+            source = conn.execute("SELECT report FROM fixture_runs WHERE id=%s", (source_run_id,)).fetchone()
+            if source is None or source_state_id is None:
+                raise ValueError("Source finding not found")
+            plan = replay_plan(source["report"]["worker"], source_state_id)
+        elif source_state_id is not None:
+            raise ValueError("Source run required")
         existing = conn.execute(
             f"SELECT {PUBLIC} FROM fixture_jobs WHERE idempotency_key=%s", (key,)
         ).fetchone()
         if existing:
-            if existing["mode"] != mode:
+            if (existing["mode"] != mode or existing["source_run_id"] != source_run_id
+                    or existing["source_state_id"] != source_state_id):
                 raise Conflict("Idempotency key already used with different mode")
             return existing
         count = conn.execute("SELECT count(*) AS n FROM fixture_jobs WHERE status='queued'").fetchone()
         if count["n"] >= 20:
             raise Conflict("Queue full")
         row = conn.execute(
-            f"""INSERT INTO fixture_jobs (id,idempotency_key,mode,status)
-                VALUES (%s,%s,%s,'queued') RETURNING {PUBLIC}""",
-            (uuid4(), key, mode),
+            f"""INSERT INTO fixture_jobs (id,idempotency_key,mode,status,source_run_id,source_state_id,replay_plan)
+                VALUES (%s,%s,%s,'queued',%s,%s,%s) RETURNING {PUBLIC}""",
+            (uuid4(), key, mode, source_run_id, source_state_id, Jsonb(plan) if plan is not None else None),
         ).fetchone()
         _event(conn, row["id"], "queued", "operator_requested")
         return row
@@ -139,7 +150,7 @@ def claim():
         ).fetchone():
             return None
         job = conn.execute(
-            "SELECT id,mode FROM fixture_jobs WHERE status='queued' ORDER BY created_at,id LIMIT 1"
+            "SELECT id,mode,replay_plan FROM fixture_jobs WHERE status='queued' ORDER BY created_at,id LIMIT 1"
         ).fetchone()
         if not job:
             return None
@@ -161,7 +172,7 @@ def finish(job_id: UUID, token: UUID, report: dict | None, *, stopped: bool):
         _lock(conn)
         _expire(conn)
         row = conn.execute(
-            "SELECT status,mode,lease_token FROM fixture_jobs WHERE id=%s", (job_id,)
+            "SELECT status,mode,lease_token,replay_plan FROM fixture_jobs WHERE id=%s", (job_id,)
         ).fetchone()
         if not row or row["lease_token"] != token or row["status"] not in {"running","cancelling"}:
             raise Conflict("Stale or unknown lease")
@@ -169,10 +180,49 @@ def finish(job_id: UUID, token: UUID, report: dict | None, *, stopped: bool):
             return _transition(conn, job_id, "cancelled", "worker_stopped")
         if report is None:
             return _transition(conn, job_id, "failed", "worker_failed", "worker_failed")
+        if row["replay_plan"] is not None:
+            result = validate_replay(report, row["replay_plan"], row["mode"])
+            conn.execute("UPDATE fixture_jobs SET replay_result=%s WHERE id=%s",
+                         (Jsonb(result), job_id))
+            return _transition(conn, job_id, "completed", "replay_committed")
         if store.validate_report(report) != (row["mode"] == "defective"):
             raise ValueError("Worker fixture mode mismatch")
         store.insert_report(conn, job_id, report)
         return _transition(conn, job_id, "completed", "report_committed")
+
+
+def validate_replay(report: dict, plan: dict, mode: str) -> dict:
+    supervisor, worker = report.get("supervisor"), report.get("worker")
+    if (not isinstance(supervisor, dict) or not isinstance(worker, dict)
+            or supervisor.get("status") != "completed" or supervisor.get("returncode") != 0
+            or worker.get("fixture") != "http-demo-v1" or worker.get("status") != "completed"
+            or worker.get("sandbox_requested") is not True
+            or worker.get("defective") is not (mode == "defective")
+            or worker.get("replay_path") != plan["path"]
+            or worker.get("states") != [] or worker.get("findings") != []
+            or worker.get("transitions") != []
+            or worker.get("actions") != 2 * (1 + len(plan["path"]))):
+        raise ValueError("Invalid supervised replay report")
+    observations = worker.get("observations")
+    if not isinstance(observations, list) or len(observations) != 2:
+        raise ValueError("Two replay observations required")
+    results = []
+    for state in observations:
+        if (not isinstance(state, dict) or state.get("url") != plan["url"]
+                or state.get("path") != plan["path"]
+                or type(state.get("status")) is not int
+                or not isinstance(state.get("signals"), list)
+                or not all(isinstance(s, str) for s in state["signals"])):
+            raise ValueError("Invalid replay observation")
+        results.append({"http_status": state["status"], "signals": state["signals"]})
+    if all(r == {"http_status": plan["http_status"], "signals": plan["signals"]} for r in results):
+        outcome = "reproduced"
+    elif all(r == {"http_status": 200, "signals": []} for r in results):
+        outcome = "not_observed"
+    else:
+        outcome = "diverged"
+    return {"outcome": outcome, "path": plan["path"], "observations": results,
+            "actions": worker["actions"], "expected": plan["signals"]}
 
 
 def recover(job_id: UUID):
