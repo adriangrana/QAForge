@@ -10,7 +10,7 @@ ORACLES = {
 }
 
 
-def export_regression(worker: dict, state_id: str) -> str:
+def replay_plan(worker: dict, state_id: str) -> dict:
     if worker.get("fixture") != "http-demo-v1" or worker.get("status") != "completed":
         raise ValueError("Unsupported fixture report")
     if not re.fullmatch(r"[a-f0-9]{64}", state_id):
@@ -43,6 +43,13 @@ def export_regression(worker: dict, state_id: str) -> str:
         if not any(t.get("kind") == "verified_click" and t.get("path") == prefix
                    for t in worker["transitions"]):
             raise ValueError("Unverified click")
+    return {"path": path, "url": target, "signals": [oracle[0]], "http_status": oracle[1]}
+
+
+def export_regression(worker: dict, state_id: str) -> str:
+    plan = replay_plan(worker, state_id)
+    path = plan["path"]
+    oracle = ORACLES[plan["url"]]
     constants = (
         "const origin = " + json.dumps(ORIGIN) + ";\n"
         "const allowed = new Set(" + json.dumps(sorted(ORIGIN + p for p in PAGES)) + ");\n"
