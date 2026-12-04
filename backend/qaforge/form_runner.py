@@ -59,6 +59,8 @@ def run_forms(browser, report, max_requests, step, check, emit, replay_case=None
             form = forms.first
             schema = form.evaluate("""f => ({
               id:f.id, method:f.method, action:f.action, enctype:f.enctype,
+              attrs:f.getAttributeNames().sort(),
+              controlAttrs:Array.from(f.elements).map(e=>e.getAttributeNames().sort()),
               fields:Array.from(f.querySelectorAll('input')).map(e=>({
                 name:e.name,type:e.type,required:e.required,minlength:e.minLength,maxlength:e.maxLength})),
               controls:Array.from(f.elements).map(e=>[e.tagName,e.name,e.id,e.type,e.formNoValidate||false])
@@ -67,6 +69,10 @@ def run_forms(browser, report, max_requests, step, check, emit, replay_case=None
             if (schema["id"] != "fixture-form" or schema["method"] != "post"
                     or schema["action"] != submit_url
                     or schema["enctype"] != "application/x-www-form-urlencoded"
+                    or schema["attrs"] != ["action", "id", "method"]
+                    or schema["controlAttrs"] != [["maxlength", "minlength", "name", "required", "type"],
+                                                   ["name", "required", "type"],
+                                                   ["formnovalidate", "id", "type"]]
                     or fields != FIELDS
                     or schema["controls"] != [["INPUT","name","","text",False],
                                               ["INPUT","email","","email",False],
@@ -78,6 +84,7 @@ def run_forms(browser, report, max_requests, step, check, emit, replay_case=None
                 raise RuntimeError("Form schema changed")
             emit("form_case_started", url=submit_url, attempt=attempt)
             for field in ("name", "email"):
+                gate.check()
                 control = form.locator('input[name="' + field + '"]')
                 if control.count() != 1:
                     raise RuntimeError("Ambiguous input")
