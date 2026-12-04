@@ -94,19 +94,19 @@ function StateGraph({graph,findings}:{graph:Graph;findings:Finding[]}) {
     <div className="table-scroll"><table><thead><tr><th>From</th><th>To</th><th>Action</th></tr></thead><tbody>{neighbors.map((e,i)=><tr key={i}><td>{states.find(s=>s.id===e.from)?.heading}</td><td>{states.find(s=>s.id===e.to)?.heading}</td><td>{e.kind}</td></tr>)}</tbody></table></div>
   </section>
 }
-function RegressionDownload({token,id,stateId}:{token:string;id:string;stateId:string}) {
+function RegressionDownload({token,id,stateId,formCase=false}:{token:string;id:string;stateId:string;formCase?:boolean}) {
   const [busy,setBusy]=useState(false),[error,setError]=useState("");
   async function download(){
     setBusy(true);setError("");
     try{
-      const response=await fetch("/api/v1/runs/"+encodeURIComponent(id)+"/findings/"+encodeURIComponent(stateId)+"/regression",{headers:{Authorization:"Bearer "+token},cache:"no-store"});
+      const response=await fetch("/api/v1/runs/"+encodeURIComponent(id)+(formCase?"/forms/":"/findings/")+encodeURIComponent(stateId)+"/regression",{headers:{Authorization:"Bearer "+token},cache:"no-store"});
       if(!response.ok)throw new ApiError(response.status);
       const url=URL.createObjectURL(await response.blob());
-      const a=document.createElement("a");a.href=url;a.download="qaforge-"+stateId+".spec.ts";document.body.appendChild(a);a.click();a.remove();
+      const a=document.createElement("a");a.href=url;a.download="qaforge-"+(formCase?"form-":"")+stateId+".spec.ts";document.body.appendChild(a);a.click();a.remove();
       setTimeout(()=>URL.revokeObjectURL(url),1000);
     }catch(e){setError(errorText(e))}finally{setBusy(false)}
   }
-  return <div><button disabled={busy} onClick={download}>{busy?"Exporting...":"Export Playwright test"}</button><p className="muted">Generated regression for the isolated fixture. Export does not mean this individual test has passed.</p>{error&&<p role="alert" className="error">{error}</p>}</div>
+  return <div><button disabled={busy} onClick={download}>{busy?"Exporting...":formCase?"Export form Playwright test":"Export Playwright test"}</button><p className="muted">Generated regression for the isolated fixture. Export does not mean this individual test has passed.</p>{error&&<p role="alert" className="error">{error}</p>}</div>
 }
 function ReplayFinding({token,id,stateId,onQueued}:{token:string;id:string;stateId:string;onQueued:(id:string)=>void}) {
   const [mode,setMode]=useState<Mode>("defective"),[busy,setBusy]=useState(false),[error,setError]=useState("");
@@ -143,7 +143,7 @@ function Results({token,id,onQueued}:{token:string;id:string;onQueued:(id:string
         {f.classification==="confirmed"&&<><RegressionDownload token={token} id={id} stateId={f.state_id}/><ReplayFinding token={token} id={id} stateId={f.state_id} onQueued={onQueued}/></>}
         <details><summary>Reproduction path and evidence</summary><ol>{f.path.map((p,n)=><li className="mono" key={n}>{p}</li>)}</ol>{f.evidence.map(e=><div className="evidence" key={e.sha256}><EvidencePreview token={token} id={id} digest={e.sha256}/><b>PNG · {e.bytes} bytes</b><p className="mono">{e.file}</p><p className="mono">SHA-256: {e.sha256}</p></div>)}<small>Local files are also retained by the dispatcher.</small></details>
       </article>)}</section>
-    {forms&&<section className="panel" data-testid="form-suite"><h2>Generated form tests</h2><p className="muted">Contract {forms.contract} · fresh contexts · synthetic values only</p><p data-testid="form-summary">{forms.cases.length} cases · {forms.cases.filter(c=>c.classification==="passed").length} passed · {forms.cases.filter(c=>c.classification==="confirmed").length} confirmed defects · {forms.cases.filter(c=>c.classification==="diverged").length} diverged</p><div className="table-scroll"><table><thead><tr><th>Case</th><th>Expected HTTP</th><th>Observed HTTP</th><th>Replays</th><th>Result</th></tr></thead><tbody>{forms.cases.map(c=><tr key={c.id}><td>{c.id}</td><td>{c.expected}</td><td>{c.observed}</td><td>{c.replays.join(" / ")||"—"}</td><td><Badge status={c.classification}/></td></tr>)}</tbody></table></div><p className="muted">Expected 400/409 responses are successful validation cases. The form contract finding uses recorded HTTP observations; individual export and replay controls are currently navigation-only.</p></section>}
+    {forms&&<section className="panel" data-testid="form-suite"><h2>Generated form tests</h2><p className="muted">Contract {forms.contract} · fresh contexts · synthetic values only</p><p data-testid="form-summary">{forms.cases.length} cases · {forms.cases.filter(c=>c.classification==="passed").length} passed · {forms.cases.filter(c=>c.classification==="confirmed").length} confirmed defects · {forms.cases.filter(c=>c.classification==="diverged").length} diverged</p><div className="table-scroll"><table><thead><tr><th>Case</th><th>Expected HTTP</th><th>Observed HTTP</th><th>Replays</th><th>Result</th></tr></thead><tbody>{forms.cases.map(c=><tr key={c.id}><td>{c.id}</td><td>{c.expected}</td><td>{c.observed}</td><td>{c.replays.join(" / ")||"—"}</td><td><Badge status={c.classification}/>{c.classification==="confirmed"&&<RegressionDownload token={token} id={id} stateId={c.id} formCase/>}</td></tr>)}</tbody></table></div><p className="muted">Expected 400/409 responses are successful validation cases. The form contract finding uses recorded HTTP observations; confirmed form cases can export a regression test. Individual replay and PNG evidence remain navigation-only.</p></section>}
     <StateGraph graph={graph} findings={findings}/>
   </>
 }
