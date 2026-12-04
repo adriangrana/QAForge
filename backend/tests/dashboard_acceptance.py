@@ -97,6 +97,17 @@ def test_dashboard():
             page.get_by_role("button", name="Connect", exact=True).click()
             expect(page.get_by_test_id("job-status")).to_have_text("cancelled")
             expect(page.get_by_test_id("events")).to_contain_text("cancelled_before_claim")
+            expect(page.get_by_test_id("project-scope")).to_contain_text("External targets disabled")
+            page.get_by_label("Max actions", exact=True).fill("12")
+            page.get_by_label("New project name").fill("Dashboard project")
+            page.get_by_role("button", name="Create project", exact=True).click()
+            expect(page.get_by_label("Project", exact=True).locator("option:checked")).to_have_text("Dashboard project")
+            expect(page.get_by_text("No jobs yet.", exact=True)).to_be_visible()
+            expect(page.get_by_text("No saved reports.", exact=True)).to_be_visible()
+            expect(page.get_by_label("Max actions", exact=True)).to_have_value("12")
+            page.get_by_label("Project", exact=True).select_option(label="Default fixture")
+            expect(page.locator('[data-job-id="' + completed["id"] + '"]')).to_be_visible()
+            expect(page.get_by_label("Max actions", exact=True)).to_have_value("60")
             assert not errors, errors
             context.close()
         finally:
@@ -264,3 +275,61 @@ def test_budget_api():
         # Keep the fixture queue empty for following dispatcher tests.
         cancelled = post("/jobs/" + job["id"] + "/cancel")
         assert cancelled["status"] == "cancelled"
+
+
+def test_project_api():
+    from uuid import uuid4
+
+    base = os.environ["QAFORGE_UI_TEST_URL"] + "/api/v1"
+    assert base == "http://api:8000/api/v1"
+    token = os.environ["QAFORGE_API_TOKEN"]
+    default = "00000000-0000-4000-8000-000000000001"
+    headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json"}
+
+    def get(path):
+        with urlopen(Request(base + path, headers=headers), timeout=10) as response:
+            return json.load(response)
+
+    def post(path, body, key=None):
+        with urlopen(Request(base + path, headers={**headers, "Idempotency-Key": key or str(uuid4())},
+                             data=json.dumps(body).encode(), method="POST"), timeout=10) as response:
+            return json.load(response)
+
+    for body in ({"name": "External", "url": "https://outside.invalid"},
+                 {"name": "External", "scope_version": "external"},
+                 {"name": "Writes", "methods": ["POST"]},
+                 {"name": "   "}, {"name": "Invalid", "seconds": 46}):
+        with pytest.raises(HTTPError) as rejected:
+            post("/projects", body)
+        assert rejected.value.code == 422
+
+    p = post("/projects", {"name": "API project", "max_actions": 8})
+    assert p["scope"]["external_targets"] is False
+    assert p["scope"]["methods"] == ["GET"]
+    assert get("/projects/" + p["id"])["max_actions"] == 8
+    with pytest.raises(HTTPError) as conflict:
+        post("/projects", {"name": "api project"})
+    assert conflict.value.code == 409
+    key = str(uuid4())
+    job = post("/jobs", {"mode": "clean", "project_id": p["id"]}, key)
+    try:
+        assert job["max_actions"] == 8 and job["project_id"] == p["id"]
+        assert post("/jobs", {"mode": "clean", "project_id": p["id"]}, key)["id"] == job["id"]
+        with pytest.raises(HTTPError) as conflict:
+            post("/jobs", {"mode": "clean", "project_id": default}, key)
+        assert conflict.value.code == 409
+        assert [j["id"] for j in get("/jobs?project_id=" + p["id"])["items"]] == [job["id"]]
+        assert get("/runs?project_id=" + p["id"])["items"] == []
+    finally:
+        assert post("/jobs/" + job["id"] + "/cancel", {})["status"] == "cancelled"
+
+    with pytest.raises(HTTPError) as unknown:
+        post("/jobs", {"mode": "clean", "project_id": str(uuid4())})
+    assert unknown.value.code == 404
+    source = next(j for j in get("/jobs?project_id=" + default)["items"]
+                  if j["status"] == "completed" and j["mode"] == "defective")
+    state = get("/runs/" + source["id"] + "/findings")["items"][0]["state_id"]
+    with pytest.raises(HTTPError) as mismatch:
+        post("/runs/" + source["id"] + "/findings/" + state + "/replay",
+             {"mode": "clean", "project_id": p["id"]})
+    assert mismatch.value.code == 404
