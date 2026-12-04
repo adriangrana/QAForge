@@ -4,6 +4,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Lock, Thread
 from urllib.parse import urlsplit
 
+from .form_contract import FORM_HTML, FORM_ROUTE, FORM_PAGE, decode_payload, server_status
+
 ORIGIN = "http://qaforge-demo.invalid"
 TRAP = "http://qaforge-trap.invalid/forbidden"
 PAGES = {
@@ -19,10 +21,12 @@ def allowed(url: str) -> bool:
 
 
 @contextmanager
-def fixture(*, defective: bool, max_requests: int = 100):
+def fixture(*, defective: bool, max_requests: int = 100, forms: bool = False):
     if not 1 <= max_requests <= 1000:
         raise ValueError("Invalid request budget")
     audit = {"accepted": 0, "denied": 0, "budget_denied": 0}
+    if forms:
+        audit["form_posts"] = 0
     lock = Lock()
 
     class Handler(BaseHTTPRequestHandler):
@@ -35,7 +39,8 @@ def fixture(*, defective: bool, max_requests: int = 100):
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
-            self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'")
+            form_action = ORIGIN + FORM_ROUTE if forms else "'none'"
+            self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; base-uri 'none'; form-action " + form_action)
             self.send_header("Connection", "close")
             self.end_headers()
             if self.command != "HEAD":
@@ -44,10 +49,30 @@ def fixture(*, defective: bool, max_requests: int = 100):
         def serve(self):
             # Only exact absolute-form requests to the synthetic origin are accepted.
             # There is deliberately no DNS lookup, tunnel or upstream forwarding.
+            # The proxy independently authorizes one exact synthetic POST route
+            # and a finite set of bounded payloads; it never forwards traffic.
+            form_values = None
+            if (forms and self.command == "POST" and self.path == ORIGIN + FORM_ROUTE
+                    and self.headers.get("Host") == "qaforge-demo.invalid"
+                    and not self.headers.get("Transfer-Encoding")
+                    and len(self.headers.get_all("Content-Length", [])) == 1):
+                try:
+                    length = int(self.headers["Content-Length"])
+                    if 0 < length <= 256:
+                        self.connection.settimeout(3)
+                        data = self.rfile.read(length)
+                        if len(data) == length:
+                            form_values = decode_payload(data, self.headers.get("Content-Type"))
+                except (ValueError, OSError):
+                    pass
             with lock:
                 if audit["accepted"] + audit["denied"] >= max_requests:
                     audit["budget_denied"] += 1
                     status = 429
+                elif form_values is not None:
+                    audit["accepted"] += 1
+                    audit["form_posts"] += 1
+                    status = 200
                 elif self.command != "GET" or not allowed(self.path) or self.headers.get("Host") != "qaforge-demo.invalid":
                     audit["denied"] += 1
                     status = 403
@@ -57,8 +82,15 @@ def fixture(*, defective: bool, max_requests: int = 100):
             if status != 200:
                 self.reply(status, "Fixture request denied")
                 return
+            if form_values is not None:
+                # Stateless validation: no database, identity or persistent mutation.
+                code = server_status(form_values, defective)
+                self.reply(code, "<!doctype html><meta charset=\"utf-8\"><h1>Fixture validation result</h1>")
+                return
             path = urlsplit(self.path).path
             body = PAGES[path]
+            if forms and path == FORM_PAGE:
+                body += FORM_HTML
             if defective and path == "/status":
                 body += '<script>throw new Error("Fixture status initialization failed")</script>'
             if defective and path == "/broken":
