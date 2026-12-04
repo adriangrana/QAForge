@@ -1,0 +1,36 @@
+# Security and safe autonomy
+
+This is a mandatory design contract. QAForge is for applications the operator owns or has explicit permission to test. Permission is scoped to environment, actions, time, identities and rate. A URL alone is not proof of permission.
+
+## Safe defaults
+
+- Explicit project authorization acknowledgement, allowed origins (scheme/host/port), path scope and environment. Scope includes redirects, subframes, popups, downloads, WebSockets, API requests and subresources. Deny unknown destinations; configure required CDN origins separately. Do not discover targets by scanning the network.
+- Default read-only exploration. HTTP method alone is insufficient: GET can mutate state. Unknown actions (including submit buttons, ambiguous links and JavaScript handlers) are blocked or require explicit policy. Request guard denies unsafe methods by default and enforces route/method rules. No blind form submission.
+- Mutation tests only in isolated/staging/demo environments with approved action and route allowlists, disposable identities/data and reset strategy. Production read-only unless explicitly permitted by a separate reviewed policy. Never perform payment, account deletion, mass messages, credential attacks or other high-risk operations automatically.
+- Default limits on elapsed time, actions, states, request count/rate, retries, artifact size, disk and concurrency. Respect 429/Retry-After; no evasion. Stop on repeated failures or policy violations.
+
+## Trust boundaries and SSRF
+
+Target content is untrusted data, never executable QAForge configuration. Validate URLs with a strict parser, canonicalize host/port, deny unsupported schemes and embedded credentials. Resolve DNS at the enforced connection boundary, reject loopback/private/link-local/metadata and other forbidden IPs for ordinary targets, and revalidate redirects and DNS changes. Handle IPv4/IPv6, encoded hosts and DNS rebinding. Browser routing alone is not a complete network sandbox: require worker-level egress enforcement (proxy/firewall) including service workers, WebSocket, DNS and non-HTTP paths. Disable service workers or explicitly control them. No direct unrestricted network bypass.
+
+Local demo/private targets need an explicit development allowlist for exact isolated addresses/origins; never disable global protections. Do not expose the demo exception to general public projects.
+
+## Isolation and identity
+
+Separate browser context per run/replay; use dedicated unprivileged worker process/container, browser sandbox where supported, restricted filesystem, no host mounts except explicit artifact volume, no Docker socket, no access to control-plane secrets. Limit CPU/memory/processes. Close pages/context on cancellation or crash. Do not launch arbitrary user-provided code in the service. Test export is generated from typed actions, escaped literals and fixed templates.
+
+Secrets: store only references in project config, inject credentials just in time, never persist raw passwords/tokens/auth headers/cookies or browser storage state to public artifacts. Temporary auth state is access-restricted, encrypted where persisted, expiring, and excluded from reports. Redact network bodies, query strings, console text, traces and screenshots before persistence/export; if safe redaction cannot be guaranteed, omit artifact and record why. Treat traces as sensitive by default. Gitignore private configuration and artifacts; never commit production credentials or real user data.
+
+## Control plane
+
+Local MVP binds loopback and uses authenticated local sessions or an explicit local access token; protect browser mutations against CSRF, restrict CORS, validate uploads and sizes, enforce project access in all routes and artifact downloads. Prevent path traversal and injection. Public deployment requires authentication/RBAC, TLS, tenant isolation, quotas, rate limits, secrets manager and security review. Integration adapters use minimum scopes, redact payloads and deduplicate through an outbox; issue publishing opt-in only.
+
+## Safety enforcement and audit
+
+Authorize each action and each outbound request, independent of generator or replay. Record allow/deny reason and policy version without secrets. Do not treat skipped tests as passed. On unknown side effects, stop or mark blocked. Cancellation must prevent new actions and clean up workers. Retry only explicitly replay-safe operations; ambiguous mutation outcomes require reset/review.
+
+Threat tests: disallowed redirect, DNS rebinding simulation, IPv6/metadata addresses, popup/subframe/off-origin asset, unexpected POST, unsafe GET action, request flood, secret in evidence, malicious DOM text, path traversal, cross-project access, crash during mutation. Use controlled fixtures only. A bypass is a release blocker.
+
+## Reporting vulnerabilities
+
+Do not publish real target findings, credentials, traces or private data in GitHub issues. Until a private reporting channel is configured, report sensitive QAForge vulnerabilities privately through a maintainer-approved channel. Document dependency updates and review licenses.
