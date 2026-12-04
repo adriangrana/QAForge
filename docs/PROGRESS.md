@@ -2,7 +2,7 @@
 
 ## Current baseline — 2026-12-04
 
-Status: **M1 persistence, lifecycle and initial dashboard validated; authenticated PNG previews and graph rendering visually reviewed, automated acceptance pending.** M0 functional acceptance (38 tests, maintainer-reported) reviewed and approved to proceed. No release or merge.
+Status: **M1 persistence, lifecycle and initial dashboard validated; authenticated PNG and graph gate passed as reported; TypeScript regression export implemented, validation pending.** M0 functional acceptance (38 tests, maintainer-reported) reviewed and approved to proceed. No release or merge.
 
 Existing repository baseline: initial commit `c29ac720d1b996bafc6b45fbf69b5e270865bca7`, README and MIT license. Preserve the license.
 
@@ -18,14 +18,14 @@ Existing repository baseline: initial commit `c29ac720d1b996bafc6b45fbf69b5e2708
 | Milestone | Status | Evidence |
 | --- | --- | --- |
 | M0 CLI autonomous demo | Functional gate passed — reviewed | I |
-| M1 local MVP dashboard | Persistence/API, lifecycle and initial dashboard passed; PNG/graph visual review passed; automated gate pending | I |
+| M1 local MVP dashboard | Persistence/API, lifecycle and initial dashboard passed; PNG/graph gate passed; export gate pending | I |
 | M2 staging / regression | Not started | D |
 | M3 continuous testing / integrations | Not started | D |
 | M4 production readiness | Not started | D |
 
 ### Next action
 
-Run the extended local acceptance script in [M1 validation](M1_VALIDATION.md). Initial dashboard acceptance passed all 55 reported M1 checks. Validate the PNG/graph increment (59 expected script checks, two explicit UI/evidence pytest tests), then proceed with the next M1 slice. Keep external targets disabled; do not run GitHub Actions.
+Run the extended local acceptance script in [M1 validation](M1_VALIDATION.md). Maintainer confirmed the previous 59-check PNG/graph gate passed. Validate the new export increment (60 expected script checks, three dashboard/API and two isolated export pytest tests). Keep external targets disabled; do not run GitHub Actions.
 
 ### Open design decisions / limits
 
@@ -159,6 +159,14 @@ Run the extended local acceptance script in [M1 validation](M1_VALIDATION.md). I
 - Maintainer reported Docker could not bind 127.0.0.1:18080 because it was already allocated. API startup failed; the temporary Compose project and volume were removed. The new 59-check acceptance gate was not reached.
 - Test-M1.ps1 now defaults to port 18081 with optional -Port override, while Start-M1.ps1 retains 18080. Test workers use a uniquely tagged image, passed explicitly to Invoke-M1Worker.ps1 and removed at test cleanup. This avoids overwriting the local workspace's worker image tag. No changes to product behavior, browser sandbox or network policy.
 - Pending maintainer rerun. No CI execution or merge.
+
+## M1 checkpoint — evidence gate passed; individual regression export
+
+- Maintainer confirmed all checks passed after the test port/image separation. Expected previous gate: 59 script checks. Exact console output, timings and checkout not supplied; record as maintainer-reported pass, not independent evidence. Manual review had already shown PNG previews and graph rendering.
+- Added deterministic TypeScript Playwright Test export from a persisted confirmed finding. Export validates fixed fixture oracle, known URLs, observed verified click path, state association and two matching replay records. A fixed source template asserts healthy HTTP status and absence of uncaught page errors, not the presence of the defect. No arbitrary target or selector input.
+- Authenticated per-finding GET endpoint serves a downloadable .spec.ts. The UI provides a button for confirmed findings. No API execution of generated source or individual replay job yet.
+- Added optional export-tests Docker build stage with Node 22 and @playwright/test pinned to 1.57.0, matching existing Python browser version. Default M0 worker image remains without these dependencies. Local export acceptance generates both real fixture findings and runs the generated tests against clean and defective fixture proxies in a separate network-none non-root container. Clean tests must pass; defective tests must fail at the intended healthy oracle (404 or seeded page error), not at infrastructure setup. Invalid/unconfirmed/unverified export paths are rejected. Dashboard suite checks API authentication/association, deterministic source, and actual TS/PNG downloads in the UI test browser.
+- Expected next local gate: 38 M0 pytest tests, 60 script checks including 3 dashboard/API and 2 export pytest cases. New tests have not executed; no GitHub Actions. Node/image compatibility, transitive package locks and actual runtime results pending. Export scope is synthetic fixture only; downloaded source requires the matching local proxy/test environment. Next after acceptance: per-finding replay workflow and project/scope/form generation.
 
 ## Handoff template (append at each functional checkpoint)
 
