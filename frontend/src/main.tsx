@@ -8,8 +8,10 @@ type Mode = "clean"|"defective";
 type ReplayResult = {outcome:string;path:string[];observations:{http_status:number;signals:string[]}[];actions:number;expected:string[]};
 type Budget = {max_actions:number;max_states:number;max_requests:number;seconds:number};
 const budgetDefaults:Budget={max_actions:60,max_states:10,max_requests:100,seconds:45};
-type Job = Budget & {source_run_id:string|null;source_state_id:string|null;replay_result:ReplayResult|null;id:string; mode:Mode; status:Status; created_at:string; updated_at:string; failure_code:string|null};
-type Run = {id:string; defective:boolean; state_count:number; finding_count:number};
+type Project = Budget & {id:string;name:string;scope_version:string;scope:{version:string;origin:string;routes:string[];methods:string[];external_targets:boolean}};
+const defaultProjectId="00000000-0000-4000-8000-000000000001";
+type Job = Budget & {project_id:string;source_run_id:string|null;source_state_id:string|null;replay_result:ReplayResult|null;id:string; mode:Mode; status:Status; created_at:string; updated_at:string; failure_code:string|null};
+type Run = {project_id:string;id:string; defective:boolean; state_count:number; finding_count:number};
 type Event = {sequence:number; status:Status; reason:string; occurred_at:string};
 type Graph = {states:{id:string; heading:string; url:string; status:number}[]; transitions:{from:string;to:string;kind:string}[]};
 type Finding = {state_id:string;url:string;classification:string;actual:string[];path:string[];replay_details:{matches:boolean}[];evidence:{file:string;sha256:string;bytes:number}[]};
@@ -192,29 +194,44 @@ function JobDetail({token,id,refresh,onQueued}:{token:string;id:string;refresh:(
 function Dashboard({token,logout}:{token:string;logout:()=>void}){
   const [jobs,setJobs]=useState<Job[]>([]),[runs,setRuns]=useState<Run[]>([]),[selected,setSelected]=useState<{id:string;kind:"job"|"run"}|null>(null),[mode,setMode]=useState<Mode>("defective"),[error,setError]=useState(""),[actionError,setActionError]=useState(""),[busy,setBusy]=useState(false),[version,setVersion]=useState(0),[loaded,setLoaded]=useState(false);
   const [budget,setBudget]=useState<Budget>({...budgetDefaults});
+  const [projects,setProjects]=useState<Project[]>([]),[projectId,setProjectId]=useState(defaultProjectId),[projectName,setProjectName]=useState(""),[creating,setCreating]=useState(false),[projectError,setProjectError]=useState("");
+  const projectPending=useRef<{key:string;name:string;budget:Budget}|null>(null);
+  const project=projects.find(p=>p.id===projectId);
+  function defaults(p:Project|undefined):Budget{return p?{max_actions:p.max_actions,max_states:p.max_states,max_requests:p.max_requests,seconds:p.seconds}:{...budgetDefaults}}
+  function switchProject(p:Project){setProjectId(p.id);setBudget(defaults(p));setSelected(null);setJobs([]);setRuns([]);setLoaded(false)}
   const validBudget=Object.entries(budget).every(([key,v])=>Number.isInteger(v)&&v>=1&&v<=budgetDefaults[key as keyof Budget]);
-  const pending=useRef<{key:string;mode:Mode;budget:Budget}|null>(null);
+  const pending=useRef<{key:string;mode:Mode;budget:Budget;projectId:string}|null>(null);
   useEffect(()=>{
     const c=new AbortController();let timer:ReturnType<typeof setTimeout>;
     async function poll(){try{
-      const [j,r]=await Promise.all([api<Items<Job>>(token,"/jobs",{signal:c.signal}),api<Items<Run>>(token,"/runs",{signal:c.signal})]);
-      if(c.signal.aborted)return;setJobs(j.items);setRuns(r.items);setError("");setLoaded(true);
+      const filter="?project_id="+encodeURIComponent(projectId);
+      const [j,r,p]=await Promise.all([api<Items<Job>>(token,"/jobs"+filter,{signal:c.signal}),api<Items<Run>>(token,"/runs"+filter,{signal:c.signal}),api<Items<Project>>(token,"/projects",{signal:c.signal})]);
+      if(c.signal.aborted)return;setJobs(j.items);setRuns(r.items);setProjects(p.items);setError("");setLoaded(true);
       setSelected(prev=>prev??(j.items[0]?{id:j.items[0].id,kind:"job"}:r.items[0]?{id:r.items[0].id,kind:"run"}:null));
     }catch(e){if(!c.signal.aborted)setError(errorText(e))}
     if(!c.signal.aborted)timer=setTimeout(poll,1500)}
     void poll();return()=>{c.abort();clearTimeout(timer)};
-  },[token,version]);
+  },[token,version,projectId]);
+  async function createProject(){
+    if(creating||busy||pending.current)return;
+    if(!projectPending.current)projectPending.current={key:newKey(),name:projectName.trim(),budget:{...budget}};
+    const intent=projectPending.current;setCreating(true);setProjectError("");
+    try{const p=await api<Project>(token,"/projects",{method:"POST",headers:{"Content-Type":"application/json","Idempotency-Key":intent.key},body:JSON.stringify({name:intent.name,scope_version:"http-demo-v1",...intent.budget})});projectPending.current=null;setProjectName("");setProjects(prev=>[...prev.filter(x=>x.id!==p.id),p]);switchProject(p);setVersion(n=>n+1)}catch(e){if(e instanceof ApiError&&e.status>=400&&e.status<500)projectPending.current=null;setProjectError(errorText(e))}finally{setCreating(false)}
+  }
   function selectQueued(id:string){setSelected({id,kind:"job"});setVersion(n=>n+1)}
   async function start(){
-    if(busy||(!validBudget&&!pending.current))return;
-    if(!pending.current)pending.current={key:newKey(),mode,budget:{...budget}};
+    if(busy||creating||!project||(!validBudget&&!pending.current))return;
+    if(!pending.current)pending.current={key:newKey(),mode,budget:{...budget},projectId};
     const intent=pending.current;setBusy(true);setActionError("");
-    try{const j=await api<Job>(token,"/jobs",{method:"POST",headers:{"Content-Type":"application/json","Idempotency-Key":intent.key},body:JSON.stringify({mode:intent.mode,...intent.budget})});pending.current=null;setSelected({id:j.id,kind:"job"});setVersion(n=>n+1)}
+    try{const j=await api<Job>(token,"/jobs",{method:"POST",headers:{"Content-Type":"application/json","Idempotency-Key":intent.key},body:JSON.stringify({mode:intent.mode,project_id:intent.projectId,...intent.budget})});pending.current=null;setSelected({id:j.id,kind:"job"});setVersion(n=>n+1)}
     catch(e){if(e instanceof ApiError&&e.status>=400&&e.status<500)pending.current=null;setActionError(errorText(e))}finally{setBusy(false)}
   }
   return <><header><div className="brand">QAForge <small>M1 / Local</small></div><button onClick={logout}>Disconnect</button></header><main className="shell">
     <div className="hero"><div><p className="eyebrow">AUTONOMOUS TESTING · FIXTURE WORKSPACE</p><h1>Execution control</h1><p className="muted">Real persisted data. No external targets enabled.</p></div><span className="scope">Isolated demo only</span></div>
-    <section className="panel create"><div><h2>New fixture job</h2><p className="muted">Queue a bounded run with the local dispatcher.</p></div><div className="controls"><label htmlFor="mode">Fixture mode</label><select id="mode" value={mode} disabled={busy||pending.current!==null} onChange={e=>setMode(e.target.value as Mode)}><option value="defective">Defective</option><option value="clean">Clean</option></select><button className="primary" onClick={start} disabled={busy||(!validBudget&&!pending.current)}>{busy?"Submitting...":pending.current?"Retry job":"Start job"}</button></div><div className="budget-fields"><p className="muted">Execution limits (fixed fixture hard caps)</p>{(["max_actions","max_states","max_requests","seconds"] as const).map((key,i)=><label key={key}>{["Max actions","Max states","Max requests","Max seconds"][i]}<input aria-label={["Max actions","Max states","Max requests","Max seconds"][i]} type="number" min={1} max={budgetDefaults[key]} step={1} value={Number.isFinite(budget[key])?budget[key]:""} disabled={busy||pending.current!==null} onChange={e=>setBudget(prev=>({...prev,[key]:e.target.valueAsNumber}))}/></label>)}<button disabled={busy||pending.current!==null} onClick={()=>setBudget({...budgetDefaults})}>Reset limits</button></div>{!validBudget&&<p className="error">Enter whole numbers within the allowed limits.</p>}{actionError&&<p role="alert" className="error">{actionError}</p>}</section>
+    <section className="panel"><h2>Projects</h2><div className="controls"><label htmlFor="project">Project</label><select id="project" value={projectId} disabled={busy||creating||pending.current!==null||projectPending.current!==null} onChange={e=>{const p=projects.find(x=>x.id===e.target.value);if(p)switchProject(p)}}>{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
+    {project&&<div data-testid="project-scope"><p className="muted">Scope: {project.scope.origin} · {project.scope.methods.join(", ")} only · {project.scope.version}</p><p className="mono">{project.scope.routes.join(" · ")}</p><p className="muted">External targets disabled. All projects use the same isolated fixture.</p></div>}
+    <div className="controls"><label htmlFor="project-name">New project name</label><input id="project-name" maxLength={80} value={projectName} disabled={creating||projectPending.current!==null} onChange={e=>setProjectName(e.target.value)}/><button disabled={creating||busy||pending.current!==null||(!projectPending.current&&(!validBudget||!projectName.trim()))} onClick={createProject}>{creating?"Creating...":projectPending.current?"Retry project":"Create project"}</button></div><p className="muted">New projects save the current execution limits below as defaults.</p>{projectError&&<p role="alert" className="error">{projectError}</p>}</section>
+    <section className="panel create"><div><h2>New fixture job</h2><p className="muted">Queue a bounded run with the local dispatcher.</p></div><div className="controls"><label htmlFor="mode">Fixture mode</label><select id="mode" value={mode} disabled={busy||pending.current!==null} onChange={e=>setMode(e.target.value as Mode)}><option value="defective">Defective</option><option value="clean">Clean</option></select><button className="primary" onClick={start} disabled={busy||creating||!project||(!validBudget&&!pending.current)}>{busy?"Submitting...":pending.current?"Retry job":"Start job"}</button></div><div className="budget-fields"><p className="muted">Execution limits (fixed fixture hard caps)</p>{(["max_actions","max_states","max_requests","seconds"] as const).map((key,i)=><label key={key}>{["Max actions","Max states","Max requests","Max seconds"][i]}<input aria-label={["Max actions","Max states","Max requests","Max seconds"][i]} type="number" min={1} max={budgetDefaults[key]} step={1} value={Number.isFinite(budget[key])?budget[key]:""} disabled={busy||pending.current!==null} onChange={e=>setBudget(prev=>({...prev,[key]:e.target.valueAsNumber}))}/></label>)}<button disabled={busy||pending.current!==null} onClick={()=>setBudget(defaults(project))}>Reset limits</button></div>{!validBudget&&<p className="error">Enter whole numbers within the allowed limits.</p>}{actionError&&<p role="alert" className="error">{actionError}</p>}</section>
     {error&&<p role="alert" className="error">{error} · Retrying</p>}
     <div className="workspace"><aside><section className="panel"><h2>Jobs</h2><p className="muted">Latest {jobs.length} jobs</p>{!loaded?<p>Loading...</p>:!jobs.length&&<p className="muted">No jobs yet.</p>}
       {jobs.map(j=><button className={"run-item "+(selected?.id===j.id&&selected.kind==="job"?"selected":"")} data-job-id={j.id} key={j.id} onClick={()=>setSelected({id:j.id,kind:"job"})}><span><b>{j.mode}{j.source_run_id?" replay":""} · {short(j.id)}</b><small>{date(j.created_at)}</small></span><Badge status={j.status}/></button>)}</section>
