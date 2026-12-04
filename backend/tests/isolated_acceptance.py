@@ -284,7 +284,7 @@ def test_one_second_fixture_deadline_retains_diagnostics(tmp_path, capfd):
           + "; worker report available=" + str(worker is not None))
 
 
-@pytest.mark.parametrize("surface", ["asset", "same-origin-asset", "subframe", "popup"])
+@pytest.mark.parametrize("surface", ["asset", "same-origin-asset", "subframe", "popup", "unexpected-post"])
 def test_unexpected_browser_surface_is_blocked(monkeypatch, tmp_path, surface):
     from qaforge import http_fixture
     import json
@@ -305,14 +305,19 @@ def test_unexpected_browser_surface_is_blocked(monkeypatch, tmp_path, surface):
             "same-origin-asset": '<img src="/status">',
             "subframe": f'<iframe src="{trap}"></iframe>',
             "popup": f'<script>window.open("{trap}", "_blank")</script>',
+            "unexpected-post": ('<script>try {const r=new XMLHttpRequest();'
+                                'r.open("POST","/form-submit",false);'
+                                'r.setRequestHeader("Content-Type","application/x-www-form-urlencoded");'
+                                'r.send("name=aa&email=qa%40example.invalid");}catch(e){}</script>'),
         }[surface]
         monkeypatch.setitem(http_fixture.PAGES, "/", http_fixture.PAGES["/"] + html)
         events = []
         report = http_demo.run_http_demo(defective=False, evidence_dir=tmp_path,
-                                         activity_sink=events.append)
+                                         forms=surface == "unexpected-post", activity_sink=events.append)
         assert report["status"] == "failed", report
         assert report["denials"], report
         assert report["transport_audit"]["accepted"] == 1, report
+        assert report["transport_audit"].get("form_posts", 0) == 0
         assert hits == []
         assert not report["findings"]
         assert not list(tmp_path.rglob("*.png"))
