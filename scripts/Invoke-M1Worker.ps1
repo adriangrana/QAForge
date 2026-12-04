@@ -23,8 +23,30 @@ $folder = Join-Path $ArtifactRoot $id
 $created = $false
 $removed = $false
 $report = $null
+$activityCount = 0
+
+function Sync-Activity([int]$previousCount, [bool]$requireCompleted) {
+    $lines = & docker.exe logs $container
+    if ($LASTEXITCODE -ne 0) { throw "Activity log read failed" }
+    $prefix = 'QAFORGE_ACTIVITY '
+    $items = @()
+    foreach ($line in $lines) {
+        if ($line.StartsWith($prefix, [StringComparison]::Ordinal)) {
+            $items += ($line.Substring($prefix.Length) | ConvertFrom-Json)
+        }
+    }
+    if ($items.Count -gt 400 -or $items.Count -lt $previousCount) { throw "Activity log bounds or history violated" }
+    if ($requireCompleted -and ($items.Count -eq 0 -or $items[-1].kind -ne 'run_finished' -or $items[-1].status -ne 'completed')) {
+        throw "Successful worker missing terminal activity"
+    }
+    if ($items.Count -gt $previousCount) {
+        $accepted = ConvertTo-Json -InputObject @($items) -Depth 5 -Compress | & docker.exe @compose exec -T api python -m qaforge.m1_activity $id $token
+        if ($LASTEXITCODE -ne 0 -or [string]$accepted -ne [string]$items.Count) { throw "Activity ingestion failed" }
+    }
+    return $items.Count
+}
 try {
-    $workerArgs = @('run','-d','--name',$container,'--init','--network','none','--cap-drop','ALL','--security-opt','no-new-privileges','--pids-limit','256','--memory','2g','--shm-size','512m','--pull','never','-e','PYTHONPATH=/app/backend',$WorkerImage,'python','-m','qaforge.supervisor','--output','/tmp/export/report.json','--seconds','45')
+    $workerArgs = @('run','-d','--name',$container,'--init','--network','none','--cap-drop','ALL','--security-opt','no-new-privileges','--pids-limit','256','--memory','2g','--shm-size','512m','--pull','never','-e','PYTHONPATH=/app/backend',$WorkerImage,'python','-m','qaforge.supervisor','--output','/tmp/export/report.json','--seconds','45','--activity')
     if ($job.mode -eq 'clean') { $workerArgs += '--clean' }
     elseif ($job.mode -ne 'defective') { throw "Unknown fixture mode" }
     if ($null -ne $job.replay_plan) {
@@ -43,6 +65,7 @@ try {
         $info = & docker.exe inspect --format '{{json .State}}' $container
         if ($LASTEXITCODE -ne 0) { throw "Container inspection failed" }
         $info = $info | ConvertFrom-Json
+        $activityCount = Sync-Activity $activityCount (-not $info.Running -and $info.ExitCode -eq 0)
         if (-not $info.Running) {
             if ($info.ExitCode -eq 0) {
                 New-Item -ItemType Directory -Path $folder -Force | Out-Null
