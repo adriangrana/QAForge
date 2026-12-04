@@ -7,12 +7,12 @@ are extended for this gate, and restored afterwards.
 import json
 import socket
 import time
-from pathlib import Path
 
 import pytest
 
 from qaforge import http_fixture, observation_policy
 from qaforge.http_demo import run_http_demo
+from qaforge.frontier import validate_worker_frontier
 from isolated_acceptance import assert_browser_gone, observe_browser
 
 ORIGIN = http_fixture.ORIGIN
@@ -126,7 +126,7 @@ def verify_graph(result):
 
 
 @pytest.mark.parametrize("defective", [False, True])
-def test_larger_cyclic_graph(cyclic_pages, defective, tmp_path):
+def test_larger_cyclic_graph(cyclic_pages, defective):
     result, events = run(cyclic_pages, defective=defective)
     assert result["status"] == "completed", result
     assert len(result["states"]) == 13
@@ -154,7 +154,8 @@ def test_larger_cyclic_graph(cyclic_pages, defective, tmp_path):
         assert repeated_events == events
     # This gate intentionally does not import the expanded graph into the
     # current five-state M1 persistence schema or export new target scopes.
-    assert not list(tmp_path.rglob("*.png"))
+    with pytest.raises(ValueError):
+        validate_worker_frontier(result, completed=True)
 
 
 @pytest.mark.parametrize("limit,value", [("max_actions", 40), ("max_states", 6), ("max_requests", 25)])
