@@ -1,7 +1,8 @@
 """Bounded structured activity protocol for the fixed fixture only."""
 import json
 
-from .http_fixture import allowed
+from .http_fixture import allowed, ORIGIN
+from .form_contract import FORM_ROUTE
 
 PREFIX = "QAFORGE_ACTIVITY "
 MAX_EVENTS = 400
@@ -9,6 +10,8 @@ MAX_INPUT = 256 * 1024
 KINDS = {"navigation_started", "navigation_verified", "state_discovered",
          "anomaly_detected", "replay_started", "replay_observed",
          "finding_confirmed", "finding_diverged", "run_finished"}
+FORM_KINDS = {"form_case_started", "form_submitted", "form_finding_confirmed"}
+KINDS.update(FORM_KINDS)
 STATUSES = {"completed", "failed", "cancelled", "budget_exhausted"}
 
 
@@ -26,6 +29,9 @@ def validate(event):
     if kind == "run_finished":
         if url is not None or event["status"] not in STATUSES:
             raise ValueError("Invalid terminal activity")
+    elif kind in FORM_KINDS:
+        if url != ORIGIN + FORM_ROUTE or event["status"] is not None:
+            raise ValueError("Invalid form activity scope")
     elif not isinstance(url, str) or not allowed(url) or event["status"] is not None:
         raise ValueError("Invalid activity scope")
     status = event["http_status"]
