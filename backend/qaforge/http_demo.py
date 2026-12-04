@@ -11,6 +11,7 @@ from urllib.parse import urljoin
 from playwright.sync_api import Error as PlaywrightError, sync_playwright
 
 from .demo import StopRun, fingerprint
+from .activity import Activity, stdout_event
 from .http_fixture import ORIGIN, allowed, fixture
 
 
@@ -30,7 +31,7 @@ def guard_request(route, report, max_requests):
 
 def run_http_demo(*, defective=True, max_actions=60, max_states=10,
                   max_requests=100, seconds=45, cancel_file=None,
-                  executable=None, allow_unsandboxed_fixture=False, evidence_dir=None, replay_path=None):
+                  executable=None, allow_unsandboxed_fixture=False, evidence_dir=None, replay_path=None, activity_sink=None):
     if not (1 <= max_actions <= 100 and 1 <= max_states <= 50 and
             1 <= max_requests <= 1000 and 0 < seconds <= 300):
         raise ValueError("Invalid fixture budget")
@@ -46,6 +47,11 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
               "status": "completed", "actions": 0,
               "requests": 0, "states": [], "transitions": [], "denials": [],
               "findings": [], "transport": "fixed non-forwarding HTTP fixture"}
+    activity = Activity(activity_sink)
+
+    def emit(kind, **fields):
+        activity.emit(kind, report['actions'], **fields)
+
     evidence_run = None
     visited = {}
     queue = deque([(None, ())])
@@ -75,7 +81,11 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
             responses = []
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.on("response", lambda r: responses.append((r.url, r.status)) if r.request.is_navigation_request() else None)
-            page.goto(ORIGIN + "/", wait_until="load", timeout=step())
+            timeout = step()
+            emit("navigation_started", url=ORIGIN + "/")
+            page.goto(ORIGIN + "/", wait_until="load", timeout=timeout)
+            if responses and responses[-1][0] == ORIGIN + "/" and page.url == ORIGIN + "/":
+                emit("navigation_verified", url=page.url, http_status=responses[-1][1])
             for target in path:
                 check()
                 if not allowed(target):
@@ -85,10 +95,14 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
                     raise RuntimeError("Replay locator missing or ambiguous")
                 errors.clear()
                 responses.clear()
-                page.locator("a[href]").nth(matches.index(target)).click(timeout=step())
+                timeout = step()
+                emit("navigation_started", url=target)
+                page.locator("a[href]").nth(matches.index(target)).click(timeout=timeout)
                 page.wait_for_load_state("load", timeout=max(1, min(5000, int((deadline-time.monotonic())*1000))))
                 if page.url != target:
                     raise RuntimeError("Replay diverged")
+                if responses and responses[-1][0] == target:
+                    emit("navigation_verified", url=target, http_status=responses[-1][1])
             check()
             if not allowed(page.url) or not responses or responses[-1][0] != page.url:
                 raise RuntimeError("Missing scoped navigation response")
@@ -128,9 +142,11 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
                         if replay_path is not None:
                             report["replay_path"] = list(replay_path)
                             report["observations"] = []
-                            for _ in range(2):
+                            for index in range(2):
+                                emit("replay_started", url=replay_path[-1], attempt=index+1)
                                 state, _, _ = visit(browser, replay_path)
                                 report["observations"].append(state)
+                                emit("replay_observed", url=state["url"], http_status=state["status"], attempt=index+1)
                             queue.clear()
                         while queue:
                             check()
@@ -150,6 +166,7 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
                                 continue
                             visited[target] = state
                             report["states"].append(state)
+                            emit("state_discovered", url=state["url"], http_status=state["status"])
                             if state["signals"]:
                                 finding = {"url": target, "oracle": "fixture-navigation-v1", "expected": [],
                                            "actual": state["signals"], "classification": "suspected",
@@ -158,11 +175,14 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
                                            "replay_details": [], "evidence": [],
                                            "evidence_omission": "reproduction incomplete"}
                                 report["findings"].append(finding)
+                                emit("anomaly_detected", url=target, http_status=state["status"])
                                 image = None
                                 omission = None
                                 for index in range(2):
+                                    emit("replay_started", url=target, attempt=index+1)
                                     capture = state if index == 1 and evidence_dir is not None else None
                                     replay, image, omission = visit(browser, path, capture_state=capture)
+                                    emit("replay_observed", url=replay["url"], http_status=replay["status"], attempt=index+1)
                                     finding["replays"].append(replay["signals"])
                                     finding["replay_details"].append({
                                         "state_id": replay["id"], "url": replay["url"],
@@ -170,6 +190,7 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
                                         "signals": replay["signals"], "matches": replay == state})
                                 if all(r["matches"] for r in finding["replay_details"]):
                                     finding["classification"] = "confirmed"
+                                    emit("finding_confirmed", url=target, http_status=state["status"])
                                     finding["evidence_omission"] = omission or "evidence directory not requested"
                                     if image is not None:
                                         finding["evidence_omission"] = "fixture screenshot persistence failed"
@@ -187,6 +208,7 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
                                         finding["evidence_omission"] = None
                                 else:
                                     finding["evidence_omission"] = "reproduction diverged"
+                                    emit("finding_diverged", url=target, http_status=state["status"])
                             for link in state["links"]:
                                 if allowed(link):
                                     queue.append((state["id"], path + (link,)))
@@ -205,12 +227,14 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
         report["error_type"] = type(exc).__name__
         # Fixed synthetic content only; useful when a managed browser denies navigation.
         report["error"] = str(exc)[:500]
+    emit("run_finished", status=report["status"])
     return report
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--clean", action="store_true")
+    parser.add_argument("--activity", action="store_true")
     parser.add_argument("--replay-step", action="append")
     parser.add_argument("--output", type=Path, default=Path("artifacts/http-demo.json"))
     parser.add_argument("--evidence-dir", type=Path, help="PNG root (defaults to report directory)")
@@ -226,7 +250,8 @@ def main():
                            allow_unsandboxed_fixture=args.allow_unsandboxed_fixture,
                            max_actions=args.max_actions, max_states=args.max_states,
                            max_requests=args.max_requests, seconds=args.seconds, cancel_file=args.cancel_file,
-                           evidence_dir=args.evidence_dir or args.output.parent, replay_path=args.replay_step)
+                           evidence_dir=args.evidence_dir or args.output.parent, replay_path=args.replay_step,
+                           activity_sink=stdout_event if args.activity else None)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({"status": result["status"], "states": len(result["states"]),
