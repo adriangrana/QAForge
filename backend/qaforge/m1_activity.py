@@ -9,7 +9,7 @@ from psycopg.types.json import Jsonb
 
 from . import m1_store as store
 from . import m1_jobs as jobs
-from .activity import MAX_EVENTS, MAX_INPUT, FORM_KINDS, validate
+from .activity import MAX_EVENTS, MAX_INPUT, FORM_KINDS, SEMANTIC_KINDS, validate
 from .form_contract import FORM_SCOPE
 
 
@@ -31,6 +31,8 @@ def ingest(job_id, token, items):
             validate(event)
             if event["kind"] in FORM_KINDS and (row["scope_version"] != FORM_SCOPE or (row["replay_plan"] is not None and row["replay_plan"].get("kind") != "form")):
                 raise ValueError("Form activity outside approved scope")
+            if event["kind"] in SEMANTIC_KINDS and row["replay_plan"] is not None:
+                raise ValueError("Semantic activity outside full exploration")
             if event['actions'] > row['max_actions']:
                 raise ValueError('Activity exceeds job action budget')
             if event["sequence"] != index:
