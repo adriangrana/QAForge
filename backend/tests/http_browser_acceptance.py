@@ -8,6 +8,7 @@ import pytest
 from qaforge.http_demo import run_http_demo
 from qaforge.supervisor import run_supervised
 from qaforge.semantic import DIALOG_URL, SEMANTIC_VERSION, validate_graph, state_id, ACTION
+from qaforge.frontier import validate_worker_frontier, validate_frontier
 
 
 @pytest.mark.parametrize("defective", [True, False])
@@ -18,6 +19,7 @@ def test_real_http_navigation(defective, tmp_path):
     assert len(report["states"]) == 5
     assert len(report["transitions"]) == 8
     assert report["semantic_version"] == SEMANTIC_VERSION
+    assert validate_worker_frontier(report, completed=True)["pending"] == []
     base_states, nav_edges = validate_graph(report)
     assert len(base_states) == 4 and len(nav_edges) == 7
     base = next(s for s in base_states if s["url"] == DIALOG_URL)
@@ -112,7 +114,7 @@ def test_semantic_action_budget_and_legacy_graph(tmp_path):
     assert result["actions"] == len([e for e in events if e["kind"] == "navigation_started"]) + 1
     legacy = deepcopy(result)
     legacy["states"], legacy["transitions"] = validate_graph(legacy)
-    del legacy["semantic_version"]
+    del legacy["semantic_version"], legacy["frontier"]
     assert len(validate_graph(legacy)[0]) == 4
     for tamper in ("id", "url", "semantic", "action"):
         altered = deepcopy(result)
@@ -130,6 +132,8 @@ def test_semantic_action_budget_and_legacy_graph(tmp_path):
     assert exhausted["status"] == "budget_exhausted", exhausted
     assert len(exhausted["states"]) == 4
     assert sum("semantic" in s for s in exhausted["states"]) == 1
+    assert validate_worker_frontier(exhausted, max_states=4)["pending"]
+    assert exhausted["frontier"]["dialog_pending"] is False
 
     limited_events = []
     limited = run_http_demo(defective=False, max_states=3, activity_sink=limited_events.append, **kwargs)
@@ -137,6 +141,16 @@ def test_semantic_action_budget_and_legacy_graph(tmp_path):
     assert len(limited["states"]) == 3
     assert not any("semantic" in s for s in limited["states"])
     assert not any(e["kind"] == "semantic_action_started" for e in limited_events)
+    frontier = validate_worker_frontier(limited, max_states=3)
+    assert frontier["dialog_pending"] and not frontier["navigation_complete"]
+    assert frontier["pending"]
+    for key, bad in (("states_observed", 4), ("pending", [{"kind":"navigation","path":["https://outside.invalid/"]}]), ("navigation_complete", True), ("dialog_pending", "yes")):
+        tampered = deepcopy(frontier)
+        tampered[key] = bad
+        with pytest.raises(ValueError):
+            validate_frontier(tampered, max_states=3)
+    with pytest.raises(ValueError):
+        validate_worker_frontier(limited, completed=True)
 
 
 @pytest.mark.parametrize("alteration", ["submit", "duplicate"])
