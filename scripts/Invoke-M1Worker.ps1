@@ -1,7 +1,8 @@
 # Trusted host-side dispatcher. Processes at most one queued fixed-fixture job.
 param(
     [Parameter(Mandatory=$true)][string]$Project,
-    [Parameter(Mandatory=$true)][string]$ArtifactRoot
+    [Parameter(Mandatory=$true)][string]$ArtifactRoot,
+    [string]$WorkerImage = 'qaforge-m0'
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
@@ -22,7 +23,7 @@ $created = $false
 $removed = $false
 $report = $null
 try {
-    $workerArgs = @('run','-d','--name',$container,'--init','--network','none','--cap-drop','ALL','--security-opt','no-new-privileges','--pids-limit','256','--memory','2g','--shm-size','512m','--pull','never','-e','PYTHONPATH=/app/backend','qaforge-m0','python','-m','qaforge.supervisor','--output','/tmp/export/report.json','--seconds','45')
+    $workerArgs = @('run','-d','--name',$container,'--init','--network','none','--cap-drop','ALL','--security-opt','no-new-privileges','--pids-limit','256','--memory','2g','--shm-size','512m','--pull','never','-e','PYTHONPATH=/app/backend',$WorkerImage,'python','-m','qaforge.supervisor','--output','/tmp/export/report.json','--seconds','45')
     if ($job.mode -eq 'clean') { $workerArgs += '--clean' }
     elseif ($job.mode -ne 'defective') { throw "Unknown fixture mode" }
     & docker.exe @workerArgs | Out-Null
