@@ -30,10 +30,16 @@ def guard_request(route, report, max_requests):
 
 def run_http_demo(*, defective=True, max_actions=60, max_states=10,
                   max_requests=100, seconds=45, cancel_file=None,
-                  executable=None, allow_unsandboxed_fixture=False, evidence_dir=None):
+                  executable=None, allow_unsandboxed_fixture=False, evidence_dir=None, replay_path=None):
     if not (1 <= max_actions <= 100 and 1 <= max_states <= 50 and
             1 <= max_requests <= 1000 and 0 < seconds <= 300):
         raise ValueError("Invalid fixture budget")
+    if replay_path is not None and (
+            not 1 <= len(replay_path) <= 7
+            or not all(isinstance(p, str) and allowed(p) for p in replay_path)
+            or replay_path[-1] not in {ORIGIN + "/broken", ORIGIN + "/status"}
+            or allow_unsandboxed_fixture):
+        raise ValueError("Invalid fixture replay path")
     deadline = time.monotonic() + seconds
     report = {"fixture": "http-demo-v1", "defective": defective,
               "sandbox_requested": not allow_unsandboxed_fixture,
@@ -119,6 +125,13 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
                         chromium_sandbox=not allow_unsandboxed_fixture,
                         proxy={"server": proxy, "bypass": "<-loopback>"})
                     try:
+                        if replay_path is not None:
+                            report["replay_path"] = list(replay_path)
+                            report["observations"] = []
+                            for _ in range(2):
+                                state, _, _ = visit(browser, replay_path)
+                                report["observations"].append(state)
+                            queue.clear()
                         while queue:
                             check()
                             if report["requests"] >= max_requests:
@@ -198,6 +211,7 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--clean", action="store_true")
+    parser.add_argument("--replay-step", action="append")
     parser.add_argument("--output", type=Path, default=Path("artifacts/http-demo.json"))
     parser.add_argument("--evidence-dir", type=Path, help="PNG root (defaults to report directory)")
     parser.add_argument("--chromium-executable")
@@ -212,7 +226,7 @@ def main():
                            allow_unsandboxed_fixture=args.allow_unsandboxed_fixture,
                            max_actions=args.max_actions, max_states=args.max_states,
                            max_requests=args.max_requests, seconds=args.seconds, cancel_file=args.cancel_file,
-                           evidence_dir=args.evidence_dir or args.output.parent)
+                           evidence_dir=args.evidence_dir or args.output.parent, replay_path=args.replay_step)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({"status": result["status"], "states": len(result["states"]),
