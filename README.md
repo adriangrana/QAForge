@@ -4,7 +4,7 @@
 
 QAForge is a local-first autonomous QA platform that explores web applications, observes their state, detects reproducible technical defects and preserves evidence using deterministic algorithms. It requires no AI provider, model API keys or token billing at runtime.
 
-> **Development status — M1 in progress.** M0 passed 38 local Docker tests. The M1 dashboard, durable lifecycle, persistence, authenticated PNG previews and graph increment passed the local acceptance gate (59 checks, maintainer confirmation; latest detailed log not supplied). Individual TypeScript regression export passed the 60-check local acceptance gate. Focused replay is implemented and awaiting local validation. Only the controlled demo is supported; external targets remain disabled. No release yet.
+> **Development status — M1 in progress.** M0 passed 38 local Docker tests. The M1 dashboard, durable lifecycle, persistence, authenticated PNG previews and graph increment passed the local acceptance gate (59 checks, maintainer confirmation; latest detailed log not supplied). Individual TypeScript regression export passed the 60-check local acceptance gate. Focused replay passed all 94 local acceptance checks, with a nonfatal PNG-import warning now fixed in code and awaiting local revalidation. Only the controlled demo is supported; external targets remain disabled. No release yet.
 
 ## Quick start
 
@@ -39,7 +39,7 @@ Or from PowerShell:
 
 6. For a confirmed defect, select **Export Playwright test** to download its generated `.spec.ts` source. These fixture-only tests require the local fixture proxy and Playwright Test harness; they are not yet a general external-site export.
 
-7. For focused replay, select the fixture mode beside **Replay finding** and queue the original observed path. A separate job shows two fresh observations and `reproduced`, `not_observed` or `diverged` (validation pending).
+7. For focused replay, select the fixture mode beside **Replay finding** and queue the original observed path. A separate job shows two fresh observations and `reproduced`, `not_observed` or `diverged`.
 
 Keep the launcher terminal open: it runs the trusted host dispatcher. Stop with Ctrl+C. The local database volume and generated credentials survive normal stops. The token is held only in browser memory; reconnect after refreshing.
 
@@ -68,7 +68,7 @@ Defective mode contains a seeded HTTP 404 and JavaScript initialization error. E
 | PostgreSQL PNG storage and previews | Validated (maintainer-reported) |
 | Interactive directed state graph and node selection | Validated (maintainer-reported) |
 | Individual Playwright TypeScript regression export | Validated (maintainer-reported) |
-| Focused replay of a confirmed finding | Implemented; validation pending |
+| Focused replay of a confirmed finding | Functional checks passed; warning fix pending revalidation |
 | Project/scope management, form generation | Planned |
 | Authorized external targets, scheduled regression, integrations | Planned |
 
@@ -114,7 +114,7 @@ If 18081 is occupied, append `-Port 18082` (or another free port) to the PowerSh
 
 The script builds images, reruns the 38 M0 tests, creates a disposable Compose project, checks real fixture execution, persistence, authentication, job lifecycle, evidence integrity and UI behavior, then removes only its own test containers and volume. Local exported reports remain under `artifacts/`.
 
-Latest confirmed M1 gate: **60 checks** (maintainer supplied final acceptance line; detailed timings not supplied). Current increment expects **94 script checks**, four explicit dashboard/API pytest tests and two isolated export pytest tests; these are expectations, not passing results. See [M1 validation](docs/M1_VALIDATION.md).
+Latest reported M1 gate: **94 checks passed** (including focused replay; four spurious evidence-import warnings). Current increment expects **98 script checks**, with four additional warning-free dispatcher checks; the fix has not yet been executed locally. See [M1 validation](docs/M1_VALIDATION.md).
 
 The standalone M0 gate is also available:
 
