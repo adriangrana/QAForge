@@ -1,6 +1,6 @@
 # M0 — offline browser prototype
 
-Status: **partial M0; fixture integration evidence (I), not release acceptance**.
+Status: **M0 functional acceptance passed in maintainer Docker; fixture integration evidence (I), awaiting user review, not release acceptance.** Historical checkpoints below retain their original results.
 
 This increment implements a bounded breadth-first traversal of a controlled HTML fixture. Playwright loads each known fixture document in a fresh Chromium context with `page.set_content`, observes real DOM links, fingerprints states, captures real uncaught JavaScript errors, and reproduces the error twice before confirmation. The virtual URLs are graph labels, not real HTTP destinations. The fixed allowlist prevents external target input. All browser requests are denied, contexts are offline, service workers are blocked, and WebSockets are closed. Chromium receives an unusable local proxy configuration as defense in depth; this does not establish worker-level egress isolation. No arbitrary URL or credentials are accepted.
 
@@ -119,3 +119,35 @@ Run the existing Docker build and network-none default command. Expected 27 defa
 Previous checkpoint: maintainer reported 28 regression tests passed in 11.73s and 4 HTTP acceptance tests passed in 6.39s. The worker import fix and supervised evidence persistence are now validated against the local fixture.
 
 The Docker default command now runs 28 regression, 4 HTTP and 6 isolated acceptance tests. The last suite requires a dedicated Linux PID/network namespace, non-root execution, dropped capabilities, no-new-privileges and the requested Chromium sandbox. It explicitly checks the interface list and a reserved-address route failure, two independent browser/transport scope barriers against a reachable loopback listener, and live Chromium/driver cleanup after normal completion, cancellation, controlled failure and hard deadline. No third-party destinations are contacted. Live process scanning is a fixture-level observation, not a general guarantee for detached/malicious descendants or external targets. Exited zombies are excluded from the live-process metric and expected to be reaped by Docker init. The new suite is pending execution; do not claim isolation acceptance until it passes.
+
+
+## M0 functional acceptance record — 2026-12-04
+
+Maintainer-reported command sequence (PowerShell, repository root, feature/m0-autonomous-engine):
+
+```powershell
+git pull
+docker build -f infra/Dockerfile.m0 -t qaforge-m0 .
+docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m qaforge-m0
+```
+
+| Suite | Reported result | Duration |
+| --- | --- | --- |
+| Default regression | 28 passed | 11.59s |
+| Explicit HTTP acceptance | 4 passed | 6.61s |
+| Explicit isolated acceptance | 6 passed | 9.88s |
+| Total | 38 passed | 28.08s (sum of suite times) |
+
+Branch head at receipt: `4f073009b32b0c0cfb73f6ffa1347aead32ce081`. Tested checkout and image digest were not independently provided. No new GitHub Actions run requested or independent Docker execution by the agent.
+
+| Functional M0 gate | Evidence |
+| --- | --- |
+| Autonomous bounded run and graph | Four observed states, seven verified click transitions in both HTTP fixture modes |
+| Defect oracle and reproduction | Seeded HTTP 404 and uncaught JavaScript error; two matching clean-context replays per finding |
+| Negative control | Zero findings in clean mode; incomplete replay remains suspected |
+| Evidence | JSON paths, statuses, replay details and PNG size/SHA-256; supervised persistence |
+| Scope and isolation | Independent browser and non-forwarding proxy denial of reachable loopback trap; zero trap hits after positive control; loopback-only container, non-root, zero effective capabilities and no-new-privileges |
+| Lifecycle | Actual live Chromium observations and cleanup checks after normal completion, cancellation, controlled failure and hard deadline |
+| LLM independence | Fixed fixture tests execute in network-none container without external AI calls |
+
+Functional gate passed for the controlled reference fixture. Limitations: no arbitrary target testing, no general security proof, no full process-tree/cgroup guarantee outside the dedicated container, no performance distribution, no full MVP acceptance. Formatting/lint/static typing, packaging metadata, hash/digest locks and CI success remain unverified or outstanding; CI is not used for feature-branch validation at maintainer request. Orphan artifact retention remains open. Stop for user review before M1.
