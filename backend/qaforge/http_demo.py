@@ -16,6 +16,7 @@ from .form_runner import run_forms
 from .form_contract import FIELDS, generate_cases
 from .http_fixture import ORIGIN, allowed, fixture
 from .semantic import DIALOG_URL, SEMANTIC_VERSION, inspect_dialog, transition
+from .frontier import snapshot
 
 
 def guard_request(route, report, max_requests):
@@ -65,6 +66,8 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
     evidence_run = None
     visited = {}
     queue = deque([(None, ())])
+    active = None
+    dialog_pending = False
 
     def check():
         if cancel_file is not None and cancel_file.exists():
@@ -81,6 +84,7 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
 
 
     def visit(browser, path, capture_state=None, on_state=None):
+        nonlocal dialog_pending
         check()
         context = browser.new_context(service_workers="block", accept_downloads=False)
         try:
@@ -153,6 +157,7 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
                 modal = inspect_dialog(page, state, responses, errors, step, semantic_check, emit)
                 report["states"].append(modal)
                 report["transitions"].append(transition(state, modal))
+                dialog_pending = False
                 emit("state_discovered", url=modal["url"])
             image = None
             omission = None
@@ -192,20 +197,32 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
                             check()
                             if report["requests"] >= max_requests:
                                 raise StopRun("budget_exhausted")
-                            source, path = queue.popleft()
+                            active = queue.popleft()
+                            source, path = active
                             target = path[-1] if path else ORIGIN + "/"
                             if target not in visited and len(report["states"]) >= max_states:
                                 raise StopRun("budget_exhausted")
                             def record_state(state):
+                                nonlocal active, dialog_pending
                                 if source is not None:
                                     report["transitions"].append({"from": source, "to": state["id"],
                                                                   "kind": "verified_click", "path": list(path)})
                                 if target in visited:
                                     if visited[target]["id"] != state["id"]:
                                         raise RuntimeError("State divergence in fixed fixture")
+                                    active = None
                                     return False
                                 visited[target] = state
                                 report["states"].append(state)
+                                # Register observed outgoing work before reproducing defects or
+                                # trying a semantic action, either of which can exhaust a budget.
+                                for link in state["links"]:
+                                    if allowed(link):
+                                        queue.append((state["id"], path + (link,)))
+                                    else:
+                                        report["denials"].append({"source": "action", "reason": "outside fixture allowlist"})
+                                dialog_pending = target == DIALOG_URL
+                                active = None
                                 emit("state_discovered", url=state["url"], http_status=state["status"])
                                 return True
 
@@ -255,11 +272,6 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
                                 else:
                                     finding["evidence_omission"] = "reproduction diverged"
                                     emit("finding_diverged", url=target, http_status=state["status"])
-                            for link in state["links"]:
-                                if allowed(link):
-                                    queue.append((state["id"], path + (link,)))
-                                else:
-                                    report["denials"].append({"source": "action", "reason": "outside fixture allowlist"})
                         if forms:
                             run_forms(browser, report, max_requests, step, check, emit, replay_case=form_replay, evidence_dir=evidence_dir)
                     finally:
@@ -276,6 +288,8 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
         report["error_type"] = type(exc).__name__
         # Fixed synthetic content only; useful when a managed browser denies navigation.
         report["error"] = str(exc)[:500]
+    if replay_path is None and form_replay is None:
+        report["frontier"] = snapshot(report, queue, active, dialog_pending)
     emit("run_finished", status=report["status"])
     return report
 
