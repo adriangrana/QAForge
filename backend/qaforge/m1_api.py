@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict
 from . import m1_store as store
 from . import m1_jobs as jobs
 from . import m1_evidence as evidence
+from . import m1_activity as activity
 from .regression_export import export_regression
 
 
@@ -174,3 +175,11 @@ def start_replay(run_id: UUID, state_id: str, body: StartJob,
         raise HTTPException(409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(404, detail="Replayable finding not found") from exc
+
+
+@app.get("/api/v1/jobs/{job_id}/activity", dependencies=[Depends(authorize)])
+def job_activity(job_id: UUID, after: int = Query(default=0, ge=0)):
+    rows = activity.list_activity(job_id, after)
+    if rows is None:
+        raise HTTPException(404, detail="Job not found")
+    return {"items": rows}
