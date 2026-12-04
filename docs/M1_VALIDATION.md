@@ -1,6 +1,6 @@
 # M1 — first vertical slice: persistent fixture results
 
-Status: initial persistence/API, lifecycle, dashboard, PNG previews and graph validated by maintainer (59 expected script checks, all reported passed). TypeScript regression export passed 60 local script checks as reported; focused replay and warning regression gate passed 98 checks as reported; persisted browser activity passed the 117-check gate as reported; configurable budgets await local acceptance. M0 functional reference gate passed (38 tests). No release.
+Status: initial persistence/API, lifecycle, dashboard, PNG previews and graph validated by maintainer (59 expected script checks, all reported passed). TypeScript regression export passed 60 local script checks as reported; focused replay and warning regression gate passed 98 checks as reported; persisted browser activity passed the 117-check gate as reported; configurable budgets passed 143 checks; persistent fixture projects await local acceptance. M0 functional reference gate passed (38 tests). No release.
 
 ## Local acceptance (Windows PowerShell / Docker Desktop)
 
@@ -166,3 +166,14 @@ The dispatcher forwards the persisted limits to the supervised isolated worker. 
 Run the usual Test-M1.ps1 after git pull. Expected 143 script checks (117 previous + 26), six explicit dashboard/API pytest cases and two isolated export pytest cases, in addition to the 38 existing M0 tests. The new gate uses four real isolated workers with reduced individual budgets, validates the stored settings, incomplete result and absence of success reports, checks queue continuation, default compatibility and persistence after recreation. The API tests reject out-of-range and non-integer values and verify idempotency; the UI test checks invalid input and a custom queued job. The one-second deadline case is subject to reference-host timing and must be verified locally. No new gate has been executed by the agent. No GitHub Actions.
 
 For manual review, restart the launcher after pulling, set Max actions to 1 and start Defective mode. Expect a failed job with "Budget exhausted — incomplete run", preserved activity and no completed report. Reset limits and repeat; the full reference run should complete normally.
+
+
+## Ninth increment — persistent fixture projects
+
+The maintainer supplied "M1 acceptance: 143 checks passed." and dashboard screenshots. The previous budget gate is closed.
+
+Migration 007 creates a reserved Default fixture project and assigns all existing jobs/reports to it. Named projects store immutable default budgets and fixed scope. The scope is derived from the same isolated fixture allowlist (GET, four exact routes, no external targets). Authenticated POST /api/v1/projects uses a UUID Idempotency-Key; GET /api/v1/projects and GET /api/v1/projects/{id} read configuration. GET /api/v1/jobs and /api/v1/runs accept optional project_id filters. StartJob accepts project_id; missing budget fields inherit project defaults, and existing clients without project_id use Default fixture. Focused replay inherits source project and rejects explicit mismatch. This is grouping for one operator, not multi-tenant isolation.
+
+Run the usual Test-M1.ps1. Expected 159 script checks (143 previous + 16 project assertions), seven dashboard/API pytest cases, two isolated export pytest cases, and existing M0 suites. The new gate creates a project, runs a real defective exploration and clean focused replay, verifies project association and filtered history, authentication, fixed scope, idempotency and persistence. UI creates/switches projects. API rejects external target configuration and write methods. No local execution by agent. No GitHub Actions.
+
+For manual review, restart the launcher after git pull. The Default fixture project contains existing history. Enter a new project name, set optional defaults using the budget controls and select Create project. Its history starts empty. Start a fixture job, then switch to Default fixture and back. The two histories should remain distinct and the project defaults should be restored. All projects test the same fixture; custom URLs and project editing/deletion are not supported.
