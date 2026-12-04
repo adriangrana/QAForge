@@ -76,6 +76,7 @@ try {
         $findings = Invoke-RestMethod -Uri "$base/runs/$id/findings" -Headers $headers -TimeoutSec 10
         Check ($detail.report.supervisor.status -eq 'completed') "$mode completed status persisted"
         Check (@($graph.states).Count -eq 5 -and @($graph.transitions).Count -eq 8) "$mode graph persisted"
+        Check ($graph.frontier.navigation_complete -and @($graph.frontier.pending).Count -eq 0 -and -not $graph.frontier.dialog_pending -and $graph.frontier.states_observed -eq 5 -and $graph.frontier.transitions_verified -eq 8) "$mode complete navigation frontier persisted"
         $modal = @($graph.states | Where-Object { $null -ne $_.semantic })
         $baseState = @($graph.states | Where-Object { $_.url -eq "http://qaforge-demo.invalid/catalog" -and $null -eq $_.semantic })
         $modalEdge = @($graph.transitions | Where-Object kind -eq "verified_semantic_click")
@@ -294,6 +295,7 @@ try {
             Check ($local.supervisor.status -eq 'budget_exhausted' -or ($local.supervisor.status -eq 'worker_failed' -and $local.worker.status -eq 'budget_exhausted')) "supervised time budget reached"
         } else {
             Check ($local.worker.status -eq 'budget_exhausted' -and $local.worker.actions -le $body.max_actions -and $local.worker.requests -le $body.max_requests -and @($local.worker.states).Count -le $body.max_states) "$field partial report respects all limits"
+            Check ($null -ne $result.frontier -and -not $result.frontier.navigation_complete -and $result.frontier.states_observed -eq @($local.worker.states).Count -and $result.frontier.transitions_verified -eq @($local.worker.transitions).Count -and @($result.frontier.pending).Count -gt 0) "$field partial frontier persisted without success report"
         }
         Expect-Http "$base/runs/$($limited.id)" 404 $headers
         $activity = @(Get-Activity $limited.id)
@@ -310,6 +312,7 @@ try {
     foreach ($limitedId in $limitedIds) {
         $result = Get-JobState $limitedId
         Check ($result.status -eq 'failed' -and $result.failure_code -eq 'budget_exhausted') "incomplete budget outcome survived service recreation"
+        if ($result.seconds -ne 1) { Check ($null -ne $result.frontier -and -not $result.frontier.navigation_complete -and @($result.frontier.pending).Count -gt 0) "partial frontier survived service recreation" }
     }
     # Project grouping: real execution, source association and persistence.
     $defaultProject = '00000000-0000-4000-8000-000000000001'
