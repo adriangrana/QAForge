@@ -34,3 +34,8 @@ Threat tests: disallowed redirect, DNS rebinding simulation, IPv6/metadata addre
 ## Reporting vulnerabilities
 
 Do not publish real target findings, credentials, traces or private data in GitHub issues. Until a private reporting channel is configured, report sensitive QAForge vulnerabilities privately through a maintainer-approved channel. Document dependency updates and review licenses.
+
+
+## M1 synthetic form scope — implemented, acceptance pending
+
+The existing read-only scope remains the default. A separate immutable http-demo-form-v1 project scope permits only a single fixed stateless form endpoint, POST http://qaforge-demo.invalid/form-submit. The runner verifies the exact approved DOM form and generated synthetic values before allowing one navigation POST per case; unexpected or ambiguous form actions are rejected. The independent non-forwarding proxy checks exact host, destination, method, content type, bounded body size and finite synthetic payload set. All other methods and destinations remain denied. No accounts, customer data, persistent writes, external network access or general-purpose form submissions are introduced. Fresh contexts and stateless server behavior provide reset semantics. The endpoint deliberately allows a fixture-only formnovalidate control for server validation testing; no production validation bypass is supported. Negative policy and real worker acceptance are required before closing this increment.
