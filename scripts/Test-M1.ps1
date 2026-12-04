@@ -8,6 +8,9 @@ $workerImage = "qaforge-m0:$project"
 $imageBuilt = $false
 $exportImage = "qaforge-export:$project"
 $exportBuilt = $false
+$cancelImage = "qaforge-live-cancel:$project"
+$cancelBuilt = $false
+$liveDispatcher = $null
 $oldPassword = $env:QAFORGE_DB_PASSWORD
 $oldToken = $env:QAFORGE_API_TOKEN
 $oldPort = $env:QAFORGE_API_PORT
@@ -459,12 +462,85 @@ try {
     }
     Docker run --rm --init --network "$($project)_storage" --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m -e QAFORGE_API_TOKEN -e QAFORGE_UI_TEST_URL=http://api:8000 $workerImage python -m pytest -q -p no:cacheprovider backend/tests/forms_dashboard_acceptance.py
     Check $true "real form dashboard acceptance passed"
+    # Actual in-flight cancellation. A separate acceptance-only image holds
+    # a real form browser context after emitting its first verified response.
+    Docker build -f infra/Dockerfile.m0 --target live-cancel-tests -t $cancelImage .
+    $cancelBuilt = $true
+    $h = @{Authorization=$headers.Authorization; 'Idempotency-Key'=[guid]::NewGuid().ToString()}
+    $body = @{mode='clean';project_id=$formProject.id} | ConvertTo-Json -Compress
+    $liveJob = Invoke-RestMethod -Method Post -Uri "$base/jobs" -Headers $h -ContentType 'application/json' -Body $body -TimeoutSec 10
+    $liveContainer = "qaforge-job-$($liveJob.id)"
+    $containers += $liveContainer
+    $h = @{Authorization=$headers.Authorization; 'Idempotency-Key'=[guid]::NewGuid().ToString()}
+    $nextJob = Invoke-RestMethod -Method Post -Uri "$base/jobs" -Headers $h -ContentType 'application/json' -Body $body -TimeoutSec 10
+    $containers += "qaforge-job-$($nextJob.id)"
+    $liveDispatcher = Start-Job -ScriptBlock {
+        param($repoRoot,$testProject,$artifactRoot,$image,$port,$apiToken,$dbPassword)
+        $ErrorActionPreference = 'Stop'
+        Set-Location -LiteralPath $repoRoot
+        $env:QAFORGE_API_PORT = $port
+        $env:QAFORGE_API_TOKEN = $apiToken
+        $env:QAFORGE_DB_PASSWORD = $dbPassword
+        & ./scripts/Invoke-M1Worker.ps1 -Project $testProject -ArtifactRoot $artifactRoot -WorkerImage $image -WarningAction Stop
+    } -ArgumentList @((Get-Location).Path,$project,$root,$cancelImage,$env:QAFORGE_API_PORT,$env:QAFORGE_API_TOKEN,$env:QAFORGE_DB_PASSWORD)
+    $readyDeadline = [DateTime]::UtcNow.AddSeconds(35)
+    $observed = $false
+    do {
+        $state = Get-JobState $liveJob.id
+        if ($state.status -in @('failed','cancelled','completed') -or $liveDispatcher.State -in @('Failed','Stopped','Completed')) {
+            throw "Live cancellation control ended before a real active form response"
+        }
+        $liveEvents = @(Get-Activity $liveJob.id)
+        if (@($liveEvents | Where-Object kind -eq 'form_submitted').Count -ge 1 -and $state.status -eq 'running') {
+            $observed = $true
+            break
+        }
+        Start-Sleep -Milliseconds 150
+    } while ([DateTime]::UtcNow -lt $readyDeadline)
+    Check ($observed -and @($liveEvents | Where-Object kind -eq 'run_finished').Count -eq 0) "live cancellation observed a real form response before browser completion"
+    $processes = & docker.exe top $liveContainer -eo pid,comm
+    Check ($LASTEXITCODE -eq 0 -and (($processes -join "`n") -match '(?im)^\s*\d+\s+(chrome|chromium)(\S*)\s*$')) "actual Chromium processes observed in active worker container"
+    Check ((Get-JobState $nextJob.id).status -eq 'queued') "next job remains queued while active browser owns lease"
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $cancelled = Invoke-RestMethod -Method Post -Uri "$base/jobs/$($liveJob.id)/cancel" -Headers $headers -TimeoutSec 5
+    Check ($cancelled.status -eq 'cancelling') "live API cancellation requests actual worker stop"
+    $gone = $false
+    $terminal = $false
+    do {
+        $remaining = & docker.exe ps -a --filter "name=^/$liveContainer$" --format '{{.ID}}'
+        if ($LASTEXITCODE -ne 0) { throw "Cannot verify container removal" }
+        $gone = -not ($remaining -join '')
+        $state = Get-JobState $liveJob.id
+        $terminal = $state.status -eq 'cancelled'
+        if ($gone -and $terminal) { break }
+        Start-Sleep -Milliseconds 100
+    } while ($clock.Elapsed.TotalSeconds -lt 5)
+    $clock.Stop()
+    $elapsed = [Math]::Round($clock.Elapsed.TotalSeconds, 3)
+    Check ($gone -and $terminal -and $clock.Elapsed.TotalSeconds -lt 5) "live browser container removed and cancellation acknowledged in $elapsed seconds (<5)"
+    $done = Wait-Job -Job $liveDispatcher -Timeout 10
+    if ($null -eq $done -or $liveDispatcher.State -ne 'Completed') { throw "Live dispatcher did not exit normally" }
+    Receive-Job -Job $liveDispatcher -ErrorAction Stop
+    Remove-Job -Job $liveDispatcher
+    $liveDispatcher = $null
+    Check-Events $liveJob.id 'queued,running,cancelling,cancelled'
+    Expect-Http "$base/runs/$($liveJob.id)" 404 $headers
+    Check ((Get-JobState $nextJob.id).status -eq 'queued') "cancelled browser releases lease without dispatching a second job implicitly"
+    & ./scripts/Invoke-M1Worker.ps1 -Project $project -ArtifactRoot $root -WorkerImage $workerImage -WarningAction Stop
+    $nextState = Get-JobState $nextJob.id
+    Check ($nextState.status -eq 'completed') "next job completes on unmodified worker after live cancellation"
+    $nextResult = Invoke-RestMethod -Uri "$base/runs/$($nextJob.id)/forms" -Headers $headers -TimeoutSec 10
+    Check (@($nextResult.suite.cases).Count -eq 6 -and @($nextResult.suite.cases | Where-Object classification -ne 'passed').Count -eq 0) "next real form execution has six passing cases"
+    $cancelEvidence = @{job_id=$liveJob.id;next_job_id=$nextJob.id;browser_observed=$observed;container_removed=$gone;terminal_status=$state.status;stop_elapsed_seconds=$elapsed;limit_seconds=5;prior_form_responses=@($liveEvents | Where-Object kind -eq 'form_submitted').Count}
+    ConvertTo-Json -InputObject $cancelEvidence -Depth 4 | Set-Content -LiteralPath (Join-Path $root 'live-cancellation.json') -Encoding UTF8
     Write-Host "M1 acceptance: $checks checks passed. Reports retained at $root"
 }
 finally {
+    if ($null -ne $liveDispatcher) { Stop-Job -Job $liveDispatcher -ErrorAction SilentlyContinue; Remove-Job -Job $liveDispatcher -Force -ErrorAction SilentlyContinue }
     foreach ($container in $containers) { & docker.exe rm -f $container | Out-Null }
     # This project has a unique random name; never delete existing QAForge volumes.
     & docker.exe @compose down -v
+    if ($cancelBuilt) { & docker.exe image rm $cancelImage | Out-Null }
     if ($exportBuilt) { & docker.exe image rm $exportImage | Out-Null }
     if ($imageBuilt) { & docker.exe image rm $workerImage | Out-Null }
     $env:QAFORGE_DB_PASSWORD = $oldPassword
