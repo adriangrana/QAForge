@@ -105,13 +105,15 @@ def atomic_json(path: Path, value: dict) -> None:
 
 def run_supervised(*, output: Path, seconds: float = 45, clean: bool = False,
                    cancel_file: Path | None = None, replay_path: list[str] | None = None, activity: bool = False,
-                   max_actions: int = 60, max_states: int = 10, max_requests: int = 100) -> dict:
+                   max_actions: int = 60, max_states: int = 10, max_requests: int = 100, forms: bool = False) -> dict:
     with tempfile.TemporaryDirectory(prefix="qaforge-run-") as temp:
         child_report = Path(temp) / "worker.json"
         args = [sys.executable, "-m", "qaforge.http_demo", "--output", str(child_report),
                 "--seconds", str(seconds), "--evidence-dir", str(output.parent.resolve()),
                 "--max-actions", str(max_actions), "--max-states", str(max_states),
                 "--max-requests", str(max_requests)]
+        if forms:
+            args.append("--forms")
         if activity:
             args.append("--activity")
         if clean:
@@ -146,13 +148,14 @@ def main() -> int:
     parser.add_argument("--max-requests", type=int, default=100)
     parser.add_argument("--clean", action="store_true")
     parser.add_argument("--activity", action="store_true")
+    parser.add_argument("--forms", action="store_true")
     parser.add_argument("--replay-step", action="append")
     parser.add_argument("--cancel-file", type=Path)
     parser.add_argument("--output", type=Path, default=Path("artifacts/supervised.json"))
     args = parser.parse_args()
     report = run_supervised(output=args.output, seconds=args.seconds,
                             clean=args.clean, cancel_file=args.cancel_file, replay_path=args.replay_step, activity=args.activity, max_actions=args.max_actions,
-                            max_states=args.max_states, max_requests=args.max_requests)
+                            max_states=args.max_states, max_requests=args.max_requests, forms=args.forms)
     print(json.dumps(report["supervisor"]))
     return 0 if report["supervisor"]["status"] == "completed" else 2
 
