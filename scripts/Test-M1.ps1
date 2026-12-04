@@ -202,6 +202,35 @@ try {
     # Focused replay: four real browser jobs, same queue and isolated dispatcher.
     $source = Invoke-RestMethod -Uri "$base/runs/$($job.id)" -Headers $headers -TimeoutSec 10
     $before = Invoke-RestMethod -Uri "$base/runs" -Headers $headers -TimeoutSec 10
+    function Get-Activity([string]$id) {
+        $items = @()
+        $cursor = 0
+        do {
+            $batch = Invoke-RestMethod -Uri "$base/jobs/$id/activity?after=$cursor" -Headers $headers -TimeoutSec 10
+            $page = @($batch.items)
+            $items += $page
+            if ($page.Count -gt 0) { $cursor = $page[-1].sequence }
+            if ($items.Count -gt 400) { throw 'Activity exceeded bounds' }
+        } while ($page.Count -eq 100)
+        return $items
+    }
+    $activity = @(Get-Activity $job.id)
+    Check ($activity.Count -gt 0 -and $activity[-1].kind -eq 'run_finished' -and $activity[-1].status -eq 'completed' -and $activity[-1].actions -eq $source.report.worker.actions) "activity terminal event matches real full report"
+    Check (@($activity | Where-Object kind -eq 'state_discovered').Count -eq 4 -and @($activity | Where-Object kind -eq 'finding_confirmed').Count -eq 2) "activity matches observed graph and findings"
+    Check (@($activity | Where-Object kind -eq 'navigation_started').Count -eq $source.report.worker.actions -and @($activity | Where-Object kind -eq 'navigation_verified').Count -eq $source.report.worker.actions) "activity navigation events match actual action count"
+    $contiguous = $true
+    for ($i=0; $i -lt $activity.Count; $i++) {
+        if ($activity[$i].sequence -ne ($i+1)) { $contiguous = $false }
+    }
+    $tail = Invoke-RestMethod -Uri "$base/jobs/$($job.id)/activity?after=$($activity.Count-1)" -Headers $headers -TimeoutSec 10
+    Check ($contiguous -and @($tail.items).Count -eq 1 -and $tail.items[0].sequence -eq $activity.Count) "activity cursor and sequence are contiguous"
+    $fullState = Get-JobState $job.id
+    Check ([DateTimeOffset]$activity[-1].received_at -le [DateTimeOffset]$fullState.updated_at) "activity committed before job completion"
+    $late = @{sequence=1;kind='navigation_started';url='http://qaforge-demo.invalid/';http_status=$null;attempt=$null;actions=1;status=$null}
+    ConvertTo-Json -InputObject @($late) -Compress | & docker.exe @compose exec -T api python -m qaforge.m1_activity $job.id ([guid]::NewGuid().ToString())
+    Check ($LASTEXITCODE -eq 2) "terminal job rejects activity ingestion"
+    $cleanActivity = @(Get-Activity $waiting.id)
+    Check ($cleanActivity.Count -gt 0 -and $cleanActivity[-1].status -eq 'completed' -and @($cleanActivity | Where-Object kind -eq 'anomaly_detected').Count -eq 0 -and @($cleanActivity | Where-Object kind -eq 'finding_confirmed').Count -eq 0) "clean activity has no false anomalies"
     $replayIds = @()
     foreach ($finding in $source.report.worker.findings) {
         $route = "$base/runs/$($job.id)/findings/$($finding.state_id)/replay"
@@ -220,6 +249,9 @@ try {
             Check (@($result.replay_result.observations).Count -eq 2 -and $result.replay_result.actions -eq (2*(1+@($finding.path).Count))) "only recorded path replayed twice"
             Check (($result.replay_result.path -join ',') -ceq ($finding.path -join ',')) "focused replay path preserved"
             Check-Events $replay.id 'queued,running,completed'
+            $activity = @(Get-Activity $replay.id)
+            Check ($activity.Count -gt 0 -and $activity[-1].kind -eq 'run_finished' -and $activity[-1].status -eq 'completed' -and $activity[-1].actions -eq $result.replay_result.actions) "focused replay activity matches actual action count"
+            Check (@($activity | Where-Object kind -eq 'replay_started').Count -eq 2 -and @($activity | Where-Object kind -eq 'replay_observed').Count -eq 2 -and @($activity | Where-Object kind -eq 'state_discovered').Count -eq 0) "focused activity records two replays without exploration"
             $replayIds += $replay.id
         }
     }
@@ -232,6 +264,8 @@ try {
     foreach ($replayId in $replayIds) {
         $result = Get-JobState $replayId
         Check ($result.status -eq 'completed' -and $null -ne $result.replay_result) "focused replay result survived service recreation"
+        $activity = @(Get-Activity $replayId)
+        Check ($activity.Count -gt 0 -and $activity[-1].kind -eq 'run_finished' -and $activity[-1].actions -eq $result.replay_result.actions) "focused replay activity survived service recreation"
     }
     Write-Host "M1 acceptance: $checks checks passed. Reports retained at $root"
 }
