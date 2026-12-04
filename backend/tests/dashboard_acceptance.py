@@ -1,7 +1,11 @@
 """Real browser acceptance of the local dashboard; separate from engine tests."""
+import hashlib
 import json
 import os
 from urllib.request import Request, urlopen
+from urllib.error import HTTPError
+
+import pytest
 
 from playwright.sync_api import sync_playwright, expect
 
@@ -36,6 +40,19 @@ def test_dashboard():
             expect(page.get_by_test_id("state-count")).to_have_text("4")
             expect(page.get_by_test_id("finding-count")).to_have_text("2")
             expect(page.get_by_test_id("events")).to_contain_text("report_committed")
+            for summary in page.get_by_text("Reproduction path and evidence", exact=True).all():
+                summary.click()
+            images = page.get_by_test_id("evidence-image")
+            expect(images).to_have_count(2)
+            for image in images.all():
+                expect(image).to_be_visible()
+                expect(image).to_have_js_property("complete", True)
+                assert image.evaluate("(img) => img.naturalWidth > 0")
+            page.get_by_role("button", name="Inspect Resource").click()
+            expect(page.get_by_test_id("selected-state")).to_contain_text("HTTP 404")
+            expect(page.get_by_test_id("selected-state")).to_contain_text("2 connected transitions")
+            page.get_by_role("button", name="Reset selection").click()
+            expect(page.get_by_test_id("selected-state")).to_have_count(0)
             page.get_by_label("Fixture mode").select_option("clean")
             page.get_by_role("button", name="Start job", exact=True).click()
             expect(page.get_by_test_id("job-status")).to_have_text("queued")
@@ -53,3 +70,39 @@ def test_dashboard():
             context.close()
         finally:
             browser.close()
+
+
+def test_evidence_api():
+    base = os.environ["QAFORGE_UI_TEST_URL"]
+    assert base == "http://api:8000"
+    headers = {"Authorization": "Bearer " + os.environ["QAFORGE_API_TOKEN"]}
+
+    def get(path):
+        with urlopen(Request(base + "/api/v1" + path, headers=headers), timeout=10) as response:
+            return json.load(response)
+
+    jobs = get("/jobs")["items"]
+    defective = next(j for j in jobs if j["status"] == "completed" and j["mode"] == "defective")
+    clean = next(j for j in jobs if j["status"] == "completed" and j["mode"] == "clean")
+    findings = get("/runs/" + defective["id"] + "/findings")["items"]
+    artifacts = [e for f in findings for e in f["evidence"]]
+    assert len(artifacts) == 2
+    for item in artifacts:
+        path = base + "/api/v1/runs/" + defective["id"] + "/evidence/" + item["sha256"]
+        with urlopen(Request(path, headers=headers), timeout=10) as response:
+            png = response.read()
+            assert response.headers["Content-Type"] == "image/png"
+            assert response.headers["Cache-Control"] == "no-store"
+        assert png.startswith(bytes.fromhex("89504e470d0a1a0a"))
+        assert len(png) == item["bytes"]
+        assert hashlib.sha256(png).hexdigest() == item["sha256"]
+        with pytest.raises(HTTPError) as denied:
+            urlopen(path, timeout=10)
+        assert denied.value.code == 401
+        wrong = base + "/api/v1/runs/" + clean["id"] + "/evidence/" + item["sha256"]
+        with pytest.raises(HTTPError) as missing:
+            urlopen(Request(wrong, headers=headers), timeout=10)
+        assert missing.value.code == 404
+    with pytest.raises(HTTPError) as invalid:
+        urlopen(Request(base + "/api/v1/runs/" + defective["id"] + "/evidence/not-a-hash", headers=headers), timeout=10)
+    assert invalid.value.code == 404
