@@ -104,13 +104,15 @@ def atomic_json(path: Path, value: dict) -> None:
 
 
 def run_supervised(*, output: Path, seconds: float = 45, clean: bool = False,
-                   cancel_file: Path | None = None) -> dict:
+                   cancel_file: Path | None = None, replay_path: list[str] | None = None) -> dict:
     with tempfile.TemporaryDirectory(prefix="qaforge-run-") as temp:
         child_report = Path(temp) / "worker.json"
         args = [sys.executable, "-m", "qaforge.http_demo", "--output", str(child_report),
                 "--seconds", str(seconds), "--evidence-dir", str(output.parent.resolve())]
         if clean:
             args.append("--clean")
+        for step in replay_path or []:
+            args.extend(["--replay-step", step])
         # pytest's sys.path configuration is not inherited by a fresh interpreter.
         # Resolve the source package independently of the caller's working directory.
         worker_env = dict(os.environ)
@@ -135,11 +137,12 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seconds", type=float, default=45)
     parser.add_argument("--clean", action="store_true")
+    parser.add_argument("--replay-step", action="append")
     parser.add_argument("--cancel-file", type=Path)
     parser.add_argument("--output", type=Path, default=Path("artifacts/supervised.json"))
     args = parser.parse_args()
     report = run_supervised(output=args.output, seconds=args.seconds,
-                            clean=args.clean, cancel_file=args.cancel_file)
+                            clean=args.clean, cancel_file=args.cancel_file, replay_path=args.replay_step)
     print(json.dumps(report["supervisor"]))
     return 0 if report["supervisor"]["status"] == "completed" else 2
 
