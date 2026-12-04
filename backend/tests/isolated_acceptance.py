@@ -201,7 +201,8 @@ def test_browser_cleanup_after_observation_failure(monkeypatch):
         result = http_demo.run_http_demo()
     assert result["status"] == "failed", result
     assert result["error_type"] == "RuntimeError"
-    assert result["error"] == "controlled observation failure"
+    assert result["error"] == "Fixture observation failed"
+    assert "controlled observation failure" not in str(result)
     assert_browser_gone(seen)
 
 
