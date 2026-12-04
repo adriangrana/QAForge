@@ -198,7 +198,7 @@ try {
     Docker build -f infra/Dockerfile.m0 --target export-tests -t $exportImage .
     $exportBuilt = $true
     Docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m $exportImage python -m pytest -q -p no:cacheprovider backend/tests/export_acceptance.py
-    Check $true "generated TypeScript regressions distinguish defective and clean fixtures"
+    Check $true "generated navigation and form TypeScript regressions distinguish defective and clean fixtures"
     # Focused replay: four real browser jobs, same queue and isolated dispatcher.
     $source = Invoke-RestMethod -Uri "$base/runs/$($job.id)" -Headers $headers -TimeoutSec 10
     $before = Invoke-RestMethod -Uri "$base/runs" -Headers $headers -TimeoutSec 10
