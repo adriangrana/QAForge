@@ -10,4 +10,4 @@ RUN python -m pip install --no-cache-dir -r backend/requirements-linux-py313.loc
 COPY --chown=qaforge:qaforge backend backend
 COPY --chown=qaforge:qaforge pytest.ini pytest.ini
 USER qaforge
-CMD ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "backend/tests", "backend/tests/http_browser_acceptance.py"]
+CMD ["sh", "-c", "python -m pytest -q -p no:cacheprovider; regression=$?; python -m pytest -q -p no:cacheprovider backend/tests/http_browser_acceptance.py; acceptance=$?; test \"$regression\" -eq 0 && test \"$acceptance\" -eq 0"]
