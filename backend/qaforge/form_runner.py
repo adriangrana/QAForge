@@ -8,6 +8,7 @@ from playwright.sync_api import Error as PlaywrightError
 from .form_contract import (FORM_SCOPE, FORM_PAGE, FORM_ROUTE, FIELDS,
                             generate_cases, decode_payload, classification)
 from .http_fixture import ORIGIN, allowed
+from .browser_policy import NavigationGate
 from .observation_policy import page_error, approved_evidence_document
 
 
@@ -26,32 +27,29 @@ def run_forms(browser, report, max_requests, step, check, emit, replay_case=None
         authorized = None
         posts = 0
 
-        def guard(route):
+        def allowed_request(r):
             nonlocal posts
-            if report["requests"] >= max_requests:
-                route.abort()
-                return
-            report["requests"] += 1
-            r = route.request
-            if r.method == "GET" and allowed(r.url):
-                route.continue_()
-            elif permit_submission(r, authorized, posts):
+            if r.method == "GET" and r.url == page_url and allowed(r.url):
+                return True
+            if permit_submission(r, authorized, posts):
                 posts += 1
-                route.continue_()
-            else:
-                report["denials"].append({"source": "request", "reason": "form scope or payload"})
-                route.abort()
+                return True
+            return False
 
         try:
-            context.route("**/*", guard)
-            context.route_web_socket("**/*", lambda ws: ws.close())
             page = context.new_page()
+            gate = NavigationGate(page, report, max_requests)
+            context.route("**/*", lambda route: gate.route(route, allowed_request=allowed_request,
+                                                          reason="form scope or payload"))
+            context.route_web_socket("**/*", gate.websocket)
             errors = []
             page.on("pageerror", lambda e: errors.append(page_error(e)))
             timeout = step()
+            gate.arm(page_url)
             emit("navigation_started", url=page_url)
             response = page.goto(page_url, wait_until="load", timeout=timeout)
             check()
+            gate.verify(page_url)
             if response is None or response.status != 200 or page.url != page_url or errors:
                 raise RuntimeError("Fixture form page unavailable")
             emit("navigation_verified", url=page_url, http_status=response.status)
@@ -91,6 +89,7 @@ def run_forms(browser, report, max_requests, step, check, emit, replay_case=None
                 raise RuntimeError("Ambiguous submit action")
             timeout = step()
             authorized = {k: selected[k] for k in ("name", "email")}
+            gate.arm(submit_url, "POST")
             with page.expect_response(
                 lambda r: r.url == submit_url and r.request.method == "POST"
                 and r.request.is_navigation_request(), timeout=timeout
@@ -102,7 +101,8 @@ def run_forms(browser, report, max_requests, step, check, emit, replay_case=None
                 raise RuntimeError("Unverified form submission")
             page.wait_for_load_state("load", timeout=timeout)
             check()
-            if page.url != submit_url or errors:
+            gate.verify(submit_url)
+            if errors:
                 raise RuntimeError("Unverified form response page")
             emit("form_submitted", url=submit_url, http_status=response.status, attempt=attempt)
             image = None
@@ -115,6 +115,7 @@ def run_forms(browser, report, max_requests, step, check, emit, replay_case=None
                 except PlaywrightError:
                     pass
                 check()
+            gate.finish()
             return selected, response.status, image
         finally:
             context.close()
