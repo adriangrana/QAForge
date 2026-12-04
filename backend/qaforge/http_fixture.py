@@ -119,6 +119,18 @@ def fixture(*, defective: bool, max_requests: int = 100, forms: bool = False):
     rate = RequestRate()
     reserved = 0
 
+    def admit():
+        nonlocal reserved
+        with lock:
+            if reserved >= max_requests:
+                audit["budget_denied"] += 1
+                return False
+            if not rate.admit():
+                audit["rate_denied"] = audit.get("rate_denied", 0) + 1
+                return False
+            reserved += 1
+            return True
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
             pass
@@ -126,9 +138,15 @@ def fixture(*, defective: bool, max_requests: int = 100, forms: bool = False):
         def send_error(self, code, message=None, explain=None):
             # BaseHTTPRequestHandler otherwise reflects arbitrary method/path
             # text in its HTML error response.
-            self.reply(code, "Fixture request denied")
+            if admit():
+                with lock:
+                    audit["denied"] += 1
+                self.reply(code, "Fixture request denied")
+            else:
+                self.reply(429, "Fixture request denied")
 
         def reply(self, status, body=""):
+            self.close_connection = True
             data = body.encode("utf-8")
             self.send_response(status)
             self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -142,20 +160,9 @@ def fixture(*, defective: bool, max_requests: int = 100, forms: bool = False):
                 self.wfile.write(data)
 
         def serve(self):
-            nonlocal reserved
             # Rate and total admission precede body reads, including rejected
             # destinations. Reserve under the same lock for parallel handlers.
-            with lock:
-                if reserved >= max_requests:
-                    audit["budget_denied"] += 1
-                    limited = True
-                elif not rate.admit():
-                    audit["rate_denied"] = audit.get("rate_denied", 0) + 1
-                    limited = True
-                else:
-                    reserved += 1
-                    limited = False
-            if limited:
+            if not admit():
                 self.reply(429, "Fixture request denied")
                 return
             # Only exact absolute-form requests to the synthetic origin are accepted.
@@ -164,7 +171,7 @@ def fixture(*, defective: bool, max_requests: int = 100, forms: bool = False):
             # and a finite set of bounded payloads; it never forwards traffic.
             form_values = None
             if (forms and self.command == "POST" and self.path == ORIGIN + FORM_ROUTE
-                    and self.headers.get("Host") == "qaforge-demo.invalid"
+                    and self.headers.get_all("Host", []) == ["qaforge-demo.invalid"]
                     and not self.headers.get("Transfer-Encoding")
                     and len(self.headers.get_all("Content-Length", [])) == 1):
                 try:
@@ -180,7 +187,10 @@ def fixture(*, defective: bool, max_requests: int = 100, forms: bool = False):
                     audit["accepted"] += 1
                     audit["form_posts"] += 1
                     status = 200
-                elif self.command != "GET" or not allowed(self.path) or self.headers.get("Host") != "qaforge-demo.invalid":
+                elif (self.command != "GET" or not allowed(self.path)
+                      or self.headers.get_all("Host", []) != ["qaforge-demo.invalid"]
+                      or self.headers.get_all("Transfer-Encoding", [])
+                      or self.headers.get_all("Content-Length", []) not in ([], ["0"])):
                     audit["denied"] += 1
                     status = 403
                 else:
