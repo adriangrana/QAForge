@@ -141,6 +141,29 @@ function Results({token,id,onQueued}:{token:string;id:string;onQueued:(id:string
     <StateGraph graph={graph} findings={findings}/>
   </>
 }
+type ActivityEvent = {sequence:number;kind:string;url:string|null;http_status:number|null;attempt:number|null;actions:number;status:string|null;received_at:string};
+function RobotActivity({token,id}:{token:string;id:string}) {
+  const [items,setItems]=useState<ActivityEvent[]>([]),[error,setError]=useState(""),[loaded,setLoaded]=useState(false);
+  useEffect(()=>{
+    const controller=new AbortController();let cursor=0;let timer:ReturnType<typeof setTimeout>;
+    async function poll(){
+      try{
+        const batch=await api<Items<ActivityEvent>>(token,"/jobs/"+id+"/activity?after="+cursor,{signal:controller.signal});
+        if(controller.signal.aborted)return;
+        if(batch.items.length){cursor=batch.items[batch.items.length-1].sequence;setItems(prev=>[...prev,...batch.items])}
+        setLoaded(true);setError("");
+        timer=setTimeout(poll,batch.items.length===100?0:1000);
+      }catch(e){if(!controller.signal.aborted){setError(errorText(e));timer=setTimeout(poll,1500)}}
+    }
+    void poll();return()=>{controller.abort();clearTimeout(timer)};
+  },[token,id]);
+  const names:Record<string,string>={navigation_started:"Navigating",navigation_verified:"Navigation verified",state_discovered:"State discovered",anomaly_detected:"Anomaly detected",replay_started:"Reproduction started",replay_observed:"Reproduction observed",finding_confirmed:"Finding confirmed",finding_diverged:"Finding diverged",run_finished:"Browser run finished"};
+  return <section className="panel"><div className="section-head"><div><h2>Robot activity</h2><p className="muted">Persisted browser events · received by host dispatcher</p></div><span className="badge">{items.length} events</span></div>
+    {error&&<p role="alert" className="error">{error} · Retrying</p>}
+    {!items.length&&<p className="muted">{loaded?"No recorded browser activity yet. Older jobs may not have telemetry.":"Loading activity..."}</p>}
+    <ol className="activity-feed" data-testid="robot-activity">{items.map(e=><li key={e.sequence}><div><b>#{e.sequence} · {names[e.kind]??e.kind}</b><small>{date(e.received_at)} · {e.actions} actions</small></div><div>{e.url&&<span className="mono">{e.url}</span>}{e.http_status!==null&&<span className="badge">HTTP {e.http_status}</span>}{e.attempt!==null&&<span className="badge">Attempt {e.attempt}/2</span>}{e.status&&<Badge status={e.status}/>}</div></li>)}</ol>
+  </section>
+}
 function JobDetail({token,id,refresh,onQueued}:{token:string;id:string;refresh:()=>void;onQueued:(id:string)=>void}) {
   const [job,setJob]=useState<Job|null>(null),[events,setEvents]=useState<Event[]>([]),[error,setError]=useState(""),[actionError,setActionError]=useState(""),[busy,setBusy]=useState(false);
   useEffect(()=>{
@@ -161,6 +184,7 @@ function JobDetail({token,id,refresh,onQueued}:{token:string;id:string;refresh:(
     {job&&<><p className="muted">Updated {date(job.updated_at)}</p>{job.failure_code&&<p className="error">{job.failure_code}</p>}{job.status==="queued"&&<p className="notice">Waiting for the local host dispatcher.</p>}{(job.status==="queued"||job.status==="running")&&<button className="danger" disabled={busy} onClick={cancel}>Cancel job</button>}</>}
     {(error||actionError)&&<p role="alert" className="error">{error||actionError}</p>}</section>
     <section className="panel"><h2>Event timeline</h2>{!events.length&&<p className="muted">Waiting for events...</p>}<ol className="timeline" data-testid="events">{events.map(e=><li key={e.sequence}><b>#{e.sequence} · {e.status}</b><span>{e.reason}</span><small>{date(e.occurred_at)}</small></li>)}</ol></section>
+    <RobotActivity key={id} token={token} id={id}/>
     {job?.source_run_id&&<p className="muted">Source run: {job.source_run_id}</p>}{job?.status==="completed"&&(job.source_run_id?(job.replay_result&&<ReplayOutcome result={job.replay_result}/>):<Results token={token} id={id} onQueued={onQueued}/>)}</>
 }
 function Dashboard({token,logout}:{token:string;logout:()=>void}){
