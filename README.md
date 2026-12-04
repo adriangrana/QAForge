@@ -4,7 +4,7 @@
 
 QAForge is a local-first autonomous QA platform that explores web applications, observes their state, detects reproducible technical defects and preserves evidence using deterministic algorithms. It requires no AI provider, model API keys or token billing at runtime.
 
-> **Development status — M1 in progress.** M0 passed 38 local Docker tests. The M1 dashboard, durable lifecycle, persistence, authenticated PNG previews and graph increment passed the local acceptance gate (59 checks, maintainer confirmation; latest detailed log not supplied). Individual TypeScript regression export passed the 60-check local acceptance gate. Focused replay passed all 94 local acceptance checks, with a nonfatal PNG-import warning now fixed in code and awaiting local revalidation. Only the controlled demo is supported; external targets remain disabled. No release yet.
+> **Development status — M1 in progress.** M0 passed 38 local Docker tests. The M1 dashboard, durable lifecycle, persistence, authenticated PNG previews and graph increment passed the local acceptance gate (59 checks, maintainer confirmation; latest detailed log not supplied). Individual TypeScript regression export passed the 60-check local acceptance gate. Focused replay and its dispatcher warning regression gate passed 98 local acceptance checks (maintainer-reported). Persisted browser activity is implemented and awaiting local validation. Only the controlled demo is supported; external targets remain disabled. No release yet.
 
 ## Quick start
 
@@ -34,7 +34,7 @@ Or from PowerShell:
 1. Open [http://127.0.0.1:18080/](http://127.0.0.1:18080/).
 2. Enter the operator token printed by the launcher.
 3. Select **Defective** or **Clean**, then select **Start job**.
-4. Watch the queued → running → completed lifecycle and inspect the saved report.
+4. Watch the queued → running → completed lifecycle and inspect the saved report. New jobs also display **Robot activity** (validation pending).
 5. Expand **Reproduction path and evidence**. New runs should show authenticated PNG previews after evidence ingestion; select graph nodes to filter their transitions.
 
 6. For a confirmed defect, select **Export Playwright test** to download its generated `.spec.ts` source. These fixture-only tests require the local fixture proxy and Playwright Test harness; they are not yet a general external-site export.
@@ -68,7 +68,8 @@ Defective mode contains a seeded HTTP 404 and JavaScript initialization error. E
 | PostgreSQL PNG storage and previews | Validated (maintainer-reported) |
 | Interactive directed state graph and node selection | Validated (maintainer-reported) |
 | Individual Playwright TypeScript regression export | Validated (maintainer-reported) |
-| Focused replay of a confirmed finding | Functional checks passed; warning fix pending revalidation |
+| Focused replay of a confirmed finding | Validated (98-check gate) |
+| Persisted browser activity, incremental dashboard feed | Implemented; validation pending |
 | Project/scope management, form generation | Planned |
 | Authorized external targets, scheduled regression, integrations | Planned |
 
@@ -82,8 +83,8 @@ flowchart TB
     HOST["Trusted foreground PowerShell dispatcher"] -->|"Claim / finish via CLI; poll state"| API
     HOST -->|"Launch / inspect / remove"| W["Dedicated Chromium container · network none"]
     W --> FIX["Fixed synthetic HTTP fixture"]
-    W -->|"Copy JSON + PNG after exit"| HOST
-    HOST -->|"Verified report and evidence ingestion"| DB
+    W -->|"Structured activity via stdout; copy report after exit"| HOST
+    HOST -->|"Lease-checked activity, report and evidence ingestion"| DB
 ```
 
 The browser worker has no access to the control-plane/database network or Docker socket. The trusted host dispatcher owns Docker operations. PostgreSQL is the authoritative job store; the API serves the compiled dashboard from the same origin. The latest evidence ingestion occurs after report completion, so a report can be available before its PNGs.
@@ -95,7 +96,7 @@ The [architecture design](docs/ARCHITECTURE.md) also describes future components
 | Dashboard | React, TypeScript, Vite |
 | Control plane | Python, FastAPI |
 | Browser | Playwright, Chromium |
-| Persistence | PostgreSQL, JSONB, versioned SQL migrations; BYTEA screenshots (pending validation) |
+| Persistence | PostgreSQL, JSONB, versioned SQL migrations; BYTEA screenshots |
 | Job lifecycle | PostgreSQL transactions, exclusive claims, leases |
 | Progress | REST polling with persisted event cursor |
 | Deployment | Docker Compose, dedicated network-none workers |
@@ -114,7 +115,7 @@ If 18081 is occupied, append `-Port 18082` (or another free port) to the PowerSh
 
 The script builds images, reruns the 38 M0 tests, creates a disposable Compose project, checks real fixture execution, persistence, authentication, job lifecycle, evidence integrity and UI behavior, then removes only its own test containers and volume. Local exported reports remain under `artifacts/`.
 
-Latest reported M1 gate: **94 checks passed** (including focused replay; four spurious evidence-import warnings). Current increment expects **98 script checks**, with four additional warning-free dispatcher checks; the fix has not yet been executed locally. See [M1 validation](docs/M1_VALIDATION.md).
+Latest reported M1 gate: **98 checks passed**, including strict warning checks for focused replay. Current increment expects **117 script checks**, five dashboard/API pytest cases, two isolated export pytest cases and the existing M0 suites. The new activity gate has not yet been executed locally. See [M1 validation](docs/M1_VALIDATION.md).
 
 The standalone M0 gate is also available:
 
