@@ -186,6 +186,24 @@ def claim():
         return {**job, "lease_token": token}
 
 
+def authorize_start(job_id: UUID, token: UUID):
+    """Recheck the live claim after inert container creation, before Docker start.
+
+    The Windows host dispatcher mutex spans claim/create/start/cleanup; this
+    transaction alone would not fence a delayed Docker request.
+    """
+    with store.connect() as conn:
+        _lock(conn)
+        _expire(conn)
+        row = conn.execute("SELECT status,lease_token FROM fixture_jobs WHERE id=%s",
+                           (job_id,)).fetchone()
+        if not row or row["lease_token"] != token or row["status"] not in {"running", "cancelling"}:
+            # Return normally so an expiration observed here is committed.
+            return {"authorized": False, "reason": "stale_lease"}
+        return {"authorized": row["status"] == "running",
+                "reason": "running" if row["status"] == "running" else "cancel_requested"}
+
+
 def finish(job_id: UUID, token: UUID, report: dict | None, *, stopped: bool):
     """Trusted dispatcher calls only after confirming its browser container exited."""
     if not stopped:
@@ -355,6 +373,9 @@ def main():
     subs = parser.add_subparsers(dest="command", required=True)
     subs.add_parser("claim")
     subs.add_parser("expired-leases")
+    start = subs.add_parser("authorize-start")
+    start.add_argument("id", type=UUID)
+    start.add_argument("token", type=UUID)
     f = subs.add_parser("finish")
     f.add_argument("id", type=UUID)
     f.add_argument("token", type=UUID)
@@ -369,6 +390,8 @@ def main():
             result = claim()
         elif args.command == "expired-leases":
             result = expired_leases()
+        elif args.command == "authorize-start":
+            result = authorize_start(args.id, args.token)
         elif args.command == "recover":
             result = recover(args.id)
         else:
