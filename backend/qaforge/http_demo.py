@@ -1,12 +1,14 @@
 """Real browser HTTP navigation against the fixed, non-forwarding fixture."""
 import argparse
+import hashlib
 import json
+import tempfile
 import time
 from collections import deque
 from pathlib import Path
 from urllib.parse import urljoin
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import Error as PlaywrightError, sync_playwright
 
 from .demo import StopRun, fingerprint
 from .http_fixture import ORIGIN, allowed, fixture
@@ -14,14 +16,17 @@ from .http_fixture import ORIGIN, allowed, fixture
 
 def run_http_demo(*, defective=True, max_actions=60, max_states=10,
                   max_requests=100, seconds=45, cancel_file=None,
-                  executable=None, allow_unsandboxed_fixture=False):
+                  executable=None, allow_unsandboxed_fixture=False, evidence_dir=None):
     if not (1 <= max_actions <= 100 and 1 <= max_states <= 50 and
             1 <= max_requests <= 1000 and 0 < seconds <= 300):
         raise ValueError("Invalid fixture budget")
     deadline = time.monotonic() + seconds
-    report = {"fixture": "http-demo-v1", "status": "completed", "actions": 0,
+    report = {"fixture": "http-demo-v1", "defective": defective,
+              "sandbox_requested": not allow_unsandboxed_fixture,
+              "status": "completed", "actions": 0,
               "requests": 0, "states": [], "transitions": [], "denials": [],
               "findings": [], "transport": "fixed non-forwarding HTTP fixture"}
+    evidence_run = None
     visited = {}
     queue = deque([(None, ())])
 
@@ -50,7 +55,7 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
         else:
             route.continue_()
 
-    def visit(browser, path):
+    def visit(browser, path, capture_state=None):
         check()
         context = browser.new_context(service_workers="block", accept_downloads=False)
         try:
@@ -85,9 +90,20 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
             if status >= 400:
                 signals.append(f"HTTP {status}")
             signals.extend(errors)
-            return {"id": fingerprint(page.url, heading, links, signals), "url": page.url,
-                    "heading": heading, "status": status, "links": links,
-                    "signals": signals, "path": list(path)}
+            state = {"id": fingerprint(page.url, heading, links, signals), "url": page.url,
+                     "heading": heading, "status": status, "links": links,
+                     "signals": signals, "path": list(path)}
+            image = None
+            omission = None
+            if capture_state is not None and state == capture_state:
+                check()
+                try:
+                    image = page.screenshot(timeout=max(1, min(5000, int(
+                        (deadline - time.monotonic()) * 1000))), animations="disabled")
+                except PlaywrightError:
+                    omission = "fixture screenshot capture failed"
+                check()
+            return state, image, omission
         finally:
             context.close()
 
@@ -108,9 +124,10 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
                             target = path[-1] if path else ORIGIN + "/"
                             if target not in visited and len(visited) >= max_states:
                                 raise StopRun("budget_exhausted")
-                            state = visit(browser, path)
+                            state, _, _ = visit(browser, path)
                             if source is not None:
-                                report["transitions"].append({"from": source, "to": state["id"], "kind": "verified_click"})
+                                report["transitions"].append({"from": source, "to": state["id"],
+                                                              "kind": "verified_click", "path": list(path)})
                             if target in visited:
                                 if visited[target]["id"] != state["id"]:
                                     raise RuntimeError("State divergence in fixed fixture")
@@ -119,13 +136,40 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
                             report["states"].append(state)
                             if state["signals"]:
                                 finding = {"url": target, "oracle": "fixture-navigation-v1", "expected": [],
-                                           "actual": state["signals"], "classification": "suspected", "replays": []}
+                                           "actual": state["signals"], "classification": "suspected",
+                                           "state_id": state["id"], "path": list(path),
+                                           "http_status": state["status"], "replays": [],
+                                           "replay_details": [], "evidence": [],
+                                           "evidence_omission": "reproduction incomplete"}
                                 report["findings"].append(finding)
-                                for _ in range(2):
-                                    replay = visit(browser, path)
+                                image = None
+                                omission = None
+                                for index in range(2):
+                                    capture = state if index == 1 and evidence_dir is not None else None
+                                    replay, image, omission = visit(browser, path, capture_state=capture)
                                     finding["replays"].append(replay["signals"])
-                                if finding["replays"] == [state["signals"]] * 2:
+                                    finding["replay_details"].append({
+                                        "state_id": replay["id"], "url": replay["url"],
+                                        "path": replay["path"], "http_status": replay["status"],
+                                        "signals": replay["signals"], "matches": replay == state})
+                                if all(r["matches"] for r in finding["replay_details"]):
                                     finding["classification"] = "confirmed"
+                                    finding["evidence_omission"] = omission or "evidence directory not requested"
+                                    if image is not None:
+                                        root = Path(evidence_dir)
+                                        if evidence_run is None:
+                                            root.mkdir(parents=True, exist_ok=True)
+                                            evidence_run = Path(tempfile.mkdtemp(prefix="http-evidence-", dir=root))
+                                        artifact = evidence_run / (state["id"] + ".png")
+                                        artifact.write_bytes(image)
+                                        finding["evidence"].append({
+                                            "kind": "fixture_screenshot",
+                                            "file": artifact.relative_to(root).as_posix(),
+                                            "sha256": hashlib.sha256(image).hexdigest(),
+                                            "bytes": len(image), "replay": 2})
+                                        finding["evidence_omission"] = None
+                                else:
+                                    finding["evidence_omission"] = "reproduction diverged"
                             for link in state["links"]:
                                 if allowed(link):
                                     queue.append((state["id"], path + (link,)))
@@ -151,6 +195,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--clean", action="store_true")
     parser.add_argument("--output", type=Path, default=Path("artifacts/http-demo.json"))
+    parser.add_argument("--evidence-dir", type=Path, help="PNG root (defaults to report directory)")
     parser.add_argument("--chromium-executable")
     parser.add_argument("--allow-unsandboxed-fixture", action="store_true")
     parser.add_argument("--max-actions", type=int, default=60)
@@ -162,7 +207,8 @@ def main():
     result = run_http_demo(defective=not args.clean, executable=args.chromium_executable,
                            allow_unsandboxed_fixture=args.allow_unsandboxed_fixture,
                            max_actions=args.max_actions, max_states=args.max_states,
-                           max_requests=args.max_requests, seconds=args.seconds, cancel_file=args.cancel_file)
+                           max_requests=args.max_requests, seconds=args.seconds, cancel_file=args.cancel_file,
+                           evidence_dir=args.evidence_dir or args.output.parent)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({"status": result["status"], "states": len(result["states"]),
