@@ -11,10 +11,11 @@ from psycopg.types.json import Jsonb
 
 from . import m1_store as store
 from .regression_export import replay_plan
+from .budgets import normalize
 
 LEASE_SECONDS = 120
 LOCK = 716392
-PUBLIC = "id, mode, status, created_at, updated_at, failure_code, source_run_id, source_state_id, replay_result"
+PUBLIC = "id, mode, status, created_at, updated_at, failure_code, source_run_id, source_state_id, replay_result, max_actions, max_states, max_requests, seconds"
 
 
 class Conflict(ValueError):
@@ -58,9 +59,10 @@ def _expire(conn):
         _transition(conn, row["id"], "failed", "lease_expired", "lease_expired")
 
 
-def enqueue(key: UUID, mode: str, *, source_run_id: UUID | None = None, source_state_id: str | None = None):
+def enqueue(key: UUID, mode: str, *, source_run_id: UUID | None = None, source_state_id: str | None = None, budget=None):
     if mode not in {"clean", "defective"}:
         raise ValueError("Invalid fixture mode")
+    budget = normalize(budget)
     with store.connect() as conn:
         _lock(conn)
         _expire(conn)
@@ -77,16 +79,19 @@ def enqueue(key: UUID, mode: str, *, source_run_id: UUID | None = None, source_s
         ).fetchone()
         if existing:
             if (existing["mode"] != mode or existing["source_run_id"] != source_run_id
-                    or existing["source_state_id"] != source_state_id):
-                raise Conflict("Idempotency key already used with different mode")
+                    or existing["source_state_id"] != source_state_id
+                    or any(existing[k] != v for k,v in budget.items())):
+                raise Conflict("Idempotency key already used with different configuration")
             return existing
         count = conn.execute("SELECT count(*) AS n FROM fixture_jobs WHERE status='queued'").fetchone()
         if count["n"] >= 20:
             raise Conflict("Queue full")
         row = conn.execute(
-            f"""INSERT INTO fixture_jobs (id,idempotency_key,mode,status,source_run_id,source_state_id,replay_plan)
-                VALUES (%s,%s,%s,'queued',%s,%s,%s) RETURNING {PUBLIC}""",
-            (uuid4(), key, mode, source_run_id, source_state_id, Jsonb(plan) if plan is not None else None),
+            f"""INSERT INTO fixture_jobs (id,idempotency_key,mode,status,source_run_id,source_state_id,replay_plan,
+                max_actions,max_states,max_requests,seconds)
+                VALUES (%s,%s,%s,'queued',%s,%s,%s,%s,%s,%s,%s) RETURNING {PUBLIC}""",
+            (uuid4(), key, mode, source_run_id, source_state_id, Jsonb(plan) if plan is not None else None,
+             budget["max_actions"], budget["max_states"], budget["max_requests"], budget["seconds"]),
         ).fetchone()
         _event(conn, row["id"], "queued", "operator_requested")
         return row
@@ -150,7 +155,7 @@ def claim():
         ).fetchone():
             return None
         job = conn.execute(
-            "SELECT id,mode,replay_plan FROM fixture_jobs WHERE status='queued' ORDER BY created_at,id LIMIT 1"
+            "SELECT id,mode,replay_plan,max_actions,max_states,max_requests,seconds FROM fixture_jobs WHERE status='queued' ORDER BY created_at,id LIMIT 1"
         ).fetchone()
         if not job:
             return None
@@ -172,13 +177,34 @@ def finish(job_id: UUID, token: UUID, report: dict | None, *, stopped: bool):
         _lock(conn)
         _expire(conn)
         row = conn.execute(
-            "SELECT status,mode,lease_token,replay_plan FROM fixture_jobs WHERE id=%s", (job_id,)
+            "SELECT status,mode,lease_token,replay_plan,max_actions,max_states,max_requests,seconds FROM fixture_jobs WHERE id=%s", (job_id,)
         ).fetchone()
         if not row or row["lease_token"] != token or row["status"] not in {"running","cancelling"}:
             raise Conflict("Stale or unknown lease")
         if row["status"] == "cancelling":
             return _transition(conn, job_id, "cancelled", "worker_stopped")
         if report is None:
+            return _transition(conn, job_id, "failed", "worker_failed", "worker_failed")
+        supervisor, worker = report.get("supervisor"), report.get("worker")
+        if not isinstance(supervisor, dict):
+            raise ValueError("Invalid supervisor report")
+        # A deadline can expire before a child writes its report.
+        exhausted = supervisor.get("status") == "budget_exhausted"
+        if worker is not None:
+            if (not isinstance(worker, dict) or worker.get("fixture") != "http-demo-v1"
+                    or worker.get("sandbox_requested") is not True
+                    or worker.get("defective") is not (row["mode"] == "defective")):
+                raise ValueError("Invalid bounded worker report")
+            for field, limit in (("actions", "max_actions"), ("requests", "max_requests")):
+                if type(worker.get(field)) is not int or not 0 <= worker[field] <= row[limit]:
+                    raise ValueError("Worker exceeded job budget")
+            if not isinstance(worker.get("states"), list) or len(worker["states"]) > row["max_states"]:
+                raise ValueError("Worker exceeded state budget")
+            if supervisor.get("status") == "worker_failed" and supervisor.get("returncode") == 2:
+                exhausted = exhausted or worker.get("status") == "budget_exhausted"
+        if exhausted:
+            return _transition(conn, job_id, "failed", "budget_exhausted", "budget_exhausted")
+        if supervisor.get("status") != "completed":
             return _transition(conn, job_id, "failed", "worker_failed", "worker_failed")
         if row["replay_plan"] is not None:
             result = validate_replay(report, row["replay_plan"], row["mode"])
