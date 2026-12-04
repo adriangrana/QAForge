@@ -33,8 +33,8 @@ Or from PowerShell:
 
 1. Open [http://127.0.0.1:18080/](http://127.0.0.1:18080/).
 2. Enter the operator token printed by the launcher.
-3. Select the Default fixture project or create a named fixture project with the current limits as defaults. Select **Defective** or **Clean**, optionally reduce the execution limits, then select **Start job**.
-4. Watch the queued → running → completed lifecycle and inspect the saved report. New jobs also display **Robot activity**.
+3. Select a project in the top bar, or create one in **Projects**. Use **+ New run** to choose mode and execution limits, then select **Start job**.
+4. In **Test runs**, select a job. **Activity** shows the lifecycle and real robot telemetry; completed runs expose **Findings & tests** and **State explorer**, or **Replay result** for focused jobs.
 5. Expand **Reproduction path and evidence**. New runs should show authenticated PNG previews after evidence ingestion; select graph nodes to filter their transitions.
 
 6. For a confirmed defect, select **Export Playwright test** to download its generated `.spec.ts` source. These fixture-only tests require the local fixture proxy and Playwright Test harness; they are not yet a general external-site export.
@@ -76,7 +76,7 @@ Defective mode contains a seeded HTTP 404 and JavaScript initialization error. E
 | Form-specific Playwright regression export | Validated (179-check gate, full log) |
 | Focused form replay | Validated (197-check gate) |
 | Form-specific PNG evidence | Validated (202-check gate) |
-| Professional product UI/UX redesign | Release blocker; maintainer review required |
+| Professional product UI/UX redesign | First iteration implemented; visual review and local validation pending |
 | Authorized external targets, scheduled regression, integrations | Planned |
 
 ## Implemented architecture
@@ -163,3 +163,5 @@ QAForge does not infer arbitrary business rules from DOM alone. Explicit contrac
 ### Form-enabled fixture projects
 
 When creating a new project, select **Navigation + synthetic form tests**. This explicitly authorizes only the fixed stateless POST `/form-submit` with generated synthetic payloads. Existing and default projects remain GET-only. The runner inspects the approved form fields, generates six cases, compares actual HTTP responses with a versioned contract and reproduces unexpected results twice in fresh contexts. Defective mode is expected to show three confirmed defects (two navigation and one form contract violation); Clean mode should show zero. Expected HTTP 400 and 409 validation responses are not defects. Confirmed form findings retain HTTP observations and two matching reproductions. They expose **Export form Playwright test** (validated) and **Replay form finding** (validated). Focused form jobs submit only the selected case twice, not the full suite. New full form runs can also capture a verified PNG on the second matching reproduction (acceptance pending). Historical form reports remain readable without images. Focused replay jobs do not create new PNGs. No arbitrary target or write method is enabled.
+
+First product UI iteration: light neutral canvas, restrained blue accents, semantic status colors, persistent project context, sidebar navigation, Overview, Projects, Test runs and dedicated New run views. Run investigation separates Activity, Findings & tests, State explorer and Replay result. Job history supports search and status filtering. Form finding actions/evidence are outside the case table. Existing API, auth, budgets, replay/export, and persistence contracts unchanged. No mock data or added dependencies. The redesigned dashboard has not yet been visually approved or executed locally. The script gate remains 202 checks; the browser acceptance cases now navigate the new views and check page overflow at 1440, 1024 and 390 CSS pixels.
