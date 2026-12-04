@@ -9,6 +9,7 @@ from typing import Literal
 import psycopg
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, FileResponse, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -40,6 +41,12 @@ def authorize(request: Request, authorization: str | None = Header(default=None)
     expected = b"Bearer " + request.app.state.token
     if not hmac.compare_digest(supplied, expected):
         raise HTTPException(401, detail="Unauthorized", headers={"WWW-Authenticate": "Bearer"})
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request: Request, exc: RequestValidationError):
+    # Validation inputs and arbitrary field names may contain credentials.
+    return JSONResponse(status_code=422, content={"detail": "Invalid request parameters"})
 
 
 @app.exception_handler(psycopg.Error)
