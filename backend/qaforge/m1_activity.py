@@ -18,7 +18,7 @@ def ingest(job_id, token, items):
     with store.connect() as conn:
         jobs._lock(conn)
         jobs._expire(conn)
-        row = conn.execute("SELECT status,lease_token FROM fixture_jobs WHERE id=%s",
+        row = conn.execute("SELECT status,lease_token,max_actions FROM fixture_jobs WHERE id=%s",
                            (job_id,)).fetchone()
         if not row or row["status"] not in {"running","cancelling"} or row["lease_token"] != token:
             raise ValueError("Stale activity lease")
@@ -28,6 +28,8 @@ def ingest(job_id, token, items):
         prior = [r["payload"] for r in existing]
         for index, event in enumerate(items, 1):
             validate(event)
+            if event['actions'] > row['max_actions']:
+                raise ValueError('Activity exceeds job action budget')
             if event["sequence"] != index:
                 raise ValueError("Non-contiguous activity")
             if index > 1 and (event["actions"] < items[index-2]["actions"]
