@@ -11,6 +11,7 @@ from psycopg.types.json import Jsonb
 
 from . import m1_store as store
 from .regression_export import replay_plan
+from .form_export import form_replay_plan
 from .budgets import normalize, DEFAULTS
 from .project_policy import DEFAULT_PROJECT, SCOPES, FORM_SCOPE
 
@@ -74,13 +75,18 @@ def enqueue(key: UUID, mode: str, *, source_run_id: UUID | None = None, source_s
             if project_id is not None and project_id != source["project_id"]:
                 raise ValueError("Source finding belongs to another project")
             project_id = source["project_id"]
-            plan = replay_plan(source["report"]["worker"], source_state_id)
+            if source_state_id.startswith("form:"):
+                plan = {"kind": "form", **form_replay_plan(source["report"]["worker"], source_state_id[5:])}
+            else:
+                plan = replay_plan(source["report"]["worker"], source_state_id)
         elif source_state_id is not None:
             raise ValueError("Source run required")
         project_id = project_id or DEFAULT_PROJECT
         project = conn.execute("SELECT * FROM fixture_projects WHERE id=%s", (project_id,)).fetchone()
         if not project or project["scope_version"] not in SCOPES:
             raise ValueError("Project not found or unsupported scope")
+        if plan is not None and plan.get("kind") == "form" and project["scope_version"] != FORM_SCOPE:
+            raise ValueError("Form replay outside approved project scope")
         budget = normalize({**{k: project[k] for k in DEFAULTS}, **(budget or {})})
         existing = conn.execute(
             f"SELECT {PUBLIC} FROM fixture_jobs WHERE idempotency_key=%s", (key,)
@@ -215,12 +221,17 @@ def finish(job_id: UUID, token: UUID, report: dict | None, *, stopped: bool):
         if supervisor.get("status") != "completed":
             return _transition(conn, job_id, "failed", "worker_failed", "worker_failed")
         if row["replay_plan"] is not None:
-            if "form_suite" in worker or worker.get("transport_audit", {}).get("form_posts", 0):
-                raise ValueError("Focused navigation replay cannot submit forms")
-            result = validate_replay(report, row["replay_plan"], row["mode"])
+            if row["replay_plan"].get("kind") == "form":
+                result = validate_form_replay(report, row["replay_plan"], row["mode"])
+            else:
+                if "form_suite" in worker or "form_replay" in worker or worker.get("transport_audit", {}).get("form_posts", 0):
+                    raise ValueError("Focused navigation replay cannot submit forms")
+                result = validate_replay(report, row["replay_plan"], row["mode"])
             conn.execute("UPDATE fixture_jobs SET replay_result=%s WHERE id=%s",
                          (Jsonb(result), job_id))
             return _transition(conn, job_id, "completed", "replay_committed")
+        if "form_replay" in worker:
+            raise ValueError("Focused form result cannot be imported as full report")
         if store.validate_report(report) != (row["mode"] == "defective"):
             raise ValueError("Worker fixture mode mismatch")
         store.insert_report(conn, job_id, report, project_id=row["project_id"])
@@ -259,6 +270,39 @@ def validate_replay(report: dict, plan: dict, mode: str) -> dict:
         outcome = "diverged"
     return {"outcome": outcome, "path": plan["path"], "observations": results,
             "actions": worker["actions"], "expected": plan["signals"]}
+
+
+def validate_form_replay(report: dict, plan: dict, mode: str) -> dict:
+    supervisor, worker = report.get("supervisor"), report.get("worker")
+    if (not isinstance(supervisor, dict) or not isinstance(worker, dict)
+            or supervisor.get("status") != "completed" or supervisor.get("returncode") != 0
+            or worker.get("fixture") != "http-demo-v1" or worker.get("status") != "completed"
+            or worker.get("sandbox_requested") is not True
+            or worker.get("defective") is not (mode == "defective")
+            or worker.get("states") != [] or worker.get("findings") != []
+            or worker.get("transitions") != [] or worker.get("actions") != 8
+            or worker.get("denials") != []
+            or "form_suite" in worker or "replay_path" in worker):
+        raise ValueError("Invalid supervised form replay")
+    result = worker.get("form_replay")
+    audit = worker.get("transport_audit")
+    if (not isinstance(result, dict) or set(result) != {"id", "observations"}
+            or result["id"] != plan["id"] or not isinstance(result["observations"], list)
+            or len(result["observations"]) != 2
+            or any(type(s) is not int or s not in (200, 400, 409, 500) for s in result["observations"])
+            or not isinstance(audit, dict) or audit.get("form_posts") != 2
+            or audit.get("denied") != 0 or audit.get("budget_denied") != 0):
+        raise ValueError("Invalid form replay observations or transport")
+    statuses = result["observations"]
+    if statuses == [plan["observed"]] * 2:
+        outcome = "reproduced"
+    elif statuses == [plan["expected"]] * 2:
+        outcome = "not_observed"
+    else:
+        outcome = "diverged"
+    return {"kind": "form", "case_id": plan["id"], "outcome": outcome,
+            "actions": worker["actions"], "expected_status": plan["expected"],
+            "original_status": plan["observed"], "observations": statuses}
 
 
 def recover(job_id: UUID):
