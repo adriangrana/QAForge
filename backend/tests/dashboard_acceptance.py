@@ -117,6 +117,7 @@ def test_dashboard():
             expect(page.get_by_test_id("job-status")).to_have_text("queued")
             page.get_by_role("button", name="Cancel job", exact=True).click()
             expect(page.get_by_test_id("job-status")).to_have_text("cancelled", timeout=10000)
+            expect(page.get_by_test_id("cancelled-notice")).to_contain_text("No completed report is available.")
             expect(page.get_by_test_id("events")).to_contain_text("cancelled_before_claim")
             expect(page.get_by_test_id("events").get_by_test_id("lifecycle-node")).to_have_count(2)
             expect(page.get_by_test_id("robot-activity").get_by_test_id("trace-node")).to_have_count(0)
