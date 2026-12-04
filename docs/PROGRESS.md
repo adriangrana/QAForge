@@ -2,7 +2,7 @@
 
 ## Current baseline — 2026-12-04
 
-Status: **M1 persistence, lifecycle and initial dashboard validated; authenticated PNG and graph gate passed as reported; TypeScript regression export implemented, validation pending.** M0 functional acceptance (38 tests, maintainer-reported) reviewed and approved to proceed. No release or merge.
+Status: **M1 persistence, lifecycle and initial dashboard validated; authenticated PNG and graph gate passed as reported; TypeScript regression export passed; focused replay implemented, validation pending.** M0 functional acceptance (38 tests, maintainer-reported) reviewed and approved to proceed. No release or merge.
 
 Existing repository baseline: initial commit `c29ac720d1b996bafc6b45fbf69b5e270865bca7`, README and MIT license. Preserve the license.
 
@@ -18,14 +18,14 @@ Existing repository baseline: initial commit `c29ac720d1b996bafc6b45fbf69b5e2708
 | Milestone | Status | Evidence |
 | --- | --- | --- |
 | M0 CLI autonomous demo | Functional gate passed — reviewed | I |
-| M1 local MVP dashboard | Persistence/API, lifecycle and initial dashboard passed; PNG/graph gate passed; export gate pending | I |
+| M1 local MVP dashboard | Persistence/API, lifecycle and initial dashboard passed; PNG/graph and export gates passed; focused replay pending | I |
 | M2 staging / regression | Not started | D |
 | M3 continuous testing / integrations | Not started | D |
 | M4 production readiness | Not started | D |
 
 ### Next action
 
-Run the extended local acceptance script in [M1 validation](M1_VALIDATION.md). Maintainer confirmed the previous 59-check PNG/graph gate passed. Validate the new export increment (60 expected script checks, three dashboard/API and two isolated export pytest tests). Keep external targets disabled; do not run GitHub Actions.
+Run the extended local acceptance script in [M1 validation](M1_VALIDATION.md). Maintainer supplied the 60-check export acceptance summary. Validate the focused replay increment (94 expected script checks, four dashboard/API and two isolated export pytest tests). Keep external targets disabled; do not run GitHub Actions.
 
 ### Open design decisions / limits
 
@@ -167,6 +167,15 @@ Run the extended local acceptance script in [M1 validation](M1_VALIDATION.md). M
 - Authenticated per-finding GET endpoint serves a downloadable .spec.ts. The UI provides a button for confirmed findings. No API execution of generated source or individual replay job yet.
 - Added optional export-tests Docker build stage with Node 22 and @playwright/test pinned to 1.57.0, matching existing Python browser version. Default M0 worker image remains without these dependencies. Local export acceptance generates both real fixture findings and runs the generated tests against clean and defective fixture proxies in a separate network-none non-root container. Clean tests must pass; defective tests must fail at the intended healthy oracle (404 or seeded page error), not at infrastructure setup. Invalid/unconfirmed/unverified export paths are rejected. Dashboard suite checks API authentication/association, deterministic source, and actual TS/PNG downloads in the UI test browser.
 - Expected next local gate: 38 M0 pytest tests, 60 script checks including 3 dashboard/API and 2 export pytest cases. New tests have not executed; no GitHub Actions. Node/image compatibility, transitive package locks and actual runtime results pending. Export scope is synthetic fixture only; downloaded source requires the matching local proxy/test environment. Next after acceptance: per-finding replay workflow and project/scope/form generation.
+
+## M1 checkpoint — export gate passed; focused replay
+
+- Maintainer supplied the final line "M1 acceptance: 60 checks passed." This closes the previous export gate as maintainer-reported integration evidence. No detailed timings, checkout or image digest supplied.
+- Migration 004 extends the existing durable job model with source run/state IDs, validated replay plan and replay result. The authenticated endpoint POST /api/v1/runs/{run_id}/findings/{state_id}/replay accepts only clean/defective fixture mode and a UUID idempotency key. It uses the same fixed-fixture finding/path validation as export, existing exclusive leases, cancellation and event history.
+- The dispatcher forwards the recorded allowlisted steps to the existing supervised network-none browser. Worker visits only that path twice in fresh contexts; no BFS expansion. Completion validates the envelope, source path, mode, action count and two observations and atomically stores reproduced/not_observed/diverged outcome. Original full report stays unchanged; replay jobs do not produce new full-run rows or PNG captures. The raw replay report remains locally exported.
+- UI Replay finding queues a focused job, displays both observations and outcome. Not observed is not a general fix claim. Added real UI queue/cancel and API scope controls plus four actual isolated replay jobs (two defect paths x two modes), idempotency, exact path/action count, source digest preservation and persistence after service recreation.
+- Expected gate: 94 script checks (60 existing + 28 for four replay jobs + 6 persistence/source checks), four dashboard/API pytest tests and two export pytest tests. Existing 38 M0 regression/acceptance tests retained. New gate not executed by agent; no GitHub Actions. No new dependencies. Restart local launcher after pulling updated code so API/dispatcher/worker agree on migration and replay protocol.
+- Remaining: full M1 acceptance, project/scope model, deterministic form generator and third oracle, live action events, budget controls, retention and scheduler hardening.
 
 ## Handoff template (append at each functional checkpoint)
 
