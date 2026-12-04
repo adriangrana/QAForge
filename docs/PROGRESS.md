@@ -25,7 +25,7 @@ Existing repository baseline: initial commit `c29ac720d1b996bafc6b45fbf69b5e2708
 
 ### Next action
 
-Read AGENTS.md and [M0 validation](M0_VALIDATION.md). Maintainer Docker browser acceptance passed. Complete remaining gates: HTTP evidence, explicit egress probes, complete browser-process cleanup and CI confirmation. Do not start M1 or test external targets before relevant gates pass.
+Read AGENTS.md and [M0 validation](M0_VALIDATION.md). Maintainer Docker browser acceptance passed. Complete remaining gates: HTTP evidence, explicit egress probes and complete browser-process cleanup. Use maintainer local Docker validation for feature work; no automatic feature-branch CI. Do not start M1 or test external targets before relevant gates pass.
 
 ### Open design decisions / limits
 
@@ -74,6 +74,14 @@ Read AGENTS.md and [M0 validation](M0_VALIDATION.md). Maintainer Docker browser 
 - Published 58b659290709d1dcffd382f458f85f8275bd94f5: run regression and explicit HTTP acceptance separately in the Docker default command, even when either fails; return nonzero unless both succeed. Keep pytest cache disabled in the non-root image.
 - CI run 47334322624 was in progress at inspection. No passing CI or fixed Chromium launch claimed. Local checkout via Git was unavailable (DNS resolution failed); Docker is unavailable in the agent environment. Do not equate configuration inspection with runtime validation.
 - Next: inspect the new CI results and Chromium launch diagnostics; correct any remaining environmental incompatibility without weakening isolation. Then implement HTTP screenshot/replay evidence and explicit egress/browser-cleanup tests. M0 remains incomplete; no M1 or external targets.
+
+## M0 checkpoint — local regression confirmed and HTTP evidence implemented
+
+- Maintainer requested local Docker validation instead of GitHub Actions for M0 feature work. Commit 7580110 removes the feature branch from automatic push triggers; main/develop configuration is retained.
+- Maintainer reported the corrected image default command: 27 regression tests passed in 11.56s and 2 explicit HTTP acceptance tests passed in 3.55s, no warning in supplied output. This validates the previous increment, not the new evidence implementation. Exact checkout/image digest not supplied.
+- New increment records actual path, observed HTTP status, state fingerprint and two full-state replay comparisons; persists PNG evidence from the matching second replay in a unique per-run directory with relative path, size and SHA-256. Divergent/incomplete replays are not confirmed and have no saved screenshot. Capture failure is explicitly recorded. CLI defaults to report parent for artifacts; supervised runs retain evidence outside the temporary worker directory.
+- Added/extended HTTP acceptance assertions for evidence, replay matching, clean control, incomplete reproduction, and supervised persistence. Expected suites: 27 regression + 4 HTTP acceptance on Linux, not yet executed for this increment. GitHub access verified; direct Git checkout unavailable due to DNS; no Docker available in agent environment. No GitHub Actions run requested.
+- Next: maintainer executes the updated image locally. Then verify independent egress and actual Chromium process cleanup. No M1 or arbitrary targets.
 
 ## Handoff template (append at each functional checkpoint)
 
