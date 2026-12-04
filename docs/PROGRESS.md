@@ -83,6 +83,14 @@ Read AGENTS.md and [M0 validation](M0_VALIDATION.md). Maintainer Docker browser 
 - Added/extended HTTP acceptance assertions for evidence, replay matching, clean control, incomplete reproduction, and supervised persistence. Expected suites: 27 regression + 4 HTTP acceptance on Linux, not yet executed for this increment. GitHub access verified; direct Git checkout unavailable due to DNS; no Docker available in agent environment. No GitHub Actions run requested.
 - Next: maintainer executes the updated image locally. Then verify independent egress and actual Chromium process cleanup. No M1 or arbitrary targets.
 
+## M0 checkpoint — supervised worker import regression
+
+- Maintainer Docker result for the HTTP evidence increment: 27 regression tests passed (11.39s); HTTP acceptance 3 passed, 1 failed (4.10s). Direct screenshot/hash/replay, clean control and incomplete reproduction passed. Supervised persistence failed before Chromium launch: ModuleNotFoundError for qaforge in the fresh Python process.
+- Root cause: pytest config adds backend to its own sys.path, not to the child process environment. Fix e688725 sets a source-root PYTHONPATH explicitly on the worker environment without modifying the parent environment.
+- Added real subprocess import regression without inherited PYTHONPATH, and strengthened supervised browser acceptance to launch from an unrelated working directory without PYTHONPATH (aee3cbc, 6033e71).
+- Minimal independent Python 3.13 subprocess reproducer passed in agent environment: import failed without PYTHONPATH and succeeded with an explicit source root. This is not a full repository or browser test. No Docker or Git checkout available in agent environment; no GitHub Actions requested.
+- Next: maintainer rebuilds and runs both suites. Expected 28 regression + 4 HTTP acceptance, pending verification. M0 remains incomplete; independent egress and actual Chromium process cleanup remain pending.
+
 ## Handoff template (append at each functional checkpoint)
 
 - Date, local commit, milestone and status:
