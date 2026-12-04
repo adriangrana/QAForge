@@ -1,6 +1,6 @@
 # M1 — first vertical slice: persistent fixture results
 
-Status: initial persistence/API, lifecycle and dashboard validated by maintainer (55 checks). PNG previews and graph rendering passed manual visual review; automated acceptance pending. M0 functional reference gate passed (38 tests). No release.
+Status: initial persistence/API, lifecycle, dashboard, PNG previews and graph validated by maintainer (59 expected script checks, all reported passed). TypeScript regression export awaiting local acceptance. M0 functional reference gate passed (38 tests). No release.
 
 ## Local acceptance (Windows PowerShell / Docker Desktop)
 
@@ -111,3 +111,14 @@ Manual rendering review passed. Actual download, node selection/filtering and th
 ### Test environment port isolation
 
 A maintainer run stopped at Docker startup because loopback port 18080 was already allocated. The temporary test resources were removed; the 59-check gate did not execute. Test-M1.ps1 now defaults to 18081, supports an optional `-Port` argument, and uses a unique worker image tag passed to the dispatcher. The persistent local project remains on 18080 with its original image tag and database volume. The fix is pending local rerun. No GitHub Actions.
+
+
+## Fifth increment — individual TypeScript regression export
+
+The maintainer confirmed the previous gate passed after the port/image separation. The expected count was 59 script checks; detailed output and timing were not supplied.
+
+For a confirmed finding, Export Playwright test downloads a .spec.ts generated from the observed click path and two matching replays. The authenticated endpoint is GET /api/v1/runs/{run_id}/findings/{state_id}/regression. It rejects missing/unsupported findings. The fixed template checks healthy HTTP 200 and zero uncaught page errors; it uses only the allowed synthetic fixture URLs, exact link selectors and a local non-forwarding fixture proxy. No generated code is executed by the API.
+
+Run the same Test-M1.ps1 from Git Bash. Expected 60 script checks, with three explicit dashboard/API pytest tests and two explicit isolated export pytest tests, plus the 38 existing M0 tests. The optional export-tests Docker stage adds Node 22 and @playwright/test 1.57.0 only to a separate disposable test image. Its network-none harness regenerates the source from real fixture reports, runs both tests with clean mode (both must pass), then defective mode (both must fail at their corresponding healthy oracle). Expected negative failures inside the Node runner are checked by the Python acceptance harness; the outer pytest suite must pass. The UI test checks actual TS and PNG downloads; the API test checks deterministic bytes and authentication/association.
+
+New gate is pending local execution. Downloaded tests are fixture-specific and require Playwright Test and QAFORGE_FIXTURE_PROXY from the isolated fixture harness; standalone execution against external applications or direct individual replay from the UI is not implemented. No GitHub Actions.
