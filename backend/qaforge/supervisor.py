@@ -22,7 +22,7 @@ class Outcome:
 
 
 def supervise(argv: list[str], *, seconds: float, cancel_file: Path | None = None,
-              grace: float = 0.5) -> Outcome:
+              grace: float = 0.5, env: dict[str, str] | None = None) -> Outcome:
     """Stop a dedicated process group on timeout/cancel (POSIX only).
 
     This is not a cgroup: descendants that leave the group need external containment.
@@ -39,7 +39,7 @@ def supervise(argv: list[str], *, seconds: float, cancel_file: Path | None = Non
     if cancel_file is not None and cancel_file.exists():
         return outcome("cancelled")
     try:
-        child = subprocess.Popen(argv, start_new_session=True, stdin=subprocess.DEVNULL)
+        child = subprocess.Popen(argv, start_new_session=True, stdin=subprocess.DEVNULL, env=env)
     except OSError:
         return outcome("launch_failed")
 
@@ -111,7 +111,11 @@ def run_supervised(*, output: Path, seconds: float = 45, clean: bool = False,
                 "--seconds", str(seconds), "--evidence-dir", str(output.parent.resolve())]
         if clean:
             args.append("--clean")
-        result = supervise(args, seconds=seconds, cancel_file=cancel_file)
+        # pytest's sys.path configuration is not inherited by a fresh interpreter.
+        # Resolve the source package independently of the caller's working directory.
+        worker_env = dict(os.environ)
+        worker_env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
+        result = supervise(args, seconds=seconds, cancel_file=cancel_file, env=worker_env)
         report = {"supervisor": asdict(result), "worker": None}
         if child_report.is_file():
             try:
