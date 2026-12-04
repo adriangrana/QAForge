@@ -187,3 +187,6 @@ Persisted browser activity (migration 005) is separate from durable job lifecycl
 
 
 Execution budgets (migration 006) are stored with each job and validated at the API, database and trusted worker-result boundary. The dispatcher transmits immutable limits to the existing supervisor and browser guards. The existing caps are not increased. A budget-exhausted job retains a local partial envelope and persisted activity but cannot create a successful full-run report. Docker and process cleanup overhead is distinct from the worker deadline. Local validation pending.
+
+
+The configurable execution budget gate passed 143 maintainer-reported checks. Migration 007 adds persistent single-operator fixture projects, immutable default budgets and a fixed scope version. Existing jobs and reports map to Default fixture; new jobs and reports retain project association, and focused replay inherits the source project. Project filters organize history, not access control. The fixed scope is derived from the existing fixture allowlist and no external target execution is enabled. Project gate pending local validation.
