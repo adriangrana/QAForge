@@ -391,6 +391,41 @@ try {
     }
     Docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m $workerImage python -m pytest -q -p no:cacheprovider backend/tests/forms_policy_acceptance.py
     Check $true "form generator and independent write policy acceptance passed"
+    # Focused form replay: both outcomes, no full report, strict synthetic POST policy.
+    $formSourceId = ($formRuns | Where-Object mode -eq 'defective').id
+    $formSource = Invoke-RestMethod -Uri "$base/runs/$formSourceId" -Headers $headers -TimeoutSec 10
+    $formReplayIds = @()
+    foreach ($mode in @('defective','clean')) {
+        $h = @{Authorization=$headers.Authorization; 'Idempotency-Key'=[guid]::NewGuid().ToString()}
+        $route = "$base/runs/$formSourceId/forms/at-min/replay"
+        $body = @{mode=$mode} | ConvertTo-Json -Compress
+        $job = Invoke-RestMethod -Method Post -Uri $route -Headers $h -ContentType 'application/json' -Body $body -TimeoutSec 10
+        Check ($job.status -eq 'queued' -and $job.source_run_id -eq $formSourceId -and $job.source_state_id -eq 'form:at-min' -and $job.project_id -eq $formProject.id) "$mode focused form replay queued with source"
+        $duplicate = Invoke-RestMethod -Method Post -Uri $route -Headers $h -ContentType 'application/json' -Body $body -TimeoutSec 10
+        Check ($duplicate.id -eq $job.id) "focused form replay idempotency"
+        & ./scripts/Invoke-M1Worker.ps1 -Project $project -ArtifactRoot $root -WorkerImage $workerImage -WarningAction Stop
+        $result = Get-JobState $job.id
+        $outcome = if ($mode -eq 'defective') { 'reproduced' } else { 'not_observed' }
+        $code = if ($mode -eq 'defective') { 500 } else { 200 }
+        Check ($result.status -eq 'completed' -and $result.replay_result.kind -eq 'form' -and $result.replay_result.outcome -eq $outcome -and $result.replay_result.case_id -eq 'at-min') "$mode focused form replay: $outcome"
+        Check (($result.replay_result.observations -join ',') -eq "$code,$code" -and $result.replay_result.expected_status -eq 200 -and $result.replay_result.original_status -eq 500 -and $result.replay_result.actions -eq 8) "focused form replay observed exactly two responses and eight actions"
+        $rawReplay = Get-Content -Raw -LiteralPath (Join-Path (Join-Path $root $job.id) 'report.json') | ConvertFrom-Json
+        Check ($rawReplay.worker.transport_audit.form_posts -eq 2 -and $rawReplay.worker.transport_audit.denied -eq 0 -and $rawReplay.worker.transport_audit.budget_denied -eq 0 -and @($rawReplay.worker.states).Count -eq 0 -and @($rawReplay.worker.transitions).Count -eq 0) "focused form replay executed only two approved submissions without exploration"
+        $activity = @(Get-Activity $job.id)
+        Check (@($activity | Where-Object kind -eq 'form_submitted').Count -eq 2 -and @($activity | Where-Object kind -eq 'state_discovered').Count -eq 0 -and $activity[-1].status -eq 'completed') "focused form activity matches real execution"
+        Expect-Http "$base/runs/$($job.id)" 404 $headers
+        $formReplayIds += $job.id
+    }
+    $afterForm = Invoke-RestMethod -Uri "$base/runs/$formSourceId" -Headers $headers -TimeoutSec 10
+    Check ($afterForm.report_sha256 -eq $formSource.report_sha256) "original form report unchanged"
+    $formFullReports = Invoke-RestMethod -Uri "$base/runs?project_id=$($formProject.id)" -Headers $headers -TimeoutSec 10
+    Check (@($formFullReports.items).Count -eq 2) "focused form replay does not add full reports"
+    Docker @compose down
+    Docker @compose up -d --wait
+    foreach ($id in $formReplayIds) {
+        $result = Get-JobState $id
+        Check ($result.status -eq 'completed' -and $result.replay_result.kind -eq 'form' -and @($result.replay_result.observations).Count -eq 2) "focused form replay outcome survived service recreation"
+    }
     Docker run --rm --init --network "$($project)_storage" --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m -e QAFORGE_API_TOKEN -e QAFORGE_UI_TEST_URL=http://api:8000 $workerImage python -m pytest -q -p no:cacheprovider backend/tests/forms_dashboard_acceptance.py
     Check $true "real form dashboard acceptance passed"
     Write-Host "M1 acceptance: $checks checks passed. Reports retained at $root"
