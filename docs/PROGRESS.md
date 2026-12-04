@@ -2,7 +2,7 @@
 
 ## Current baseline — 2026-12-04
 
-Status: **M0 in progress — fixture integration evidence (I)**. A bounded offline Chromium prototype is implemented; full M0 acceptance remains pending.
+Status: **M0 functional acceptance passed — maintainer Docker fixture integration evidence (I); awaiting first user review.** M1 has not started. No release or merge.
 
 Existing repository baseline: initial commit `c29ac720d1b996bafc6b45fbf69b5e270865bca7`, README and MIT license. Preserve the license.
 
@@ -17,7 +17,7 @@ Existing repository baseline: initial commit `c29ac720d1b996bafc6b45fbf69b5e2708
 
 | Milestone | Status | Evidence |
 | --- | --- | --- |
-| M0 CLI autonomous demo | Partial — maintainer Docker browser acceptance passed | I |
+| M0 CLI autonomous demo | Functional gate passed — awaiting review | I |
 | M1 local MVP dashboard | Not started | D |
 | M2 staging / regression | Not started | D |
 | M3 continuous testing / integrations | Not started | D |
@@ -25,13 +25,13 @@ Existing repository baseline: initial commit `c29ac720d1b996bafc6b45fbf69b5e2708
 
 ### Next action
 
-Read AGENTS.md and [M0 validation](M0_VALIDATION.md). Maintainer Docker browser acceptance passed. HTTP evidence passed maintainer validation. Complete remaining gates: explicit egress probes and actual browser-process cleanup. Use maintainer local Docker validation for feature work; no automatic feature-branch CI. Do not start M1 or test external targets before relevant gates pass.
+Review the [M0 acceptance record](M0_VALIDATION.md). All 38 local Docker tests passed as reported by the maintainer. Stop at the first user review per IMPLEMENTATION_PLAN.md. On approval, address outstanding engineering checks and proceed with the first M1 vertical slice. Keep external targets disabled and use maintainer local Docker validation; no automatic feature-branch CI.
 
 ### Open design decisions / limits
 
-- Select verified dependency versions, lockfile tooling and reference environment during M0.
+- Linux/Python 3.13 dependency version snapshot exists; hash/digest locking, package installation metadata and dedicated lint/static type checks are outstanding engineering tasks.
 - Confirm enforced worker egress mechanism on supported local operating systems; external-target runs remain disabled until M2 safety gates pass.
-- Demo defect fixture, browser performance and cancellation thresholds remain unmeasured.
+- Fixture cancellation/cleanup checks passed in the reported run; no latency distribution or performance benchmark has been collected.
 - No arbitrary business rules can be inferred from DOM; explicit oracles/contract configuration are required for such claims.
 - The initial technology choices are proposed, subject to evidence-backed ADRs.
 
@@ -99,6 +99,13 @@ Read AGENTS.md and [M0 validation](M0_VALIDATION.md). Maintainer Docker browser 
 - The process probe observes actual live processes in a dedicated PID namespace, ignoring exited zombies reaped by Docker init. It does not establish a general cgroup cleanup guarantee. A supervisor cleanup failure is a real gate failure, not a skipped or passing result. No external service or arbitrary target is used.
 - Docker default command now runs three explicit suites; expected 28 regression + 4 HTTP + 6 isolated tests. New gates have not yet been executed in Docker. No GitHub Actions requested. M0 stays partial pending local results; external targets remain disabled.
 - Next: inspect local output and address any failed isolation/cleanup gates. Review M0 acceptance before starting M1.
+
+## M0 checkpoint — functional acceptance passed, first review
+
+- Maintainer reported the latest three-suite local Docker run: 28 regression tests passed (11.59s), 4 HTTP acceptance tests passed (6.61s), 6 isolated acceptance tests passed (9.88s). Total 38 passed; reported suite durations sum to 28.08s. No failures or skips in the supplied output. Branch head at receipt: 4f073009b32b0c0cfb73f6ffa1347aead32ce081; exact tested checkout and image digest not independently supplied.
+- Functional M0 acceptance per IMPLEMENTATION_PLAN.md: documented CLI and Docker workflow, two seeded technical defects reproduced twice, clean control with zero findings, JSON and hashed PNG evidence, bounded exploration, independent browser/transport trap denial, loopback-only container and real Chromium cleanup after normal completion, cancellation, failure and deadline. Evidence level I, not actual-client or release acceptance.
+- Outstanding engineering items: dedicated formatting/lint/static type checks, packaging metadata, artifact-hash and image-digest pinning, orphan artifact retention/cleanup, portability beyond the reference Linux container, and CI validation (not requested for this branch). The broader MVP requirements, form generation, third oracle, database, API, dashboard and export remain future work.
+- Decision: stop at first user review as required by the roadmap. No M1 implementation, release, merge, or external target execution in this checkpoint. Do not equate 38 passing tests with complete security or arbitrary-site support.
 
 ## Handoff template (append at each functional checkpoint)
 
