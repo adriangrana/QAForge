@@ -24,4 +24,8 @@ COPY --from=export-dependencies /export/node_modules /opt/qaforge-export/node_mo
 RUN chown qaforge:qaforge /opt/qaforge-export
 USER qaforge
 
+# Explicit test-only image; production runtime does not activate this hook.
+FROM engine AS live-cancel-tests
+COPY --chown=qaforge:qaforge backend/tests/live_cancel_hook.py /app/backend/sitecustomize.py
+
 FROM engine AS runtime
