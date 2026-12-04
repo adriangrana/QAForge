@@ -167,7 +167,7 @@ See [requirements](REQUIREMENTS.md), [security](SECURITY.md), [validation](VALID
 
 ## Current implementation checkpoint — M1 (2026-12-04)
 
-This section describes the implemented local reference environment; the main architecture remains the proposed target design. M0 and the initial dashboard/lifecycle passed maintainer local acceptance (38 M0 tests and 55 M1 script checks in recorded runs). PNG previews and directed graph rendering have passed manual visual review; automated acceptance and interaction checks remain pending.
+This section describes the implemented local reference environment; the main architecture remains the proposed target design. M0 and the initial dashboard/lifecycle passed maintainer local acceptance (38 M0 tests and 55 M1 script checks in recorded runs). PNG previews and directed graph acceptance passed as reported by the maintainer; TypeScript regression export is implemented, validation pending.
 
 - The React/Vite build is served by FastAPI from the same origin. Authentication uses a single local operator Bearer token held in browser memory. The API is published on loopback; the database is not published.
 - PostgreSQL is authoritative for completed reports (JSONB), fixture jobs, job status events and, in migration 003, bounded fixture PNGs (BYTEA). Event sequence replay is implemented over REST polling, not WebSockets.
@@ -177,3 +177,5 @@ This section describes the implemented local reference environment; the main arc
 - External targets, project-level authorization, generalized test generation, replay/export, distributed scheduling and production security remain outside the current validated slice.
 
 See [M1 validation](M1_VALIDATION.md) for executable commands and [development progress](PROGRESS.md) for actual evidence.
+
+The regression exporter uses a fixed TypeScript template from persisted, confirmed fixture findings and observed verified paths. It is an authenticated source download, not a code-execution endpoint. A separate local test-only image checks the generated tests against both fixture modes under network-none isolation. Individual UI replay jobs and external-target export remain planned.
