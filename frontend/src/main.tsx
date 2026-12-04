@@ -88,6 +88,20 @@ function StateGraph({graph,findings}:{graph:Graph;findings:Finding[]}) {
     <div className="table-scroll"><table><thead><tr><th>From</th><th>To</th><th>Action</th></tr></thead><tbody>{neighbors.map((e,i)=><tr key={i}><td>{states.find(s=>s.id===e.from)?.heading}</td><td>{states.find(s=>s.id===e.to)?.heading}</td><td>{e.kind}</td></tr>)}</tbody></table></div>
   </section>
 }
+function RegressionDownload({token,id,stateId}:{token:string;id:string;stateId:string}) {
+  const [busy,setBusy]=useState(false),[error,setError]=useState("");
+  async function download(){
+    setBusy(true);setError("");
+    try{
+      const response=await fetch("/api/v1/runs/"+encodeURIComponent(id)+"/findings/"+encodeURIComponent(stateId)+"/regression",{headers:{Authorization:"Bearer "+token},cache:"no-store"});
+      if(!response.ok)throw new ApiError(response.status);
+      const url=URL.createObjectURL(await response.blob());
+      const a=document.createElement("a");a.href=url;a.download="qaforge-"+stateId+".spec.ts";document.body.appendChild(a);a.click();a.remove();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);
+    }catch(e){setError(errorText(e))}finally{setBusy(false)}
+  }
+  return <div><button disabled={busy} onClick={download}>{busy?"Exporting...":"Export Playwright test"}</button><p className="muted">Generated regression for the isolated fixture. Export does not mean this individual test has passed.</p>{error&&<p role="alert" className="error">{error}</p>}</div>
+}
 function Results({token,id}:{token:string;id:string}) {
   const [graph,setGraph]=useState<Graph|null>(null),[findings,setFindings]=useState<Finding[]|null>(null),[error,setError]=useState(""),[retry,setRetry]=useState(0);
   useEffect(()=>{
@@ -103,6 +117,7 @@ function Results({token,id}:{token:string;id:string}) {
     <div className="metrics"><div><span>Discovered states</span><strong data-testid="state-count">{graph.states.length}</strong></div><div><span>Verified transitions</span><strong>{graph.transitions.length}</strong></div><div><span>Confirmed findings</span><strong data-testid="finding-count">{findings.filter(f=>f.classification==="confirmed").length}</strong></div></div>
     <section className="panel"><h2>Findings</h2>{!findings.length&&<p className="muted">No findings in this run.</p>}
       {findings.map((f,i)=><article className="finding" key={f.state_id+i}><Badge status={f.classification}/><h3>{f.actual.join(" · ")}</h3><p className="mono">{f.url}</p><p>Matching replays: {f.replay_details.filter(r=>r.matches).length}/{f.replay_details.length}</p>
+        {f.classification==="confirmed"&&<RegressionDownload token={token} id={id} stateId={f.state_id}/>}
         <details><summary>Reproduction path and evidence</summary><ol>{f.path.map((p,n)=><li className="mono" key={n}>{p}</li>)}</ol>{f.evidence.map(e=><div className="evidence" key={e.sha256}><EvidencePreview token={token} id={id} digest={e.sha256}/><b>PNG · {e.bytes} bytes</b><p className="mono">{e.file}</p><p className="mono">SHA-256: {e.sha256}</p></div>)}<small>Local files are also retained by the dispatcher.</small></details>
       </article>)}</section>
     <StateGraph graph={graph} findings={findings}/>
