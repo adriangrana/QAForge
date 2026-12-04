@@ -65,3 +65,35 @@ python -m pytest -q backend/tests/http_browser_acceptance.py
 ```
 
 Keep the browser sandbox enabled by default. Remaining gates: browser click/path replay and oracle validation in a permitted environment, HTTP screenshot evidence, independent worker-level egress, cancellation/deadline hard enforcement, broader request-denial tests, lockfile and CI. The HTTP transport budgets accepted/denied requests and rejects later requests (429); it does not stop a process from attempting additional connections. No general web crawling or M1 approval yet.
+
+## Supervisor and CI increment — third checkpoint
+
+Added a POSIX process-group supervisor (`backend/qaforge/supervisor.py`) for the fixed HTTP demo. A monotonic deadline includes worker startup, cancellation uses a flag file or KeyboardInterrupt, and termination escalates from SIGTERM to SIGKILL after a bounded grace period. A fresh worker report is collected from a temporary directory, then the supervisor envelope is written by atomic replacement. An incomplete report is not promoted to success. The supervised CLI keeps the browser sandbox enabled; no arbitrary target or command can be supplied through it.
+
+This is not a full process-tree or cgroup guarantee. Descendants that leave the process group, host scheduling delays, failure of the supervisor itself, and native Windows process management remain outside this evidence. Tests exercise controlled Python children, not complete browser cleanup. The report file is atomically replaced, not a fully durable event store.
+
+### Observed local results
+
+- Initial regression: 26 passed, 1 failed. The forced-termination test used a deadline too short to reliably install the child's SIGTERM handler. Corrected the test to require an explicit readiness marker and exercise SIGKILL with sufficient startup budget. The descendant test also requires evidence that the child actually initialized.
+- `python -m pytest -q backend/tests/test_supervisor.py`: **7 passed in 7.76s**.
+- `QAFORGE_CHROMIUM=/usr/bin/chromium QAFORGE_UNSANDBOXED_FIXTURE=1 python -m pytest -q`: **27 passed in 17.41s** (same fixed offline fixture exception documented above). Includes process exit, failed launch, forced termination, running cancellation, same-group descendant cleanup, pre-start cancellation with stale report replacement, invalid deadlines.
+- Browser HTTP acceptance remains unverified in this environment. Previous two failures due to the managed browser policy are not erased by the default regression result.
+- `backend/requirements-linux-py313.lock` pins the direct and transitive package versions from the observed Linux/Python 3.13 environment. It is a version snapshot, not an artifact hash lock or a verified Windows lock.
+
+### Local usage (Linux / WSL)
+
+```bash
+python -m pip install -r backend/requirements-linux-py313.lock
+python -m playwright install chromium
+PYTHONPATH=backend python -m qaforge.supervisor --seconds 45 --cancel-file artifacts/stop.flag --output artifacts/supervised.json
+```
+
+Create `artifacts/stop.flag` from another terminal to request cancellation; remove it before the next run. On native Windows the existing direct HTTP CLI remains available, but hard process supervision is not implemented.
+
+### CI and independent containment configuration
+
+`.github/workflows/m0-validation.yml` configures two independent jobs: a normal Linux/Chromium run with explicit HTTP acceptance, and a containerized run using `infra/Dockerfile.m0`. The latter runs as an unprivileged user with `--network none`, no added capabilities, no-new-privileges, PID and memory bounds. Both include the explicit browser gate; failures are not suppressed. Dependencies and browser assets are installed at build time, before runtime network isolation. The image does not mount host files or credentials. The Chromium sandbox is requested; if the runner/container cannot support it, the job must fail and the environment limitation be investigated rather than disabling safeguards for arbitrary targets.
+
+The workflow YAML parsed locally, and all six new file blob hashes match the local files. Docker is unavailable in the local execution environment, so neither the image build nor network containment has been validated locally. GitHub accepted the workflow at commit `7799e3846f21dc05473548ae604771c6a6ca8b80`; the first push run (ID 47300711690) was reported **in_progress** when checked. No CI success or independent egress acceptance is claimed. The workflow currently uses version tags for GitHub Actions and a Python base-image tag; digest/hash pinning is a later reproducibility hardening task.
+
+M0 is still partial. Remaining: observe CI results, resolve real navigation or sandbox failures, validate complete browser cleanup and container egress, add HTTP evidence, and run all M0 acceptance gates before M1. No arbitrary target support or release.
