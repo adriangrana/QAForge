@@ -4,7 +4,7 @@
 
 QAForge is a local-first autonomous QA platform that explores web applications, observes their state, detects reproducible technical defects and preserves evidence using deterministic algorithms. It requires no AI provider, model API keys or token billing at runtime.
 
-> **Development status — M1 in progress.** M0 passed 38 local Docker tests. The initial M1 dashboard, durable job lifecycle and persistence passed 55 local acceptance checks, including real browser UI acceptance (maintainer-reported). The latest screenshot storage and interactive graph increment is implemented and awaiting local validation. Only the controlled demo is supported; external targets remain disabled. No release yet.
+> **Development status — M1 in progress.** M0 passed 38 local Docker tests. The initial M1 dashboard, durable job lifecycle and persistence passed 55 local acceptance checks, including real browser UI acceptance (maintainer-reported). The latest screenshot storage and graph rendering increment passed manual visual review; its automated acceptance remains pending. Only the controlled demo is supported; external targets remain disabled. No release yet.
 
 ## Quick start
 
@@ -35,7 +35,7 @@ Or from PowerShell:
 2. Enter the operator token printed by the launcher.
 3. Select **Defective** or **Clean**, then select **Start job**.
 4. Watch the queued → running → completed lifecycle and inspect the saved report.
-5. Expand **Reproduction path and evidence**. New runs should show authenticated PNG previews after evidence ingestion; select graph nodes to filter their transitions (latest increment, validation pending).
+5. Expand **Reproduction path and evidence**. New runs should show authenticated PNG previews after evidence ingestion; select graph nodes to filter their transitions (latest increment, automated validation pending).
 
 Keep the launcher terminal open: it runs the trusted host dispatcher. Stop with Ctrl+C. The local database volume and generated credentials survive normal stops. The token is held only in browser memory; reconnect after refreshing.
 
@@ -61,8 +61,8 @@ Defective mode contains a seeded HTTP 404 and JavaScript initialization error. E
 | PostgreSQL persistence, token-authenticated REST API | Validated |
 | Durable job queue, exclusive claims, cancellation and lease recovery | Validated |
 | React dashboard, start/cancel, saved results and persisted event replay | Validated |
-| PostgreSQL PNG storage, authenticated previews/downloads | Implemented; local validation pending |
-| Interactive directed state graph and node selection | Implemented; local validation pending |
+| PostgreSQL PNG storage and previews | Manual visual review passed; automated validation pending |
+| Interactive directed state graph and node selection | Graph rendering visually reviewed; interaction acceptance pending |
 | Project/scope management, form generation, individual replay/export | Planned |
 | Authorized external targets, scheduled regression, integrations | Planned |
 
