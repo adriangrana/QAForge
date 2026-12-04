@@ -1,14 +1,17 @@
-"""Read-only local API for persisted M0 fixture executions. No browser here."""
+"""Local API for fixture queue and persisted results. No browser here."""
 import hmac
 import os
 from contextlib import asynccontextmanager
 from uuid import UUID
+from typing import Literal
 
 import psycopg
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict
 
 from . import m1_store as store
+from . import m1_jobs as jobs
 
 
 @asynccontextmanager
@@ -70,3 +73,45 @@ def graph(run_id: UUID):
 @app.get("/api/v1/runs/{run_id}/findings", dependencies=[Depends(authorize)])
 def findings(run_id: UUID):
     return {"items": require_run(run_id)["report"]["worker"]["findings"]}
+
+
+class StartJob(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mode: Literal["clean", "defective"]
+
+
+@app.post("/api/v1/jobs", status_code=202, dependencies=[Depends(authorize)])
+def start_job(body: StartJob, idempotency_key: UUID = Header(alias="Idempotency-Key")):
+    try:
+        return jobs.enqueue(idempotency_key, body.mode)
+    except jobs.Conflict as exc:
+        raise HTTPException(409, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/jobs", dependencies=[Depends(authorize)])
+def list_jobs(limit: int = Query(default=50, ge=1, le=100)):
+    return {"items": jobs.list_jobs(limit)}
+
+
+@app.get("/api/v1/jobs/{job_id}", dependencies=[Depends(authorize)])
+def job_detail(job_id: UUID):
+    row = jobs.get(job_id)
+    if row is None:
+        raise HTTPException(404, detail="Job not found")
+    return row
+
+
+@app.post("/api/v1/jobs/{job_id}/cancel", dependencies=[Depends(authorize)])
+def cancel_job(job_id: UUID):
+    row = jobs.cancel(job_id)
+    if row is None:
+        raise HTTPException(404, detail="Job not found")
+    return row
+
+
+@app.get("/api/v1/jobs/{job_id}/events", dependencies=[Depends(authorize)])
+def job_events(job_id: UUID, after: int = Query(default=0, ge=0)):
+    rows = jobs.events(job_id, after)
+    if rows is None:
+        raise HTTPException(404, detail="Job not found")
+    return {"items": rows}
