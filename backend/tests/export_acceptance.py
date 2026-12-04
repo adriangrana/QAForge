@@ -85,3 +85,67 @@ def test_export_rejects_unconfirmed_and_unverified_paths():
         export_regression(altered, state_id)
     with pytest.raises(ValueError):
         export_regression(report, "0" * 64)
+
+
+def test_exported_form_regression():
+    from qaforge.form_export import export_form_regression
+
+    report = run_http_demo(forms=True)
+    assert report["status"] == "completed", report
+    source = export_form_regression(report, "at-min")
+    assert source == export_form_regression(report, "at-min")
+    with tempfile.TemporaryDirectory(dir=ROOT) as folder:
+        root = Path(folder)
+        (root / "form.spec.ts").write_text(source, encoding="utf-8")
+        (root / "playwright.config.ts").write_text(
+            "import { defineConfig } from '@playwright/test';\n"
+            "export default defineConfig({testDir: '.', workers: 1, retries: 0,"
+            " reporter: 'json', timeout: 20000});\n", encoding="utf-8")
+        for defective in (False, True):
+            with fixture(defective=defective, forms=True) as (proxy, audit):
+                env = {**os.environ, "QAFORGE_FIXTURE_PROXY": proxy}
+                result = subprocess.run(
+                    ["node", str(ROOT / "node_modules/@playwright/test/cli.js"),
+                     "test", "--config", str(root / "playwright.config.ts")],
+                    cwd=root, env=env, capture_output=True, text=True, timeout=70,
+                )
+                assert result.stdout.strip(), result.stderr
+                data = json.loads(result.stdout)
+                assert not data.get("errors"), data
+                specs = [spec for suite in data["suites"] for spec in suite["specs"]]
+                assert len(specs) == 1 and specs[0]["title"] == "QAForge regression: form-at-min"
+                runs = specs[0]["tests"][0]["results"]
+                assert len(runs) == 1
+                outcome = runs[0]
+                if defective:
+                    assert outcome["status"] == "failed", outcome
+                    message = outcome["error"]["message"]
+                    assert "QAForge healthy oracle: form contract HTTP status" in message and "500" in message, message
+                else:
+                    assert outcome["status"] == "passed", outcome
+                assert result.returncode == (1 if defective else 0), result.stderr
+                assert audit["form_posts"] == 1
+                assert audit["denied"] == audit["budget_denied"] == 0
+
+
+def test_form_export_rejects_unconfirmed_or_invalid_cases():
+    from copy import deepcopy
+    from qaforge.form_export import export_form_regression
+
+    report = run_http_demo(forms=True)
+    assert report["status"] == "completed", report
+    for case_id in ("required", "conflict", "unknown", "../at-min"):
+        with pytest.raises(ValueError):
+            export_form_regression(report, case_id)
+    altered = deepcopy(report)
+    altered["form_suite"]["cases"][3]["replays"] = [500, 200]
+    with pytest.raises(ValueError):
+        export_form_regression(altered, "at-min")
+    altered = deepcopy(report)
+    altered["transport_audit"]["form_posts"] = 0
+    with pytest.raises(ValueError):
+        export_form_regression(altered, "at-min")
+    clean = run_http_demo(defective=False, forms=True)
+    assert clean["status"] == "completed", clean
+    with pytest.raises(ValueError):
+        export_form_regression(clean, "at-min")
