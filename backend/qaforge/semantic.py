@@ -55,7 +55,7 @@ def inspect_dialog(page, base, responses, errors, step, check, emit):
     emit("semantic_action_verified", url=DIALOG_URL)
     return {
         **base, "id": state_id(base["id"]), "heading": "Product details",
-        "semantic": SEMANTIC.copy(),
+        "links": [], "semantic": SEMANTIC.copy(),
     }
 
 
@@ -90,7 +90,7 @@ def validate_graph(worker):
                 or base.get("status") != 200 or base.get("signals") != []):
             raise ValueError("Invalid dialog source")
         expected = {**base, "id": state_id(base["id"]), "heading":"Product details",
-                    "semantic":SEMANTIC}
+                    "links": [], "semantic":SEMANTIC}
         if semantic[0] != expected or extra[0] != transition(base, expected):
             raise ValueError("Invalid semantic state or typed transition")
         if expected["id"] in {s.get("id") for s in ordinary}:
