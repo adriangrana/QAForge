@@ -1,0 +1,165 @@
+# QAForge — system architecture
+
+Status: proposed v0.1 architecture (2026-12-04). This document is a design, not an implementation claim.
+
+## 1. Design decisions
+
+- LLM-free runtime: no model APIs, embeddings, cloud AI, or token billing. Rules, state graphs, deterministic seeded data generation, scheduling and explicit oracles drive the robot.
+- Modular monolith first: one Python domain core shared by an HTTP API and separate browser-worker processes. Avoid microservices until a measured bottleneck warrants extraction.
+- Local-first deployment: React/TypeScript/Vite, FastAPI/Python, Playwright Python, PostgreSQL, Redis/Celery, WebSocket progress notifications with REST replay, Docker Compose. Use synchronous Celery tasks with isolated Playwright lifetimes (or a documented async adapter); do not share browser objects across processes.
+- PostgreSQL is the source of truth. Redis is a transport, not authoritative run state. Artifact storage starts on a local volume behind a storage interface; an object-store adapter is a later option.
+- Only authorized targets. Exploration and test generation do not imply permission to execute actions. All target traffic goes through independently enforced policy.
+- Deterministic planning and replayable inputs do not guarantee deterministic external websites. Record seeds, build IDs, browser versions, environment and evidence.
+
+## 2. End-to-end architecture
+
+```mermaid
+flowchart TB
+    U["Operator / CI"] --> UI["React dashboard"]
+    U --> CLI["CLI / CI adapter"]
+    UI --> API["FastAPI control plane"]
+    CLI --> API
+    API --> AUTH["Project authorization and policy"]
+    API --> SCHED["Scheduler and run lifecycle"]
+    API --> EVENTS["Progress stream + REST replay"]
+    EVENTS --> UI
+    SCHED --> DB[("PostgreSQL: projects, runs, graph, tests, findings")]
+    SCHED --> Q[("Redis / Celery job transport")]
+    Q --> WORKER["Isolated worker supervisor"]
+    subgraph CORE["LLM-free autonomous engine"]
+        direction TB
+        FRONTIER["Coverage / risk frontier"]
+        OBS["DOM, accessibility, network observations"]
+        GRAPH["State fingerprint and transition graph"]
+        PLAN["Seeded test generator / rules"]
+        POLICY["Action and request policy gate"]
+        EXEC["Playwright execution and replay"]
+        ORACLE["Oracle engine: errors, contracts, invariants, baselines"]
+        REPRO["Reproduction and deduplication"]
+        EXPORT["Regression suite / Playwright exporter"]
+        FRONTIER --> POLICY
+        POLICY --> EXEC
+        EXEC --> OBS
+        OBS --> GRAPH
+        GRAPH --> FRONTIER
+        GRAPH --> PLAN
+        PLAN --> POLICY
+        EXEC --> ORACLE
+        ORACLE --> REPRO
+        REPRO --> EXPORT
+        REPRO --> FRONTIER
+    end
+    WORKER --> FRONTIER
+    AUTH --> POLICY
+    EXEC --> NETWORK["Enforced egress: scope, DNS, rate, redirect checks"]
+    NETWORK --> TARGET["Authorized application / isolated demo"]
+    TARGET --> NETWORK
+    OBS --> REDACT["Evidence redaction"]
+    ORACLE --> REDACT
+    REDACT --> ART[("Artifact store: traces, screenshots, sanitized logs")]
+    GRAPH --> DB
+    REPRO --> DB
+    EXPORT --> ART
+    WORKER --> DB
+    DB --> EVENTS
+    DB --> REPORT["Reporting / issue outbox"]
+    REPORT --> INTEGRATIONS["Optional GitHub / Jira / Azure DevOps"]
+    SECRETS["Secret references / ephemeral credentials"] --> WORKER
+    DB --> API
+```
+
+Arrows describe data/control flow, not separate deployable services. Policy enforcement occurs at both action-planning and network boundaries, including replay and generated tests.
+
+## 3. Responsibilities and interfaces
+
+| Module | Responsibility | Primary contracts |
+| --- | --- | --- |
+| domain | Types, state transitions, invariants, deterministic hashing | Project, ScopePolicy, Run, Observation, State, Transition, Action, TestCase, Finding |
+| explorer | Discover navigation, controls and candidate actions; plan bounded paths | observe(), propose(), choose() |
+| graph | Canonical state fingerprints; store transitions and coverage | upsert_state(), record_transition(), frontier() |
+| generator | Form boundary/equivalence tests, seeded pairwise cases, contract cases | generate(observation, policy, seed) |
+| policy | Deny-by-default action authorization; independent network validation | authorize_action(), authorize_request() |
+| browser | Isolated contexts, safe navigation, stable locators, capture and replay | execute(action), reset(), observe() |
+| oracle | Evaluate explicit expectations and technical signals | evaluate(observation, expectation) |
+| reproduction | Replay from clean state; compare signatures; deduplicate | reproduce(candidate), fingerprint_finding() |
+| orchestration | Scheduling, leases, budgets, cancellation, retry, checkpoint | start(), claim(), heartbeat(), cancel(), recover() |
+| storage | DB transactions, event log, artifact retention | repositories, artifact-store adapter |
+| reporting | Export evidence, executable regression tests, optional issue adapters | report(), export(), publish() |
+| api/web | Projects, run controls, live dashboard, graph and findings | versioned REST + event stream |
+
+The core must not import FastAPI, Celery, React or database adapters. Adapter boundaries use typed interfaces. Keep policy evaluation side-effect free where possible; execution independently rechecks it.
+
+## 4. Autonomous run lifecycle
+
+```mermaid
+stateDiagram-v2
+    [*] --> Queued
+    Queued --> Running
+    Running --> Pausing
+    Pausing --> Paused
+    Paused --> Queued
+    Running --> Completed
+    Running --> Failed
+    Running --> BudgetExhausted
+    Running --> Cancelling
+    Queued --> Cancelling
+    Paused --> Cancelling
+    Pausing --> Cancelling
+    Cancelling --> Cancelled
+    Completed --> [*]
+    Failed --> [*]
+    BudgetExhausted --> [*]
+    Cancelled --> [*]
+```
+
+Running contains discover → propose → authorize → execute → observe → evaluate → persist → choose next action. Reproduction is a bounded subtask. BudgetExhausted is distinct from coverage complete. Worker crashes leave recoverable leases; expired leases may requeue only replay-safe operations. Unknown outcome of a mutating action requires reset or operator review, never blind retry.
+
+Each action carries project/run IDs, state ID, locator strategy, action type, preconditions, allowed effects, timeout, seed and policy version. Persist action intent before execution and result after execution. Scheduler enforces per-project concurrency, global worker limit and no duplicate scheduled run. A cancellation request stops new actions immediately and closes browser resources within a bounded grace period.
+
+## 5. State graph and exploration
+
+Fingerprint normalized origin/route, semantic DOM structure, accessibility roles/names, meaningful form/control state and configured application state; ignore only declared volatile fields (timestamps, random IDs, etc.). Preserve distinct business states even if URL is identical. Store canonical representation alongside hash to detect collisions; fingerprint version is part of the key.
+
+Use bounded breadth-first search first, then weighted frontier: unvisited actions, changed states, historical confirmed failures, age and cost. Deterministic tie-break with seed. Cap depth, unique states, actions per state, requests, duration, retries and repeated equivalent transitions. Detect pagination/cycles, modal loops and unbounded query parameters. Never infer total application coverage from discovered states alone.
+
+Replay a path in a fresh context using role/label/test-ID locators, with strict uniqueness. If the expected state is not reached, record replay divergence rather than silently substituting a similar flow. Selector healing is a separate suggestion until semantic equivalence is demonstrated.
+
+## 6. Oracle and finding model
+
+Explicit oracle sources in descending authority: configured assertion or contract; declared HTML/schema constraint; stable technical failure; baseline anomaly. A network error, console message or visual change is not automatically a business bug. Use classifications confirmed technical/contract violation, suspected anomaly, flaky, resolved and blocked. Confirmation requires an applicable oracle and independent clean-state reproducibility (default 2 of 2 replays after initial observation). Preserve evidence and scope. No invented expected business outcome.
+
+Finding fingerprint includes project, oracle ID/version, canonical state, normalized failure signature and relevant input class. Track occurrences separately. Screenshots/traces use redaction, access control and retention. Baselines are approved/versioned; never auto-accept a regression.
+
+## 7. Persistence and API
+
+Core entities: Project, ScopePolicyVersion, Environment, Run, RunEvent (monotonic sequence per run), State, Transition, TestCase, TestExecution, Finding, FindingOccurrence, Artifact, Schedule, IntegrationOutbox. IDs are opaque; all project-scoped reads/writes enforce ownership. Use schema migrations. Store normalized evidence and artifact metadata, not raw secrets.
+
+Proposed API: POST /api/v1/projects; POST /projects/{id}/runs; GET /runs/{id}; POST /runs/{id}/cancel; GET /runs/{id}/events?after=; GET /runs/{id}/graph; GET /runs/{id}/findings; GET /findings/{id}; POST /findings/{id}/export. All abbreviated routes share /api/v1. Later: schedules and integration outbox. Mutation APIs accept idempotency keys; error responses are structured. WebSocket progress is advisory; clients reconnect using persisted event sequence and REST replay. Artifact access uses authorized IDs, never arbitrary paths.
+
+## 8. Proposed repository layout
+
+```text
+backend/
+  qaforge/
+    domain/  explorer/  graph/  generator/  policy/
+    browser/  oracle/  reproduction/  orchestration/
+    storage/  reporting/  api/
+  tests/
+frontend/
+  src/
+  tests/
+demo/                 # controlled target with deliberate defects
+tests/e2e/            # full stack acceptance
+infra/                # deployment config
+docs/
+.github/workflows/
+compose.yaml
+```
+
+This layout is proposed; create only directories that contain working code in each milestone. Dependency versions and lockfiles are selected and verified at implementation time. Start with Chromium; expand browsers after the core flow is reliable.
+
+## 9. Deployment and scaling
+
+Local Compose: dashboard/API, worker, PostgreSQL, Redis, demo and private artifact volume. Bind control plane to loopback by default. Dedicated isolated browser worker with no Docker socket or host secrets. Network policy denies arbitrary egress; demo access requires explicit isolated development policy. Production deployment requires authentication, tenant isolation, quotas, TLS, backups and hardened egress before exposure. Scale workers independently when measured; no public SaaS claim before multi-tenant validation.
+
+See [requirements](REQUIREMENTS.md), [security](SECURITY.md), [validation](VALIDATION_PLAN.md) and [implementation plan](IMPLEMENTATION_PLAN.md).
