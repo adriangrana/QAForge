@@ -1,0 +1,137 @@
+"""M1 slice: PostgreSQL storage for trusted, completed M0 fixture reports."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import sys
+from pathlib import Path
+from uuid import UUID, uuid4
+
+import psycopg
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+
+MAX_REPORT_BYTES = 512 * 1024
+ORIGIN = "http://qaforge-demo.invalid"
+URLS = {ORIGIN + path for path in ("/", "/catalog", "/status", "/broken")}
+
+
+def connect():
+    return psycopg.connect(
+        host=os.environ["QAFORGE_DB_HOST"], dbname=os.environ["QAFORGE_DB_NAME"],
+        user=os.environ["QAFORGE_DB_USER"], password=os.environ["QAFORGE_DB_PASSWORD"],
+        connect_timeout=5, row_factory=dict_row,
+        options="-c statement_timeout=5000",
+    )
+
+
+def migrate() -> None:
+    with connect() as conn:
+        conn.execute("SELECT pg_advisory_xact_lock(716391)")
+        conn.execute("CREATE TABLE IF NOT EXISTS qaforge_migrations (version integer PRIMARY KEY)")
+        versions = {r["version"] for r in conn.execute("SELECT version FROM qaforge_migrations")}
+        if versions - {1}:
+            raise RuntimeError("Unsupported database schema version")
+        if 1 not in versions:
+            sql = (Path(__file__).parent / "migrations" / "001_runs.sql").read_text()
+            conn.execute(sql)
+            conn.execute("INSERT INTO qaforge_migrations (version) VALUES (1)")
+
+
+def validate_report(report: dict) -> bool:
+    """Trusted local importer only, not a general upload/redaction interface."""
+    if not isinstance(report, dict):
+        raise ValueError("Expected report object")
+    supervisor, worker = report.get("supervisor"), report.get("worker")
+    if not isinstance(supervisor, dict) or not isinstance(worker, dict):
+        raise ValueError("Expected supervised fixture envelope")
+    if (supervisor.get("status") != "completed" or supervisor.get("returncode") != 0
+            or worker.get("fixture") != "http-demo-v1" or worker.get("status") != "completed"
+            or worker.get("sandbox_requested") is not True):
+        raise ValueError("Only completed sandboxed M0 fixture runs are supported")
+    defective = worker.get("defective")
+    if type(defective) is not bool:
+        raise ValueError("Missing fixture mode")
+    states, edges, findings = (worker.get(k) for k in ("states", "transitions", "findings"))
+    if not all(isinstance(value, list) for value in (states, edges, findings)):
+        raise ValueError("Missing graph or findings")
+    if len(states) != 4 or len(edges) != 7:
+        raise ValueError("Unexpected M0 fixture graph")
+    if not all(isinstance(s, dict) and isinstance(s.get("id"), str)
+               and s.get("url") in URLS for s in states):
+        raise ValueError("Invalid fixture states")
+    ids = {s["id"] for s in states}
+    if len(ids) != 4 or {s["url"] for s in states} != URLS:
+        raise ValueError("Duplicate fixture states")
+    if not all(isinstance(e, dict) and e.get("from") in ids and e.get("to") in ids
+               and e.get("kind") == "verified_click" for e in edges):
+        raise ValueError("Invalid fixture transitions")
+    if len(findings) != (2 if defective else 0):
+        raise ValueError("Unexpected fixture findings")
+    if not all(isinstance(f, dict) and f.get("url") in URLS and f.get("state_id") in ids
+               and f.get("classification") == "confirmed" for f in findings):
+        raise ValueError("Invalid fixture finding")
+    return defective
+
+
+def import_report(run_id: UUID, report: dict) -> None:
+    defective = validate_report(report)
+    canonical = json.dumps(report, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    if len(canonical.encode()) > MAX_REPORT_BYTES:
+        raise ValueError("Report too large")
+    digest = hashlib.sha256(canonical.encode()).hexdigest()
+    with connect() as conn:
+        conn.execute(
+            """INSERT INTO fixture_runs (id, report_sha256, defective, report)
+               VALUES (%s, %s, %s, %s) ON CONFLICT (id) DO NOTHING""",
+            (run_id, digest, defective, Jsonb(report)),
+        )
+        existing = conn.execute(
+            "SELECT report_sha256 FROM fixture_runs WHERE id = %s", (run_id,)
+        ).fetchone()
+        if existing["report_sha256"] != digest:
+            raise ValueError("Run ID already exists with different content")
+
+
+def list_runs(limit: int) -> list[dict]:
+    with connect() as conn:
+        return conn.execute(
+            """SELECT id, imported_at, defective, report_sha256,
+                      report->'worker'->>'status' AS status,
+                      jsonb_array_length(report->'worker'->'states') AS state_count,
+                      jsonb_array_length(report->'worker'->'findings') AS finding_count
+               FROM fixture_runs ORDER BY imported_at DESC, id DESC LIMIT %s""",
+            (limit,),
+        ).fetchall()
+
+
+def get_run(run_id: UUID) -> dict | None:
+    with connect() as conn:
+        return conn.execute(
+            "SELECT id, imported_at, defective, report_sha256, report FROM fixture_runs WHERE id = %s",
+            (run_id,),
+        ).fetchone()
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--run-id", type=UUID, default=None)
+    args = parser.parse_args()
+    run_id = args.run_id or uuid4()
+    try:
+        raw = sys.stdin.buffer.read(MAX_REPORT_BYTES + 1)
+        if len(raw) > MAX_REPORT_BYTES:
+            raise ValueError("Report too large")
+        report = json.loads(raw.decode("utf-8-sig"))
+        import_report(run_id, report)
+    except (ValueError, TypeError, psycopg.Error):
+        print("Fixture import rejected or database unavailable", file=sys.stderr)
+        return 2
+    print(str(run_id))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
