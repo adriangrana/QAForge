@@ -4,7 +4,7 @@
 
 QAForge is a local-first autonomous QA platform that explores web applications, observes their state, detects reproducible technical defects and preserves evidence using deterministic algorithms. It requires no AI provider, model API keys or token billing at runtime.
 
-> **Development status — M1 in progress.** M0 passed 38 local Docker tests. The M1 dashboard, durable lifecycle, persistence, authenticated PNG previews and graph increment passed the local acceptance gate (59 checks, maintainer confirmation; latest detailed log not supplied). Individual TypeScript regression export passed the 60-check local acceptance gate. Focused replay and its dispatcher warning regression gate passed 98 local acceptance checks (maintainer-reported). Persisted browser activity passed the 117-check gate as reported by the maintainer. Configurable execution budgets passed the 143-check local gate. Persistent fixture projects and scoped history passed the 159-check local gate. Deterministic form generation and a third contract oracle passed the 179-check local gate. Form-specific Playwright export passed the expanded 179-check local gate. Focused form replay passed 197 local script checks as reported by the maintainer. Form-specific PNG evidence is implemented and awaiting local validation. Only the controlled demo is supported; external targets remain disabled. No release yet.
+> **Development status — M1 in progress.** M0 passed 38 local Docker tests. The M1 dashboard, durable lifecycle, persistence, authenticated PNG previews and graph increment passed the local acceptance gate (59 checks, maintainer confirmation; latest detailed log not supplied). Individual TypeScript regression export passed the 60-check local acceptance gate. Focused replay and its dispatcher warning regression gate passed 98 local acceptance checks (maintainer-reported). Persisted browser activity passed the 117-check gate as reported by the maintainer. Configurable execution budgets passed the 143-check local gate. Persistent fixture projects and scoped history passed the 159-check local gate. Deterministic form generation and a third contract oracle passed the 179-check local gate. Form-specific Playwright export passed the expanded 179-check local gate. Focused form replay passed 197 local script checks as reported by the maintainer. Form-specific PNG evidence passed 202 local checks as reported by the maintainer. M1 remains open: the maintainer rejected the current prototype UI, and the integral technical and product acceptance gates remain pending. Only the controlled demo is supported; external targets remain disabled. No release yet.
 
 ## Quick start
 
@@ -75,7 +75,8 @@ Defective mode contains a seeded HTTP 404 and JavaScript initialization error. E
 | Deterministic form generation and HTTP contract oracle | Validated (179-check gate) |
 | Form-specific Playwright regression export | Validated (179-check gate, full log) |
 | Focused form replay | Validated (197-check gate) |
-| Form-specific PNG evidence | Implemented; validation pending |
+| Form-specific PNG evidence | Validated (202-check gate) |
+| Professional product UI/UX redesign | Release blocker; maintainer review required |
 | Authorized external targets, scheduled regression, integrations | Planned |
 
 ## Implemented architecture
@@ -120,7 +121,7 @@ If 18081 is occupied, append `-Port 18082` (or another free port) to the PowerSh
 
 The script builds images, reruns the 38 M0 tests, creates a disposable Compose project, checks real fixture execution, persistence, authentication, job lifecycle, evidence integrity and UI behavior, then removes only its own test containers and volume. Local exported reports remain under `artifacts/`.
 
-Latest reported M1 gate: **197 checks passed** (maintainer summary). The last detailed log was 179 checks at `95ad46e`. New form evidence gate expects **202 script checks** and 55 pytest cases. The earlier Node driver EPIPE during deliberate one-second deadline cleanup remains tracked; the deadline and queue checks passed. See [M1 validation](docs/M1_VALIDATION.md).
+Latest reported M1 gate: **202 checks passed** (maintainer summary; exact checkout and timings not supplied). The last detailed log was 179 checks at `95ad46e`. See the [M1 acceptance audit](docs/M1_ACCEPTANCE_AUDIT.md) for technical gaps and the mandatory product UI review. No release candidate yet.
 
 The standalone M0 gate is also available:
 
