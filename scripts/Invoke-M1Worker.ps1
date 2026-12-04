@@ -28,54 +28,7 @@ try {
     elseif ($job.mode -ne 'defective') { throw "Unknown fixture mode" }
     if ($null -ne $job.replay_plan) {
         foreach ($step in $job.replay_plan.path) {
-            if ($step -notmatch '^http://qaforge-demo\.invalid/(catalog|status|broken)?
-    if ($LASTEXITCODE -ne 0) { throw "Browser container startup failed; inspect before recovery" }
-    $created = $true
-    $deadline = [DateTime]::UtcNow.AddSeconds(65)
-    while ($true) {
-        $state = Invoke-RestMethod -Uri "$base/jobs/$id" -Headers $headers -TimeoutSec 5
-        if ($state.status -ne 'running') { break }
-        $info = & docker.exe inspect --format '{{json .State}}' $container
-        if ($LASTEXITCODE -ne 0) { throw "Container inspection failed" }
-        $info = $info | ConvertFrom-Json
-        if (-not $info.Running) {
-            if ($info.ExitCode -eq 0) {
-                New-Item -ItemType Directory -Path $folder -Force | Out-Null
-                & docker.exe cp "$($container):/tmp/export/." $folder
-                if ($LASTEXITCODE -ne 0) { throw "Report export failed" }
-                $report = Get-Content -Raw -LiteralPath (Join-Path $folder 'report.json')
-            }
-            break
-        }
-        if ([DateTime]::UtcNow -ge $deadline) { throw "Dispatcher deadline exceeded" }
-        Start-Sleep -Milliseconds 250
-    }
-}
-finally {
-    if ($created) {
-        & docker.exe rm -f $container | Out-Null
-        $removed = $LASTEXITCODE -eq 0
-    }
-    # Do not release the active lease if container removal cannot be established.
-    if ($removed) {
-        if ($null -eq $report) {
-            & docker.exe @compose exec -T api python -m qaforge.m1_jobs finish $id $token --stopped --failed
-        } else {
-            $report | & docker.exe @compose exec -T api python -m qaforge.m1_jobs finish $id $token --stopped
-        }
-        if ($LASTEXITCODE -ne 0) { throw "Job completion rejected; inspect job status" }
-        if ($null -ne $report) {
-            $final = Invoke-RestMethod -Uri "$base/jobs/$id" -Headers $headers -TimeoutSec 5
-            if ($final.status -eq 'completed' -and $null -eq $job.replay_plan) {
-                try { & ./scripts/Import-M1Evidence.ps1 -Project $Project -RunId $id -Folder $folder }
-                catch { Write-Warning "Report saved, evidence import failed; local PNG files retained at $folder" }
-            }
-        }
-    } else {
-        Write-Warning "Container cleanup unverified. Lease will expire and block dispatch; inspect $container before operator recovery."
-    }
-}
-) { throw 'Invalid replay step' }
+            if ($step -cnotin @('http://qaforge-demo.invalid/','http://qaforge-demo.invalid/catalog','http://qaforge-demo.invalid/status','http://qaforge-demo.invalid/broken')) { throw 'Invalid replay step' }
             $workerArgs += @('--replay-step', [string]$step)
         }
     }
