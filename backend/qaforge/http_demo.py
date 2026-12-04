@@ -224,7 +224,7 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
                                 else:
                                     report["denials"].append({"source": "action", "reason": "outside fixture allowlist"})
                         if forms:
-                            run_forms(browser, report, max_requests, step, check, emit, replay_case=form_replay)
+                            run_forms(browser, report, max_requests, step, check, emit, replay_case=form_replay, evidence_dir=evidence_dir)
                     finally:
                         browser.close()
             finally:
