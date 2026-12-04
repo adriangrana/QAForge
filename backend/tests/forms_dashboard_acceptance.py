@@ -47,6 +47,39 @@ def test_forms_dashboard():
                 expect(page.get_by_test_id("form-suite").get_by_role("row").filter(has_text="conflict")).to_contain_text("409")
                 expect(page.get_by_test_id("robot-activity")).to_contain_text("Form response observed")
             page.locator('[data-job-id="'+defective["id"]+'"]').click()
+            import hashlib
+
+            suite = get("/runs/"+defective["id"]+"/forms")["suite"]
+            case = next(c for c in suite["cases"] if c["id"] == "at-min")
+            assert len(case["evidence"]) == 1 and case["evidence_omission"] is None
+            evidence = case["evidence"][0]
+            assert evidence["replay"] == 2
+            digest = evidence["sha256"]
+            evidence_url = base+"/api/v1/runs/"+defective["id"]+"/evidence/"+digest
+            with urlopen(Request(evidence_url, headers=headers), timeout=10) as response:
+                assert response.headers["Content-Type"] == "image/png"
+                assert response.headers["Cache-Control"] == "no-store"
+                png = response.read()
+            assert png.startswith(bytes.fromhex("89504e470d0a1a0a"))
+            assert len(png) == evidence["bytes"]
+            assert hashlib.sha256(png).hexdigest() == digest
+            with pytest.raises(HTTPError) as denied_image:
+                urlopen(evidence_url, timeout=10)
+            assert denied_image.value.code == 401
+            with pytest.raises(HTTPError) as wrong_run:
+                urlopen(Request(base+"/api/v1/runs/"+clean["id"]+"/evidence/"+digest,
+                                headers=headers), timeout=10)
+            assert wrong_run.value.code == 404
+            assert all(not c.get("evidence") for c in get("/runs/"+clean["id"]+"/forms")["suite"]["cases"])
+            page.get_by_text("Form evidence", exact=True).click()
+            preview = page.get_by_test_id("form-evidence")
+            image = preview.get_by_test_id("evidence-image")
+            expect(image).to_be_visible()
+            expect(image).to_have_js_property("complete", True)
+            assert image.evaluate("(img) => img.naturalWidth > 0")
+            with page.expect_download() as downloaded_png:
+                preview.get_by_role("link", name="Download PNG").click()
+            assert downloaded_png.value.path().read_bytes() == png
             button = page.get_by_role("button", name="Export form Playwright test", exact=True)
             expect(button).to_have_count(1)
             with page.expect_download() as downloaded:
