@@ -2,7 +2,7 @@
 
 ## Current baseline — 2026-12-04
 
-Status: **M1 first increment implemented, pending local acceptance.** M0 functional acceptance (38 tests, maintainer-reported) reviewed and approved to proceed. No release or merge.
+Status: **M1 persistence/API slice validated; durable lifecycle and host dispatcher implemented, pending local acceptance.** M0 functional acceptance (38 tests, maintainer-reported) reviewed and approved to proceed. No release or merge.
 
 Existing repository baseline: initial commit `c29ac720d1b996bafc6b45fbf69b5e270865bca7`, README and MIT license. Preserve the license.
 
@@ -18,14 +18,14 @@ Existing repository baseline: initial commit `c29ac720d1b996bafc6b45fbf69b5e2708
 | Milestone | Status | Evidence |
 | --- | --- | --- |
 | M0 CLI autonomous demo | Functional gate passed — reviewed | I |
-| M1 local MVP dashboard | First persistence/API slice implemented; validation pending | D |
+| M1 local MVP dashboard | Persistence/API passed; lifecycle slice pending validation | D |
 | M2 staging / regression | Not started | D |
 | M3 continuous testing / integrations | Not started | D |
 | M4 production readiness | Not started | D |
 
 ### Next action
 
-Run the first M1 acceptance script described in [M1 validation](M1_VALIDATION.md). Keep external targets disabled and use maintainer local Docker validation; no automatic feature-branch CI. Do not start automatic run scheduling or dashboard work until the storage/API slice passes.
+Run the extended local acceptance script in [M1 validation](M1_VALIDATION.md). The first persistence/API slice passed 38 M0 tests and 26 M1 checks. Validate lifecycle, events, lease recovery and host dispatch before Redis/Celery and dashboard. Keep external targets disabled and feature-branch CI off.
 
 ### Open design decisions / limits
 
@@ -115,6 +115,16 @@ Run the first M1 acceptance script described in [M1 validation](M1_VALIDATION.md
 - FastAPI, Uvicorn and psycopg direct version pins selected from published package versions; dependency installation, transitive/hash locking and runtime compatibility are pending local build. Docker, PowerShell and psycopg are unavailable in the agent environment; no M1 execution or passing test claim. No GitHub Actions requested.
 - Limitations: no API start/cancel, project/user isolation, event stream, Redis/Celery, API artifact serving, frontend or automatic report transfer yet. Local CLI import trusts the operator and validates basic fixture shape, not general untrusted report redaction. PostgreSQL uses a local development owner role; dedicated least-privilege roles pending. Engineering backlog from M0 remains visible.
 - Next: maintainer executes the PowerShell acceptance script; correct actual failures, then build durable run lifecycle and isolated worker dispatch.
+
+## M1 checkpoint — persistence validated; durable lifecycle implemented
+
+- Maintainer reported successful local Test-M1.ps1: 28 regression tests (11.74s), 4 HTTP acceptance (6.27s), 6 isolated acceptance (9.77s), plus all 26 M1 checks. Both images built and API/database healthy. Real defective and clean runs persisted (2 and 0 findings respectively), screenshots matched hashes, authentication and invalid/conflicting imports rejected, results survived container recreation. Disposable Compose resources removed; local artifacts retained. M1 evidence is maintainer-reported fixture integration, not production acceptance.
+- Migration 002 adds durable fixture job states, monotonic events, idempotency keys, one active worker and fixed 120-second leases. PostgreSQL transactions/advisory locks serialize lifecycle transitions. Expired leases fail closed and block new dispatch until trusted operator verifies container removal. No automatic retry of uncertain jobs.
+- Added authenticated job start/list/detail/cancel/events endpoints and trusted CLI claim/finish/recover. Completed job reports and final event commit in one transaction. Existing imported report API retained separately; job IDs map to report IDs on success.
+- Added scripts/Invoke-M1Worker.ps1: one-job trusted host dispatcher, no Docker socket in API or worker; browser runs in separate network-none container with previous privilege and resource restrictions. Polls job state; removes container before acknowledging completion/cancellation. Actual PNGs remain in host artifacts. It does not expose arbitrary target or commands over HTTP.
+- Extended Test-M1.ps1 with job lifecycle checks, two real dispatched browser runs, event replay, idempotency, cancellation state controls, lease expiry/recovery, and service recreation. Cancellation state control does not launch a browser; actual M0 browser cancellation was already validated. New M1 checks are unexecuted; no Actions run requested.
+- Limitations: fixed demo and single local operator, manual host dispatcher invocation (no background service, Redis/Celery or dashboard yet), fixed lease without heartbeat, recovery is manual and trusts operator cleanup verification, no API artifact serving. Full project scopes and production roles remain pending. No new dependencies introduced.
+- Next: maintainer reruns Test-M1.ps1. Address actual failures before next increment.
 
 ## Handoff template (append at each functional checkpoint)
 
