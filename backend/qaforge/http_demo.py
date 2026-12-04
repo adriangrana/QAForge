@@ -84,7 +84,21 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
         check()
         context = browser.new_context(service_workers="block", accept_downloads=False)
         try:
-            context.route("**/*", lambda route: guard_request(route, report, max_requests))
+            semantic_active = False
+            semantic_request_attempted = False
+
+            def route_guard(route):
+                nonlocal semantic_request_attempted
+                if semantic_active:
+                    semantic_request_attempted = True
+                    if report["requests"] < max_requests:
+                        report["requests"] += 1
+                        report["denials"].append({"source": "request", "reason": "semantic action is network-free"})
+                    route.abort()
+                else:
+                    guard_request(route, report, max_requests)
+
+            context.route("**/*", route_guard)
             context.route_web_socket("**/*", lambda ws: ws.close())
             page = context.new_page()
             errors = []
@@ -129,10 +143,17 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
             if on_state is not None and on_state(state) and page.url == DIALOG_URL:
                 if len(report["states"]) >= max_states:
                     raise StopRun("budget_exhausted")
-                modal = inspect_dialog(page, state, responses, errors, step, check, emit)
+                semantic_active = True
+
+                def semantic_check():
+                    check()
+                    if semantic_request_attempted:
+                        raise RuntimeError("Unexpected semantic action request")
+
+                modal = inspect_dialog(page, state, responses, errors, step, semantic_check, emit)
                 report["states"].append(modal)
                 report["transitions"].append(transition(state, modal))
-                emit("state_discovered", url=modal["url"], http_status=modal["status"])
+                emit("state_discovered", url=modal["url"])
             image = None
             omission = None
             if capture_state is not None and state == capture_state:
