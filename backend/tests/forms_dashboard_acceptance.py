@@ -38,15 +38,19 @@ def test_forms_dashboard():
             page.get_by_label("Operator token").fill(token)
             page.get_by_role("button", name="Connect", exact=True).click()
             page.get_by_label("Project", exact=True).select_option(project["id"])
+            page.get_by_role("navigation", name="Main navigation").get_by_role("button", name="Projects").click()
             expect(page.get_by_test_id("project-scope")).to_contain_text("Authorized stateless POST: /form-submit")
+            page.get_by_role("navigation", name="Main navigation").get_by_role("button", name="Test runs").click()
             for job, count, summary in [(defective, "3", "6 cases · 5 passed · 1 confirmed defects"),
                                         (clean, "0", "6 cases · 6 passed · 0 confirmed defects")]:
                 page.locator('[data-job-id="'+job["id"]+'"]').click()
+                expect(page.get_by_test_id("robot-activity")).to_contain_text("Form response observed")
+                page.get_by_role("button", name="Findings & tests", exact=True).click()
                 expect(page.get_by_test_id("finding-count")).to_have_text(count)
                 expect(page.get_by_test_id("form-summary")).to_contain_text(summary)
                 expect(page.get_by_test_id("form-suite").get_by_role("row").filter(has_text="conflict")).to_contain_text("409")
-                expect(page.get_by_test_id("robot-activity")).to_contain_text("Form response observed")
             page.locator('[data-job-id="'+defective["id"]+'"]').click()
+            page.get_by_role("button", name="Findings & tests", exact=True).click()
             import hashlib
 
             suite = get("/runs/"+defective["id"]+"/forms")["suite"]
@@ -110,6 +114,7 @@ def test_forms_dashboard():
             assert len(replay_jobs) == 2
             for j in replay_jobs:
                 page.locator('[data-job-id="'+j["id"]+'"]').click()
+                page.get_by_role("button", name="Replay result", exact=True).click()
                 expected = "reproduced" if j["mode"] == "defective" else "not_observed"
                 expect(page.get_by_test_id("replay-outcome")).to_have_text(expected)
                 expect(page.get_by_test_id("form-replay-case")).to_contain_text("Expected HTTP 200")
@@ -127,6 +132,7 @@ def test_forms_dashboard():
                     post(path, body, authenticated=auth)
                 assert rejected.value.code == code
             page.locator('[data-job-id="'+defective["id"]+'"]').click()
+            page.get_by_role("button", name="Findings & tests", exact=True).click()
             page.get_by_label("Replay form fixture", exact=True).select_option("clean")
             page.get_by_role("button", name="Replay form finding", exact=True).click()
             expect(page.get_by_test_id("job-status")).to_have_text("queued")
