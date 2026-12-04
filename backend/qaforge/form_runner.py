@@ -109,6 +109,8 @@ def run_forms(browser, report, max_requests, step, check, emit, replay_case=None
                 try:
                     if approved_evidence_document(page, response.status):
                         image = page.screenshot(timeout=min(1000, timeout), animations="disabled")
+                    else:
+                        image = b""
                 except PlaywrightError:
                     pass
                 check()
@@ -148,7 +150,8 @@ def run_forms(browser, report, max_requests, step, check, emit, replay_case=None
         if result["classification"] == "confirmed":
             emit("form_finding_confirmed", url=submit_url, http_status=observed)
             result["evidence_omission"] = ("evidence directory not requested" if evidence_dir is None
-                else "form evidence limit reached" if captured else "fixture screenshot capture failed")
+                else "form evidence limit reached" if captured else
+                "unapproved evidence document omitted" if image == b"" else "fixture screenshot capture failed")
             if image is not None and image.startswith(b"\x89PNG\r\n\x1a\n") and 8 <= len(image) <= 524288:
                 root = Path(evidence_dir)
                 root.mkdir(parents=True, exist_ok=True)
