@@ -1,6 +1,6 @@
 # M1 — first vertical slice: persistent fixture results
 
-Status: initial persistence/API and lifecycle slices validated by maintainer; dashboard increment pending local acceptance. M0 functional reference gate passed (38 tests). No dashboard or release.
+Status: initial persistence/API, lifecycle and dashboard validated by maintainer (55 checks). Authenticated PNG delivery and interactive graph increment awaiting local acceptance. M0 functional reference gate passed (38 tests). No release.
 
 ## Local acceptance (Windows PowerShell / Docker Desktop)
 
@@ -12,7 +12,7 @@ From repository root on `feature/m1-local-mvp`, with Docker Desktop running and 
 
 The script uses port 18080 on 127.0.0.1; it must be free. It generates random temporary credentials in the process environment, builds both images, runs the existing 38 M0 tests, and starts an isolated test Compose project with its own PostgreSQL volume. Browser containers are separate, non-root, sandboxed and run with --network none. Each executes the actual M0 supervisor in clean or defective mode. The script copies the resulting real reports and PNGs into gitignored artifacts/, imports the reports via the trusted operator CLI and queries the real API. It verifies authenticated and unauthenticated responses, graph and findings, exported PNG hashes, import idempotency/conflict handling, invalid report rejection and persistence after both service containers are recreated without deleting the database volume. The disposable test project and its volume are removed in finally; local exported artifacts remain.
 
-First slice local result: 38 M0 tests and 26 M1 checks passed; image builds and PostgreSQL/API recreation succeeded. The extended lifecycle tests described below have not yet been executed. The script needs local Docker and PowerShell; neither is available to the agent. Direct package versions are pinned; transitive versions and image digests are not locked. Installation requires network access to package/image registries during build, not browser execution.
+First slice local result: 38 M0 tests and 26 M1 checks passed; image builds and PostgreSQL/API recreation succeeded. Later checkpoints below record subsequent successful lifecycle and dashboard validation. The script needs local Docker and PowerShell; neither is available to the agent. Direct package versions are pinned; transitive versions and image digests are not locked. Installation requires network access to package/image registries during build, not browser execution.
 
 ## API (all data routes require Bearer token)
 
@@ -24,9 +24,9 @@ First slice local result: 38 M0 tests and 26 M1 checks passed; image builds and 
 
 PostgreSQL JSONB is the first durable source of truth; migration 001 is applied transactionally on API startup. The CLI accepts only a bounded, completed sandbox-requested M0 fixture envelope from trusted local operator stdin. A UUID identifies a run; same UUID/same report is idempotent, same UUID/different content is rejected. This is not a public upload feature or arbitrary report sanitizer. No API route accepts paths or external URLs, starts browsers, or serves files. Evidence metadata is in PostgreSQL, actual PNGs remain in the local export folder. The database is not published to the host and the API is mapped only to loopback. Development credentials and owner role are not production authentication/RBAC.
 
-## Next increment
+## Historical first-increment follow-up
 
-After local acceptance: durable project/run state transitions, explicit queued/running/cancel states and isolated worker dispatch. Later add Redis/Celery, event replay, authenticated artifact storage, React UI and deterministic form generation. Preserve the M0 network isolation; do not attach browsers to the control-plane/database network.
+At that checkpoint, the proposed next steps were: durable project/run state transitions, explicit queued/running/cancel states and isolated worker dispatch. Later add Redis/Celery, event replay, authenticated artifact storage, React UI and deterministic form generation. Preserve the M0 network isolation; do not attach browsers to the control-plane/database network.
 
 
 ## Second increment — durable jobs and isolated dispatcher
@@ -60,3 +60,43 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Start-M1.ps1
 Open http://127.0.0.1:18080/ and use the token printed in the terminal. Keep the terminal open; the foreground host dispatcher polls the durable queue and starts the isolated browser for fixed fixture jobs. Stop with Ctrl+C; the local database volume is retained. The test script and local launcher use the same port: stop one before running the other. The launcher saves generated development credentials in gitignored artifacts/m1-local/local-config.json (plaintext local configuration; do not share or commit; keep it with the matching database volume). Run only one launcher for this local project. No credential persistence in browser storage; reconnect after refresh.
 
 The UI currently polls REST, with event cursor replay, not WebSocket streaming. Evidence files remain local; the UI exposes their metadata only. Real form testing, project management, regression export and production-grade job transport are not implemented. If dispatcher interruption leaves an unresolved lease, use the previously documented manual recovery after verifying container removal.
+
+
+## Fourth increment — authenticated evidence and interactive graph
+
+### Validation baseline
+
+The previous local run finished with **55 checks passed**, including **1 passed in 4.27s** for the explicit dashboard pytest suite. The manual review also produced 4 states / 7 transitions / 2 confirmed findings in Defective mode and 4 / 7 / 0 in Clean mode. These results validate the previous dashboard, not the new image/graph code.
+
+### Current gate
+
+Stop the foreground launcher first (Ctrl+C) and run from Git Bash:
+
+```bash
+git pull
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1.ps1
+```
+
+Expected, pending validation: 28 regression + 4 HTTP + 6 isolation/cleanup M0 tests, then 59 M1 script checks. The explicit dashboard acceptance suite now contains two pytest tests. The 59 count includes that suite as one script check, not as two extra script checks. The gate tests valid clean/defective evidence imports, rejects unreferenced and corrupted bytes, verifies actual PNG signatures, sizes and hashes, checks 401 without authentication and 404 for wrong run/hash, displays images and selects graph nodes. The test data is disposable; the persistent local workspace is not deleted.
+
+### Screenshot storage and delivery
+
+Migration 003 stores PNG bytes in PostgreSQL table fixture_evidence, associated with a persisted run UUID and SHA-256 digest. The trusted local importer accepts a complete evidence bundle through stdin only, limited to two fixture PNGs, 512 KiB each, and 2 MiB encoded bundle. The host checks expected filename structure and size; the Python importer checks association with the report, PNG signature, declared byte count and hash. These checks are fixture integrity controls, not a general untrusted-image sanitizer.
+
+Authenticated route: GET /api/v1/runs/{run_id}/evidence/{digest}. Responses are image/png with no-store and nosniff headers; missing, invalid or wrongly associated hashes return 404. The route never reads arbitrary filesystem paths. The API checks stored bytes against the digest before returning them.
+
+Evidence ingestion follows report completion in a separate transaction. There may be a short interval before images are available, or a permanent absence if ingestion fails. The dispatcher retains the original files; use Retry image in the dashboard. No automatic backfill or retention policy is implemented.
+
+For a trusted operator recovering an older local report, with the original folder intact, the local Compose project running and its original environment configured, the existing importer can be invoked in PowerShell:
+
+```powershell
+.\scripts\Import-M1Evidence.ps1 -Project qaforge-m1-local -RunId <run-uuid> -Folder <original-run-folder>
+```
+
+Replace placeholders with the actual run UUID and folder (normally artifacts/m1-local/<run-uuid>). Do not import unrelated reports or external screenshots. The safer routine visual review is to start a new Defective job; it will generate and ingest fresh evidence. Old reports remain readable without previews.
+
+### Manual visual review
+
+Run Start-M1.ps1 as previously documented, connect using the existing token, and create a new Defective job. Confirm two findings, expand their reproduction/evidence sections, check both actual PNG previews and download one. Select Resource in the graph: the detail should show HTTP 404 and two connected transitions; Reset selection should restore all seven transitions. Clean mode should still have no findings.
+
+No GitHub Actions are used for this increment. Await the maintainer's actual local results before marking it validated.
