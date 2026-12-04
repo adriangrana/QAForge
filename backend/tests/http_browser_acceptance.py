@@ -170,3 +170,21 @@ def test_unapproved_semantic_control_is_not_clicked(monkeypatch, alteration):
     assert not any("semantic" in s for s in result["states"])
     assert not any(t["kind"] == "verified_semantic_click" for t in result["transitions"])
 
+
+
+def test_rate_exhaustion_is_not_a_confirmed_application_defect(monkeypatch, tmp_path):
+    from qaforge import http_fixture
+
+    monkeypatch.setattr(http_fixture, "RATE_PER_SECOND", 0)
+    monkeypatch.setattr(http_fixture, "RATE_BURST", 1)
+    events = []
+    report = run_http_demo(defective=False, evidence_dir=tmp_path, activity_sink=events.append)
+    assert report["status"] == "budget_exhausted", report
+    assert report["transport_audit"]["rate_denied"] >= 1
+    assert report["transport_audit"]["accepted"] == 1
+    assert report["findings"] == []
+    assert not list(tmp_path.rglob("*.png"))
+    assert not report["frontier"]["navigation_complete"]
+    assert events[-1]["status"] == "budget_exhausted"
+    assert not any(e["kind"] == "finding_confirmed" or e.get("status") == "completed" for e in events)
+    assert not any(e.get("http_status") == 429 for e in events)
