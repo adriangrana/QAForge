@@ -1,6 +1,6 @@
 # M1 — first vertical slice: persistent fixture results
 
-Status: initial persistence/API, lifecycle, dashboard, PNG previews and graph validated by maintainer (59 expected script checks, all reported passed). TypeScript regression export passed 60 local script checks as reported; focused replay and warning regression gate passed 98 checks as reported; persisted browser activity passed the 117-check gate as reported; configurable budgets passed 143 checks; persistent fixture projects passed 159 checks; deterministic form generation and the third oracle passed 179 checks; form regression export passed the expanded 179-check gate; focused form replay awaits local acceptance. M0 functional reference gate passed (38 tests). No release.
+Status: initial persistence/API, lifecycle, dashboard, PNG previews and graph validated by maintainer (59 expected script checks, all reported passed). TypeScript regression export passed 60 local script checks as reported; focused replay and warning regression gate passed 98 checks as reported; persisted browser activity passed the 117-check gate as reported; configurable budgets passed 143 checks; persistent fixture projects passed 159 checks; deterministic form generation and the third oracle passed 179 checks; form regression export passed the expanded 179-check gate; focused form replay passed 197 checks as reported; form screenshot evidence awaits local acceptance. M0 functional reference gate passed (38 tests). No release.
 
 ## Local acceptance (Windows PowerShell / Docker Desktop)
 
@@ -212,3 +212,16 @@ Confirmed form cases now expose Replay form finding. The dedicated authenticated
 Run Test-M1.ps1 after git pull. Expected 197 script checks (179 + 18) and the existing 54 pytest cases with expanded form-dashboard acceptance. Real replay jobs must complete with HTTP 500/500 in Defective and 200/200 in Clean, preserve source association and history, and survive service recreation. UI acceptance verifies results, queues/cancels a form replay and checks API auth and invalid scope rejection. New gate not executed by agent. No GitHub Actions.
 
 Manual review: restart launcher, open a confirmed at-min form case, choose Defective then Replay form finding; expect reproduced. Repeat Clean; expect not_observed. PNG capture for form findings is still pending.
+
+
+## Thirteenth increment — form screenshot evidence
+
+Maintainer supplied "M1 acceptance: 197 checks passed." Detailed output not supplied. Earlier EPIPE shutdown diagnostics remain open.
+
+New full form-enabled runs capture the actual loaded synthetic form response during the second matching-status replay. PNG evidence is retained only for confirmed cases, at most one form PNG per run and 512 KiB per image. The response page displays the actual HTTP status without echoing input values. The report includes metadata or an explicit omission reason. Legacy reports without form evidence remain valid. Focused form replay jobs do not capture new screenshots.
+
+The existing fixture_evidence storage and authenticated GET /api/v1/runs/{run_id}/evidence/{digest} are reused. The trusted local importer now verifies the complete combined bundle (maximum three images, 3 MiB encoded input). The form metadata validator rejects unconfirmed evidence, malformed paths/digests, wrong replay index and oversized images. No database migration or arbitrary filesystem access over HTTP.
+
+Run Test-M1.ps1 after git pull. Expected 202 script checks (197 + 5), 55 pytest cases (form-policy suite expanded to five). Checks cover real PNG metadata, local SHA-256 and length, missing form image rejection, complete bundle reimport, no clean-case evidence, legacy metadata compatibility and authenticated byte-identical retrieval/download from the actual dashboard after service recreation. Pending local execution; no GitHub Actions.
+
+Manual review: restart launcher, open the form-enabled project and run a new Defective exploration. Expand Form evidence in the at-min case; expect a real screenshot showing HTTP 500 and a Download PNG link. Clean runs have no defect PNGs. Old reports are not backfilled.
