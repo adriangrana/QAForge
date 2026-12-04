@@ -32,12 +32,14 @@ def migrate() -> None:
         conn.execute("SELECT pg_advisory_xact_lock(716391)")
         conn.execute("CREATE TABLE IF NOT EXISTS qaforge_migrations (version integer PRIMARY KEY)")
         versions = {r["version"] for r in conn.execute("SELECT version FROM qaforge_migrations")}
-        if versions - {1}:
+        migrations = {1: "001_runs.sql", 2: "002_jobs.sql"}
+        if versions not in (set(), {1}, {1, 2}):
             raise RuntimeError("Unsupported database schema version")
-        if 1 not in versions:
-            sql = (Path(__file__).parent / "migrations" / "001_runs.sql").read_text()
-            conn.execute(sql)
-            conn.execute("INSERT INTO qaforge_migrations (version) VALUES (1)")
+        for version, filename in migrations.items():
+            if version not in versions:
+                sql = (Path(__file__).parent / "migrations" / filename).read_text()
+                conn.execute(sql)
+                conn.execute("INSERT INTO qaforge_migrations (version) VALUES (%s)", (version,))
 
 
 def validate_report(report: dict) -> bool:
@@ -76,23 +78,29 @@ def validate_report(report: dict) -> bool:
     return defective
 
 
-def import_report(run_id: UUID, report: dict) -> None:
+def insert_report(conn, run_id: UUID, report: dict) -> None:
     defective = validate_report(report)
     canonical = json.dumps(report, sort_keys=True, separators=(",", ":"), allow_nan=False)
     if len(canonical.encode()) > MAX_REPORT_BYTES:
         raise ValueError("Report too large")
     digest = hashlib.sha256(canonical.encode()).hexdigest()
+    conn.execute(
+        """INSERT INTO fixture_runs (id, report_sha256, defective, report)
+           VALUES (%s, %s, %s, %s) ON CONFLICT (id) DO NOTHING""",
+        (run_id, digest, defective, Jsonb(report)),
+    )
+    existing = conn.execute(
+        "SELECT report_sha256 FROM fixture_runs WHERE id = %s", (run_id,)
+    ).fetchone()
+    if existing["report_sha256"] != digest:
+        raise ValueError("Run ID already exists with different content")
+
+def import_report(run_id: UUID, report: dict) -> None:
     with connect() as conn:
-        conn.execute(
-            """INSERT INTO fixture_runs (id, report_sha256, defective, report)
-               VALUES (%s, %s, %s, %s) ON CONFLICT (id) DO NOTHING""",
-            (run_id, digest, defective, Jsonb(report)),
-        )
-        existing = conn.execute(
-            "SELECT report_sha256 FROM fixture_runs WHERE id = %s", (run_id,)
-        ).fetchone()
-        if existing["report_sha256"] != digest:
-            raise ValueError("Run ID already exists with different content")
+        conn.execute("SELECT pg_advisory_xact_lock(716392)")
+        if conn.execute("SELECT 1 FROM fixture_jobs WHERE id=%s", (run_id,)).fetchone():
+            raise ValueError("Job reports must be committed through the dispatcher")
+        insert_report(conn, run_id, report)
 
 
 def list_runs(limit: int) -> list[dict]:
