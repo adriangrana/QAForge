@@ -17,7 +17,7 @@ Existing repository baseline: initial commit `c29ac720d1b996bafc6b45fbf69b5e2708
 
 | Milestone | Status | Evidence |
 | --- | --- | --- |
-| M0 CLI autonomous demo | Partial — offline prototype | I |
+| M0 CLI autonomous demo | Partial — HTTP implementation, supervisor, CI pending | I |
 | M1 local MVP dashboard | Not started | D |
 | M2 staging / regression | Not started | D |
 | M3 continuous testing / integrations | Not started | D |
@@ -50,6 +50,14 @@ Read AGENTS.md and [M0 validation](M0_VALIDATION.md). Complete the remaining M0 
 - Explicit browser acceptance: 0/2 passed; both failed at initial navigation due to managed Chromium policy (ERR_BLOCKED_BY_ADMINISTRATOR). No real browser graph or HTTP defect confirmation claimed.
 - Four source/test files published and blob hashes matched against the locally tested files. Details and rerun commands in M0_VALIDATION.md.
 - Next: execute the browser acceptance suite in an authorized environment, diagnose any genuine implementation failures, add HTTP evidence and independent egress/hard cancellation tests, lock dependencies and CI. M0 remains partial; do not start M1 yet.
+
+
+## M0 checkpoint — process supervision and CI
+
+- Implemented Linux/POSIX deadline/cancellation supervisor, same-group process termination and atomic report envelope. Native Windows and detached descendants remain unsupported.
+- Seven new supervisor tests passed; full default regression 27/27 in 17.41s. Initial timing-sensitive test was corrected with readiness evidence, not by weakening the signal assertion.
+- Pinned Linux Python 3.13 dependency version snapshot; added two GitHub Actions jobs (normal browser and non-root network-none container). Six new file hashes verified. Docker unavailable locally. First workflow run 47300711690 was in progress at inspection; no CI success claimed.
+- Next: inspect both CI job results, address actual failures, validate HTTP evidence and independent network containment and browser cleanup. M0 remains incomplete; no M1 or external targets. See M0_VALIDATION.md.
 
 ## Handoff template (append at each functional checkpoint)
 
