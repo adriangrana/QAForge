@@ -51,6 +51,8 @@ def test_dashboard():
             expect(feed).to_contain_text("Finding confirmed")
             expect(feed).to_contain_text("Browser run finished")
             expect(feed).to_contain_text("HTTP 404")
+            feed.get_by_test_id("trace-node").filter(has_text="Open dialog").click()
+            expect(page.get_by_test_id("trace-output")).to_contain_text("Dialog opened (same URL)")
             lifecycle = page.get_by_test_id("events")
             expect(lifecycle.get_by_test_id("lifecycle-node")).to_have_count(3)
             lifecycle.get_by_role("button", name="Queued", exact=False).click()
@@ -78,7 +80,7 @@ def test_dashboard():
             page.set_viewport_size({"width":1440,"height":900})
 
             page.get_by_role("button", name="Findings & tests", exact=True).click()
-            expect(page.get_by_test_id("state-count")).to_have_text("4")
+            expect(page.get_by_test_id("state-count")).to_have_text("5")
             expect(page.get_by_test_id("finding-count")).to_have_text("2")
             for summary in page.get_by_text("Reproduction path and evidence", exact=True).all():
                 summary.click()
@@ -100,6 +102,8 @@ def test_dashboard():
             png_file = png_download.value.path()
             assert png_file.read_bytes().startswith(bytes.fromhex("89504e470d0a1a0a"))
             page.get_by_role("button", name="State explorer", exact=True).click()
+            page.get_by_role("button", name="Inspect Product details", exact=True).click()
+            expect(page.get_by_test_id("semantic-state-detail")).to_contain_text("Dialog open · Same URL · No navigation request")
             page.get_by_role("button", name="Inspect Resource").click()
             expect(page.get_by_test_id("selected-state")).to_contain_text("HTTP 404")
             expect(page.get_by_test_id("selected-state")).to_contain_text("2 connected transitions")
