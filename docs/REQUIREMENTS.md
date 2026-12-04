@@ -1,0 +1,50 @@
+# Product requirements
+
+Status: initial specification, all functionality planned unless PROGRESS.md records evidence.
+
+## Product goal
+
+An operator supplies an authorized web target, scope and safety policy, selects Start, and QAForge explores, tests, records evidence and produces reproducible findings without intervention inside those bounds. It runs without a language model or external AI service. A run is finite by default; continuous operation means scheduled bounded runs, not an uncontrolled infinite crawler.
+
+## Functional requirements
+
+| ID | Requirement | Priority |
+| --- | --- | --- |
+| FR-01 | Create project with target, allowed origins/routes, environment, budgets and policy; reject unsafe configuration | MVP |
+| FR-02 | Start, observe and cancel a bounded run from dashboard; persist state and actionable diagnostics | MVP |
+| FR-03 | Discover navigable states and semantic controls; store state graph, unique transitions and unexplored frontier | MVP |
+| FR-04 | Generate deterministic seeded form tests using HTML constraints, equivalence partitioning and boundary values; respect explicit write permissions | MVP |
+| FR-05 | Execute Playwright actions in isolated contexts, observe console/network/navigation, capture sanitized evidence | MVP |
+| FR-06 | Classify findings by oracle and reproduce from clean state; deduplicate and show expected vs actual with evidence | MVP |
+| FR-07 | Export a replayable Playwright test or honest blocked-export status, plus machine-readable JSON report | MVP |
+| FR-08 | Run regression suite against a new deployment; track history, baseline approval and differences | v0.2 |
+| FR-09 | Use OpenAPI/schema contracts, user-provided assertions and invariants; authorized bounded API tests | v0.2 |
+| FR-10 | Accessibility rules and stable visual baselines with explicit masks and approvals | v0.3 |
+| FR-11 | Configure test identities, authentication state and deterministic reset/seed adapters | v0.2 |
+| FR-12 | Scheduled runs, build/commit metadata, CI exit codes and optional GitHub/Jira/Azure DevOps issue outbox | v0.3 |
+| FR-13 | Risk/coverage-based prioritization from history; explain why an action was selected | v0.3 |
+| FR-14 | Browser matrix, safe selector repair suggestions, multiple projects/workers | later |
+
+## Dashboard
+
+Project setup → run view (elapsed time, budget, state, current action, stop/pause where implemented) → coverage graph → test executions → finding detail with replay steps and evidence → regression history. Show queued/running/blocked/skipped/failed distinctly. Label coverage as discovered states/actions, not percent of all possible pages. Display actual denominators. No fake live data.
+
+## Non-functional requirements
+
+- No LLM dependency at build/test runtime of the product; development agents may write source code. No API keys for AI. No token cost; compute, hosting and storage still cost resources.
+- Replayable seeded plans; same inputs and fixture yield same plan and expected outcomes. Record non-deterministic external conditions rather than promise perfect reproduction.
+- Local-first, portable Docker Compose, documented one-command demo, explicit supported OS/browser matrix.
+- Secure by default: scope, deny-by-default writes, isolation, secret redaction, limits, cancellation, audit trail. See SECURITY.md.
+- Bounded resource use: proposed demo default 5 minutes, 100 browser actions, 50 states, 1 active run per project, 2 requests/s sustained with bounded bursts and 1000 total requests; configurable with hard server limits. Requests include assets and retries. Do not silently drop coverage due to limits.
+- Reliability: durable runs/events, leases, idempotency, bounded retries, no duplicate side effects after worker loss.
+- Accessibility of the dashboard, structured logs, typed API contracts, migration/backup procedure, versioned artifacts.
+
+## Acceptance boundary
+
+MVP succeeds when a seeded local demo can be started from the dashboard, discovered and tested automatically within configured budgets, has at least one reproducible technical or contract defect with sanitized evidence, exports a replayable test, and shows persisted results after refresh. A clean demo must not falsely label expected validation as a defect. Scope escape, unauthorized writes and secrets in artifacts are release blockers.
+
+## Non-goals / limitations
+
+No penetration testing, credential guessing, CAPTCHA bypass, real purchase automation, unsolicited testing, or unrestricted production mutation. No automatic discovery of arbitrary business rules from DOM alone. No automatic code modification of the target. No guarantee of full coverage or bug-free software. No autonomous approval of changed baselines or silent self-healing. No public SaaS until tenancy and operational controls are implemented and tested.
+
+See IMPLEMENTATION_PLAN.md for staged delivery and acceptance gates.
