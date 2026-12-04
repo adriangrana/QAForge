@@ -37,6 +37,15 @@ def test_forms_dashboard():
             page.goto(base, wait_until="networkidle")
             page.get_by_label("Operator token").fill(token)
             page.get_by_role("button", name="Connect", exact=True).click()
+            limited = next(j for j in get("/jobs?project_id=00000000-0000-4000-8000-000000000001")["items"]
+                           if j["failure_code"] == "budget_exhausted" and j["max_states"] == 1)
+            assert limited["frontier"]["states_observed"] == 1
+            page.locator('[data-job-id="'+limited["id"]+'"]').click()
+            panel = page.get_by_test_id("exploration-frontier")
+            expect(panel).to_contain_text("Pending work")
+            expect(panel.get_by_test_id("frontier-pending")).to_have_text("3")
+            expect(panel).to_contain_text("/broken")
+            expect(panel).to_contain_text("Incomplete execution")
             page.get_by_label("Project", exact=True).select_option(project["id"])
             page.get_by_role("navigation", name="Main navigation").get_by_role("button", name="Projects").click()
             expect(page.get_by_test_id("project-scope")).to_contain_text("Authorized stateless POST: /form-submit")
