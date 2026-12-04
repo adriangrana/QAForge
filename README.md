@@ -2,133 +2,145 @@
 
 **Autonomous testing. Deterministic intelligence. No LLM required.**
 
-QAForge is an autonomous QA automation platform designed to explore web applications, generate and execute tests, detect and reproduce bugs, and continuously monitor regressions using deterministic algorithms, without relying on LLMs or external AI services.
+QAForge is a local-first autonomous QA platform that explores web applications, observes their state, detects reproducible technical defects and preserves evidence using deterministic algorithms. It requires no AI provider, model API keys or token billing at runtime.
 
-> **Status: M1 persistence/API and lifecycle validated; first React dashboard pending local acceptance.** M0 passed 38 local Docker tests and the second M1 slice passed 54 integration checks (maintainer-reported). M1 adds durable fixture jobs, local API, trusted host dispatcher and first same-origin dashboard. No arbitrary targets or release yet. See [development progress](docs/PROGRESS.md).
+> **Development status — M1 in progress.** M0 passed 38 local Docker tests. The initial M1 dashboard, durable job lifecycle and persistence passed 55 local acceptance checks, including real browser UI acceptance (maintainer-reported). The latest screenshot storage and interactive graph increment is implemented and awaiting local validation. Only the controlled demo is supported; external targets remain disabled. No release yet.
 
-## Vision
+## Quick start
 
-Configure an authorized application, define the robot's scope and limits, and start a bounded autonomous run. QAForge is intended to discover states, generate test cases, execute them, reproduce failures, save evidence and build a reusable regression suite. Scheduled runs extend this into continuous QA.
+Reference environment: Windows, Git Bash or PowerShell, Docker Desktop with Linux containers and Docker Compose supporting `up --wait`. Port 18080 must be available. Internet access is needed during dependency/image builds, not for autonomous browser execution.
 
-No AI provider or token billing at runtime. Hosting, browser execution and storage still consume resources. The robot cannot infer arbitrary business rules: contracts, explicit assertions and reproducible technical oracles determine what constitutes a confirmed defect.
+For a new checkout:
 
-## Architecture
+```bash
+git clone --branch feature/m1-local-mvp https://github.com/adriangrana/QAForge.git
+cd QAForge
+```
+
+For an existing checkout already on the M1 branch, use `git pull`.
+
+Start the application from Git Bash:
+
+```bash
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Start-M1.ps1
+```
+
+Or from PowerShell:
+
+```powershell
+.\scripts\Start-M1.ps1
+```
+
+1. Open [http://127.0.0.1:18080/](http://127.0.0.1:18080/).
+2. Enter the operator token printed by the launcher.
+3. Select **Defective** or **Clean**, then select **Start job**.
+4. Watch the queued → running → completed lifecycle and inspect the saved report.
+5. Expand **Reproduction path and evidence**. New runs should show authenticated PNG previews after evidence ingestion; select graph nodes to filter their transitions (latest increment, validation pending).
+
+Keep the launcher terminal open: it runs the trusted host dispatcher. Stop with Ctrl+C. The local database volume and generated credentials survive normal stops. The token is held only in browser memory; reconnect after refreshing.
+
+**Do not share the token or commit** `artifacts/m1-local/local-config.json`. This gitignored file holds plaintext development credentials and must be kept private with its matching database volume.
+
+### Expected controlled-demo results
+
+| Fixture mode | Discovered states | Verified transitions | Confirmed findings |
+| --- | ---: | ---: | ---: |
+| Defective | 4 | 7 | 2 |
+| Clean | 4 | 7 | 0 |
+
+Defective mode contains a seeded HTTP 404 and JavaScript initialization error. Each confirmed finding requires two matching clean-context replays. These are fixture results, not proof of total application coverage or arbitrary business-rule detection.
+
+## Current capabilities
+
+| Capability | Status |
+| --- | --- |
+| Bounded autonomous HTTP exploration and scope enforcement | Validated |
+| Technical defect detection and two clean-context reproductions | Validated |
+| JSON reports, local PNG evidence and SHA-256 integrity | Validated |
+| Isolated Chromium worker, cancellation and deadline cleanup | Validated for reference fixture |
+| PostgreSQL persistence, token-authenticated REST API | Validated |
+| Durable job queue, exclusive claims, cancellation and lease recovery | Validated |
+| React dashboard, start/cancel, saved results and persisted event replay | Validated |
+| PostgreSQL PNG storage, authenticated previews/downloads | Implemented; local validation pending |
+| Interactive directed state graph and node selection | Implemented; local validation pending |
+| Project/scope management, form generation, individual replay/export | Planned |
+| Authorized external targets, scheduled regression, integrations | Planned |
+
+## Implemented architecture
 
 ```mermaid
 flowchart TB
-    USER["Operator / CI"] --> CONTROL["React dashboard / CLI / FastAPI"]
-    CONTROL --> SCHED["Scheduler and durable run lifecycle"]
-    SCHED --> WORKER["Isolated Playwright workers"]
-    CONTROL --> POLICY["Authorization, action and network policy"]
-    subgraph ENGINE["Autonomous engine — no LLM"]
-        EX["Discover states / semantic controls"] --> GRAPH["State graph and coverage frontier"]
-        GRAPH --> GEN["Seeded test generation"]
-        GEN --> CHECK["Action authorization"]
-        CHECK --> RUN["Browser execution"]
-        RUN --> EX
-        RUN --> ORACLE["Contract / technical oracle"]
-        ORACLE --> REPLAY["Reproduce and deduplicate"]
-        REPLAY --> REG["Regression tests and evidence"]
-        REPLAY --> GRAPH
-    end
-    WORKER --> EX
-    POLICY --> CHECK
-    RUN --> EGRESS["Enforced scoped egress"]
-    POLICY --> EGRESS
-    EGRESS --> TARGET["Authorized application"]
-    GRAPH --> DB[("PostgreSQL")]
-    REPLAY --> DB
-    REG --> ART[("Sanitized artifact storage")]
-    DB --> CONTROL
-    DB --> REPORT["Reports / optional issue outbox"]
-    REPORT --> INTEGRATIONS["GitHub / Jira / Azure DevOps"]
+    U["Local operator"] --> UI["React + TypeScript dashboard"]
+    UI -->|"Bearer token / REST polling"| API["FastAPI · loopback port 18080"]
+    API --> DB[("PostgreSQL · jobs, reports, events, PNG evidence")]
+    HOST["Trusted foreground PowerShell dispatcher"] -->|"Claim / finish via CLI; poll state"| API
+    HOST -->|"Launch / inspect / remove"| W["Dedicated Chromium container · network none"]
+    W --> FIX["Fixed synthetic HTTP fixture"]
+    W -->|"Copy JSON + PNG after exit"| HOST
+    HOST -->|"Verified report and evidence ingestion"| DB
 ```
 
-See the [complete architecture and run lifecycle diagrams](docs/ARCHITECTURE.md).
+The browser worker has no access to the control-plane/database network or Docker socket. The trusted host dispatcher owns Docker operations. PostgreSQL is the authoritative job store; the API serves the compiled dashboard from the same origin. The latest evidence ingestion occurs after report completion, so a report can be available before its PNGs.
 
-## Planned capabilities
+The [architecture design](docs/ARCHITECTURE.md) also describes future components. Redis/Celery and WebSockets are not implemented; REST polling and a foreground dispatcher are the current local approach.
 
-- Bounded state-graph exploration and coverage-guided prioritization.
-- Automated form, boundary, equivalence and combinatorial tests.
-- Browser and API testing against authorized scopes and explicit contracts.
-- Technical and contract defect detection, reproducible findings, deduplication and evidence.
-- Exportable Playwright regression tests, history, accessibility and visual regression.
-- Live dashboard, cancellation, schedules and optional CI/CD/issue integrations.
-
-## Proposed technology stack
-
-| Layer | Technology |
+| Layer | Current technology |
 | --- | --- |
 | Dashboard | React, TypeScript, Vite |
-| Control plane / core | FastAPI, Python |
-| Browser automation | Playwright |
-| Persistence | PostgreSQL |
-| Job transport | Redis, Celery |
-| Progress | WebSocket + persisted event replay |
-| Deployment | Docker Compose, local-first |
-| CI | GitHub Actions |
+| Control plane | Python, FastAPI |
+| Browser | Playwright, Chromium |
+| Persistence | PostgreSQL, JSONB, versioned SQL migrations; BYTEA screenshots (pending validation) |
+| Job lifecycle | PostgreSQL transactions, exclusive claims, leases |
+| Progress | REST polling with persisted event cursor |
+| Deployment | Docker Compose, dedicated network-none workers |
+| Validation | Local pytest, Playwright and PowerShell integration script |
 
-Dependency versions will be verified and pinned during implementation. Start with a modular monolith and independent browser workers, not microservices.
+## Local validation
+
+Stop the running dashboard/dispatcher first to free port 18080. From Git Bash:
+
+```bash
+git pull
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1.ps1
+```
+
+The script builds images, reruns the 38 M0 tests, creates a disposable Compose project, checks real fixture execution, persistence, authentication, job lifecycle, evidence integrity and UI behavior, then removes only its own test containers and volume. Local exported reports remain under `artifacts/`.
+
+Latest recorded successful M1 gate: **55 checks** (including one UI pytest test in 4.27 seconds). Current increment expects **59 script checks** and two tests in the explicit dashboard/evidence suite; this is an expectation, not a passing result. See [M1 validation](docs/M1_VALIDATION.md).
+
+The standalone M0 gate is also available:
+
+```bash
+docker build -f infra/Dockerfile.m0 -t qaforge-m0 .
+docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m qaforge-m0
+```
+
+Expected suites: 28 regression, 4 HTTP acceptance, 6 isolation/cleanup. Do not remove isolation or disable Chromium sandbox to pass tests. Feature development uses maintainer-run local validation, not GitHub Actions.
 
 ## Roadmap
 
 | Milestone | Deliverable | Status |
 | --- | --- | --- |
 | M0 | Autonomous CLI run against controlled demo | Functional gate passed; reviewed |
-| M1 | Local dashboard, generation, replay, durable results | In progress — persistence/API slice |
+| M1 | Local dashboard, durable results, generation and replay/export | In progress |
 | M2 | Authorized staging targets and regression engine | Planned |
-| M3 | Scheduled QA, visual/accessibility testing, integrations | Planned |
+| M3 | Scheduled QA, accessibility, visual testing and integrations | Planned |
 | M4 | Scaling, hardening and production readiness | Planned |
 
-Each milestone has executable acceptance criteria, not just component checklists. M0 was reviewed and M1 is in progress.
+QAForge does not infer arbitrary business rules from DOM alone. Explicit contracts and reproducible technical oracles define confirmed findings. The current single-operator fixture prototype is not a production security boundary for external targets.
 
 ## Documentation
 
+- [Development progress and evidence](docs/PROGRESS.md)
+- [M1 validation and operation](docs/M1_VALIDATION.md)
+- [M0 validation](docs/M0_VALIDATION.md)
 - [Requirements](docs/REQUIREMENTS.md)
-- [Complete system architecture](docs/ARCHITECTURE.md)
+- [Architecture design](docs/ARCHITECTURE.md)
 - [Implementation roadmap](docs/IMPLEMENTATION_PLAN.md)
 - [Validation and acceptance plan](docs/VALIDATION_PLAN.md)
 - [Security and safe autonomy](docs/SECURITY.md)
-- [Development progress](docs/PROGRESS.md)
 - [Agent development instructions](AGENTS.md)
-
-## Development
-
-The offline fixture prototype can be run locally in a Python virtual environment. From Bash/Git Bash at the repository root:
-
-```bash
-python -m pip install -r backend/requirements.txt
-python -m playwright install chromium
-PYTHONPATH=backend python -m qaforge.demo --output artifacts/defective.json
-python -m pytest -q
-```
-
-### Reference Docker validation
-
-From the repository root on the M0 feature branch:
-
-```powershell
-docker build -f infra/Dockerfile.m0 -t qaforge-m0 .
-docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m qaforge-m0
-```
-
-The default command runs the three suites separately: regression (28), HTTP acceptance (4), isolated acceptance (6). Keep runtime network isolation and Chromium sandbox enabled.
-
-See [M0 validation and limitations](docs/M0_VALIDATION.md) for the results and outstanding engineering checks. This prototype accepts no arbitrary target URLs. Read AGENTS.md and [M1 validation](docs/M1_VALIDATION.md) for the next acceptance gate.
-
-### M1 first increment
-
-On the M1 branch, run the disposable local integration gate from PowerShell:
-
-```powershell
-.\scripts\Test-M1.ps1
-```
-
-See [M1 validation](docs/M1_VALIDATION.md) for prerequisites, API routes and limitations.
 
 ## License
 
 [MIT](LICENSE).
-
-
-For a local dashboard review after acceptance, run `scripts/Start-M1.ps1` from PowerShell and open http://127.0.0.1:18080/. Enter the operator token printed by the launcher; keep the foreground dispatcher running. See [M1 validation](docs/M1_VALIDATION.md) for credential handling and limitations.
