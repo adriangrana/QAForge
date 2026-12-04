@@ -1,0 +1,13 @@
+FROM python:3.13-slim
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+WORKDIR /app
+COPY backend/requirements-linux-py313.lock backend/requirements-linux-py313.lock
+RUN python -m pip install --no-cache-dir -r backend/requirements-linux-py313.lock \
+    && python -m pip check \
+    && python -m playwright install --with-deps chromium \
+    && useradd --create-home --uid 10001 qaforge \
+    && chmod -R a+rX /ms-playwright
+COPY --chown=qaforge:qaforge backend backend
+COPY --chown=qaforge:qaforge pytest.ini pytest.ini
+USER qaforge
+CMD ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "backend/tests", "backend/tests/http_browser_acceptance.py"]
