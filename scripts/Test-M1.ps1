@@ -369,10 +369,27 @@ try {
         $confirmed = @($cases | Where-Object classification -eq 'confirmed')
         if ($mode -eq 'defective') {
             Check ($confirmed.Count -eq 1 -and $confirmed[0].id -eq 'at-min' -and $confirmed[0].observed -eq 500 -and ($confirmed[0].replays -join ',') -eq '500,500') "HTTP 500 contract defect confirmed by two real reproductions"
+            $formEvidence = @($confirmed[0].evidence)
+            Check ($formEvidence.Count -eq 1 -and $formEvidence[0].replay -eq 2 -and $null -eq $confirmed[0].evidence_omission) "confirmed form evidence attached to second matching replay"
+            $item = $formEvidence[0]
+            $file = Join-Path (Join-Path $root $formJob.id) $item.file
+            Check ((Get-Item -LiteralPath $file).Length -eq $item.bytes -and (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant() -ceq $item.sha256) "local form PNG integrity verified"
+            $partial = @()
+            foreach ($nav in $formReport.report.worker.findings) {
+                foreach ($ev in $nav.evidence) {
+                    $bytes = [IO.File]::ReadAllBytes((Join-Path (Join-Path $root $formJob.id) $ev.file))
+                    $partial += @{sha256=$ev.sha256;base64=[Convert]::ToBase64String($bytes)}
+                }
+            }
+            ConvertTo-Json -InputObject @($partial) -Compress | & docker.exe @compose exec -T api python -m qaforge.m1_evidence $formJob.id
+            Check ($LASTEXITCODE -eq 2) "incomplete bundle missing form PNG rejected"
+            & ./scripts/Import-M1Evidence.ps1 -Project $project -RunId $formJob.id -Folder (Join-Path $root $formJob.id)
+            Check $true "complete three-image evidence bundle reimport is idempotent"
             $expectedPosts = 8
             $expectedNav = 2
         } else {
             Check (@($cases | Where-Object classification -ne 'passed').Count -eq 0) "clean form contract has no false positives"
+            Check (@($cases | Where-Object { @($_.evidence).Count -gt 0 }).Count -eq 0) "clean form cases have no defect PNG"
             $expectedPosts = 6
             $expectedNav = 0
         }
