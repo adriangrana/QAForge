@@ -130,3 +130,29 @@ def test_semantic_action_budget_and_legacy_graph(tmp_path):
     assert exhausted["status"] == "budget_exhausted", exhausted
     assert len(exhausted["states"]) == 4
     assert sum("semantic" in s for s in exhausted["states"]) == 1
+
+    limited_events = []
+    limited = run_http_demo(defective=False, max_states=3, activity_sink=limited_events.append, **kwargs)
+    assert limited["status"] == "budget_exhausted", limited
+    assert len(limited["states"]) == 3
+    assert not any("semantic" in s for s in limited["states"])
+    assert not any(e["kind"] == "semantic_action_started" for e in limited_events)
+
+
+@pytest.mark.parametrize("alteration", ["submit", "duplicate"])
+def test_unapproved_semantic_control_is_not_clicked(monkeypatch, alteration):
+    from qaforge import http_fixture
+
+    original = http_fixture.DIALOG_HTML
+    invalid = (original.replace('type="button"', 'type="submit"')
+               if alteration == "submit" else original + '<button id="fixture-open-details">Duplicate</button>')
+    monkeypatch.setattr(http_fixture, "DIALOG_HTML", invalid)
+    events = []
+    result = run_http_demo(defective=False, activity_sink=events.append,
+                           executable=os.environ.get("QAFORGE_CHROMIUM"),
+                           allow_unsandboxed_fixture=os.environ.get("QAFORGE_UNSANDBOXED_FIXTURE") == "1")
+    assert result["status"] == "failed", result
+    assert not any(e["kind"] == "semantic_action_started" for e in events)
+    assert not any("semantic" in s for s in result["states"])
+    assert not any(t["kind"] == "verified_semantic_click" for t in result["transitions"])
+
