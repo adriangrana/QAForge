@@ -13,6 +13,7 @@ from playwright.sync_api import Error as PlaywrightError, sync_playwright
 from .demo import StopRun, fingerprint
 from .activity import Activity, stdout_event
 from .form_runner import run_forms
+from .form_contract import FIELDS, generate_cases
 from .http_fixture import ORIGIN, allowed, fixture
 
 
@@ -32,7 +33,7 @@ def guard_request(route, report, max_requests):
 
 def run_http_demo(*, defective=True, max_actions=60, max_states=10,
                   max_requests=100, seconds=45, cancel_file=None,
-                  executable=None, allow_unsandboxed_fixture=False, evidence_dir=None, replay_path=None, activity_sink=None, forms=False):
+                  executable=None, allow_unsandboxed_fixture=False, evidence_dir=None, replay_path=None, activity_sink=None, forms=False, form_replay=None):
     if not (1 <= max_actions <= 100 and 1 <= max_states <= 50 and
             1 <= max_requests <= 1000 and 0 < seconds <= 300):
         raise ValueError("Invalid fixture budget")
@@ -44,6 +45,9 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
         raise ValueError("Invalid fixture replay path")
     if forms and (replay_path is not None or allow_unsandboxed_fixture):
         raise ValueError("Forms require the sandboxed full fixture run")
+    if form_replay is not None and (not forms or replay_path is not None
+            or form_replay not in {case["id"] for case in generate_cases(FIELDS)}):
+        raise ValueError("Invalid form replay")
     deadline = time.monotonic() + seconds
     report = {"fixture": "http-demo-v1", "defective": defective,
               "sandbox_requested": not allow_unsandboxed_fixture,
@@ -151,6 +155,8 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
                                 report["observations"].append(state)
                                 emit("replay_observed", url=state["url"], http_status=state["status"], attempt=index+1)
                             queue.clear()
+                        if form_replay is not None:
+                            queue.clear()
                         while queue:
                             check()
                             if report["requests"] >= max_requests:
@@ -218,7 +224,7 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
                                 else:
                                     report["denials"].append({"source": "action", "reason": "outside fixture allowlist"})
                         if forms:
-                            run_forms(browser, report, max_requests, step, check, emit)
+                            run_forms(browser, report, max_requests, step, check, emit, replay_case=form_replay)
                     finally:
                         browser.close()
             finally:
@@ -242,6 +248,7 @@ def main():
     parser.add_argument("--clean", action="store_true")
     parser.add_argument("--activity", action="store_true")
     parser.add_argument("--forms", action="store_true")
+    parser.add_argument("--form-replay")
     parser.add_argument("--replay-step", action="append")
     parser.add_argument("--output", type=Path, default=Path("artifacts/http-demo.json"))
     parser.add_argument("--evidence-dir", type=Path, help="PNG root (defaults to report directory)")
@@ -258,7 +265,7 @@ def main():
                            max_actions=args.max_actions, max_states=args.max_states,
                            max_requests=args.max_requests, seconds=args.seconds, cancel_file=args.cancel_file,
                            evidence_dir=args.evidence_dir or args.output.parent, replay_path=args.replay_step,
-                           activity_sink=stdout_event if args.activity else None, forms=args.forms)
+                           activity_sink=stdout_event if args.activity else None, forms=args.forms, form_replay=args.form_replay)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({"status": result["status"], "states": len(result["states"]),
