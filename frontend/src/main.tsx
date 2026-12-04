@@ -8,10 +8,11 @@ type Mode = "clean"|"defective";
 type ReplayResult = {outcome:string;path:string[];observations:{http_status:number;signals:string[]}[];actions:number;expected:string[]};
 type Budget = {max_actions:number;max_states:number;max_requests:number;seconds:number};
 const budgetDefaults:Budget={max_actions:60,max_states:10,max_requests:100,seconds:45};
-type Project = Budget & {id:string;name:string;scope_version:string;scope:{version:string;origin:string;routes:string[];methods:string[];external_targets:boolean}};
+type FormSuite = {contract:string;cases:{id:string;expected:number;observed:number;replays:number[];classification:string}[]};
+type Project = Budget & {id:string;name:string;scope_version:string;scope:{version:string;origin:string;routes:string[];methods:string[];write_routes:string[];external_targets:boolean}};
 const defaultProjectId="00000000-0000-4000-8000-000000000001";
 type Job = Budget & {project_id:string;source_run_id:string|null;source_state_id:string|null;replay_result:ReplayResult|null;id:string; mode:Mode; status:Status; created_at:string; updated_at:string; failure_code:string|null};
-type Run = {project_id:string;id:string; defective:boolean; state_count:number; finding_count:number};
+type Run = {project_id:string;id:string; defective:boolean; state_count:number; finding_count:number;form_finding_count:number};
 type Event = {sequence:number; status:Status; reason:string; occurred_at:string};
 type Graph = {states:{id:string; heading:string; url:string; status:number}[]; transitions:{from:string;to:string;kind:string}[]};
 type Finding = {state_id:string;url:string;classification:string;actual:string[];path:string[];replay_details:{matches:boolean}[];evidence:{file:string;sha256:string;bytes:number}[]};
@@ -125,23 +126,24 @@ function ReplayOutcome({result}:{result:ReplayResult}) {
   return <section className="panel"><h2>Focused replay result</h2><p data-testid="replay-outcome"><Badge status={result.outcome}/></p><p>{result.actions} navigation actions · 2 fresh contexts</p><p>Original signal: {result.expected.join(" · ")}</p><ol>{result.observations.map((o,i)=><li key={i}>HTTP {o.http_status} · {o.signals.join(" · ")||"No errors observed"}</li>)}</ol><p className="muted">Not observed means the original defect was absent in this fixture replay, not proof of a general fix.</p></section>
 }
 function Results({token,id,onQueued}:{token:string;id:string;onQueued:(id:string)=>void}) {
-  const [graph,setGraph]=useState<Graph|null>(null),[findings,setFindings]=useState<Finding[]|null>(null),[error,setError]=useState(""),[retry,setRetry]=useState(0);
+  const [graph,setGraph]=useState<Graph|null>(null),[findings,setFindings]=useState<Finding[]|null>(null),[forms,setForms]=useState<FormSuite|null>(null),[error,setError]=useState(""),[retry,setRetry]=useState(0);
   useEffect(()=>{
     const c=new AbortController();setError("");
-    Promise.all([api<Graph>(token,"/runs/"+id+"/graph",{signal:c.signal}),api<Items<Finding>>(token,"/runs/"+id+"/findings",{signal:c.signal})])
-      .then(([g,f])=>{if(!c.signal.aborted){setGraph(g);setFindings(f.items)}})
+    Promise.all([api<Graph>(token,"/runs/"+id+"/graph",{signal:c.signal}),api<Items<Finding>>(token,"/runs/"+id+"/findings",{signal:c.signal}),api<{suite:FormSuite|null}>(token,"/runs/"+id+"/forms",{signal:c.signal})])
+      .then(([g,f,s])=>{if(!c.signal.aborted){setGraph(g);setFindings(f.items);setForms(s.suite)}})
       .catch(e=>{if(!c.signal.aborted)setError(errorText(e))});
     return ()=>c.abort();
   },[token,id,retry]);
   if(error)return <section className="panel error" role="alert">{error} <button onClick={()=>setRetry(n=>n+1)}>Retry</button></section>;
   if(!graph||!findings)return <section className="panel" role="status">Loading results...</section>;
   return <>
-    <div className="metrics"><div><span>Discovered states</span><strong data-testid="state-count">{graph.states.length}</strong></div><div><span>Verified transitions</span><strong>{graph.transitions.length}</strong></div><div><span>Confirmed findings</span><strong data-testid="finding-count">{findings.filter(f=>f.classification==="confirmed").length}</strong></div></div>
-    <section className="panel"><h2>Findings</h2>{!findings.length&&<p className="muted">No findings in this run.</p>}
+    <div className="metrics"><div><span>Discovered states</span><strong data-testid="state-count">{graph.states.length}</strong></div><div><span>Verified transitions</span><strong>{graph.transitions.length}</strong></div><div><span>Confirmed findings</span><strong data-testid="finding-count">{findings.filter(f=>f.classification==="confirmed").length+(forms?.cases.filter(f=>f.classification==="confirmed").length??0)}</strong></div></div>
+    <section className="panel"><h2>Navigation findings</h2>{!findings.length&&<p className="muted">No navigation findings in this run.</p>}
       {findings.map((f,i)=><article className="finding" key={f.state_id+i}><Badge status={f.classification}/><h3>{f.actual.join(" · ")}</h3><p className="mono">{f.url}</p><p>Matching replays: {f.replay_details.filter(r=>r.matches).length}/{f.replay_details.length}</p>
         {f.classification==="confirmed"&&<><RegressionDownload token={token} id={id} stateId={f.state_id}/><ReplayFinding token={token} id={id} stateId={f.state_id} onQueued={onQueued}/></>}
         <details><summary>Reproduction path and evidence</summary><ol>{f.path.map((p,n)=><li className="mono" key={n}>{p}</li>)}</ol>{f.evidence.map(e=><div className="evidence" key={e.sha256}><EvidencePreview token={token} id={id} digest={e.sha256}/><b>PNG · {e.bytes} bytes</b><p className="mono">{e.file}</p><p className="mono">SHA-256: {e.sha256}</p></div>)}<small>Local files are also retained by the dispatcher.</small></details>
       </article>)}</section>
+    {forms&&<section className="panel" data-testid="form-suite"><h2>Generated form tests</h2><p className="muted">Contract {forms.contract} · fresh contexts · synthetic values only</p><p data-testid="form-summary">{forms.cases.length} cases · {forms.cases.filter(c=>c.classification==="passed").length} passed · {forms.cases.filter(c=>c.classification==="confirmed").length} confirmed defects · {forms.cases.filter(c=>c.classification==="diverged").length} diverged</p><div className="table-scroll"><table><thead><tr><th>Case</th><th>Expected HTTP</th><th>Observed HTTP</th><th>Replays</th><th>Result</th></tr></thead><tbody>{forms.cases.map(c=><tr key={c.id}><td>{c.id}</td><td>{c.expected}</td><td>{c.observed}</td><td>{c.replays.join(" / ")||"—"}</td><td><Badge status={c.classification}/></td></tr>)}</tbody></table></div><p className="muted">Expected 400/409 responses are successful validation cases. The form contract finding uses recorded HTTP observations; individual export and replay controls are currently navigation-only.</p></section>}
     <StateGraph graph={graph} findings={findings}/>
   </>
 }
@@ -161,7 +163,7 @@ function RobotActivity({token,id}:{token:string;id:string}) {
     }
     void poll();return()=>{controller.abort();clearTimeout(timer)};
   },[token,id]);
-  const names:Record<string,string>={navigation_started:"Navigating",navigation_verified:"Navigation verified",state_discovered:"State discovered",anomaly_detected:"Anomaly detected",replay_started:"Reproduction started",replay_observed:"Reproduction observed",finding_confirmed:"Finding confirmed",finding_diverged:"Finding diverged",run_finished:"Browser run finished"};
+  const names:Record<string,string>={navigation_started:"Navigating",navigation_verified:"Navigation verified",state_discovered:"State discovered",anomaly_detected:"Anomaly detected",replay_started:"Reproduction started",replay_observed:"Reproduction observed",finding_confirmed:"Finding confirmed",finding_diverged:"Finding diverged",form_case_started:"Form case started",form_submitted:"Form response observed",form_finding_confirmed:"Form defect confirmed",run_finished:"Browser run finished"};
   return <section className="panel"><div className="section-head"><div><h2>Robot activity</h2><p className="muted">Persisted browser events · received by host dispatcher</p></div><span className="badge">{items.length} events</span></div>
     {error&&<p role="alert" className="error">{error} · Retrying</p>}
     {!items.length&&<p className="muted">{loaded?"No recorded browser activity yet. Older jobs may not have telemetry.":"Loading activity..."}</p>}
@@ -194,8 +196,8 @@ function JobDetail({token,id,refresh,onQueued}:{token:string;id:string;refresh:(
 function Dashboard({token,logout}:{token:string;logout:()=>void}){
   const [jobs,setJobs]=useState<Job[]>([]),[runs,setRuns]=useState<Run[]>([]),[selected,setSelected]=useState<{id:string;kind:"job"|"run"}|null>(null),[mode,setMode]=useState<Mode>("defective"),[error,setError]=useState(""),[actionError,setActionError]=useState(""),[busy,setBusy]=useState(false),[version,setVersion]=useState(0),[loaded,setLoaded]=useState(false);
   const [budget,setBudget]=useState<Budget>({...budgetDefaults});
-  const [projects,setProjects]=useState<Project[]>([]),[projectId,setProjectId]=useState(defaultProjectId),[projectName,setProjectName]=useState(""),[creating,setCreating]=useState(false),[projectError,setProjectError]=useState("");
-  const projectPending=useRef<{key:string;name:string;budget:Budget}|null>(null);
+  const [projects,setProjects]=useState<Project[]>([]),[projectId,setProjectId]=useState(defaultProjectId),[projectName,setProjectName]=useState(""),[newScope,setNewScope]=useState("http-demo-v1"),[creating,setCreating]=useState(false),[projectError,setProjectError]=useState("");
+  const projectPending=useRef<{key:string;name:string;budget:Budget;scope:string}|null>(null);
   const project=projects.find(p=>p.id===projectId);
   function defaults(p:Project|undefined):Budget{return p?{max_actions:p.max_actions,max_states:p.max_states,max_requests:p.max_requests,seconds:p.seconds}:{...budgetDefaults}}
   function switchProject(p:Project){setProjectId(p.id);setBudget(defaults(p));setSelected(null);setJobs([]);setRuns([]);setLoaded(false)}
@@ -214,9 +216,9 @@ function Dashboard({token,logout}:{token:string;logout:()=>void}){
   },[token,version,projectId]);
   async function createProject(){
     if(creating||busy||pending.current)return;
-    if(!projectPending.current)projectPending.current={key:newKey(),name:projectName.trim(),budget:{...budget}};
+    if(!projectPending.current)projectPending.current={key:newKey(),name:projectName.trim(),budget:{...budget},scope:newScope};
     const intent=projectPending.current;setCreating(true);setProjectError("");
-    try{const p=await api<Project>(token,"/projects",{method:"POST",headers:{"Content-Type":"application/json","Idempotency-Key":intent.key},body:JSON.stringify({name:intent.name,scope_version:"http-demo-v1",...intent.budget})});projectPending.current=null;setProjectName("");setProjects(prev=>[...prev.filter(x=>x.id!==p.id),p]);switchProject(p);setVersion(n=>n+1)}catch(e){if(e instanceof ApiError&&e.status>=400&&e.status<500)projectPending.current=null;setProjectError(errorText(e))}finally{setCreating(false)}
+    try{const p=await api<Project>(token,"/projects",{method:"POST",headers:{"Content-Type":"application/json","Idempotency-Key":intent.key},body:JSON.stringify({name:intent.name,scope_version:intent.scope,...intent.budget})});projectPending.current=null;setProjectName("");setProjects(prev=>[...prev.filter(x=>x.id!==p.id),p]);switchProject(p);setVersion(n=>n+1)}catch(e){if(e instanceof ApiError&&e.status>=400&&e.status<500)projectPending.current=null;setProjectError(errorText(e))}finally{setCreating(false)}
   }
   function selectQueued(id:string){setSelected({id,kind:"job"});setVersion(n=>n+1)}
   async function start(){
@@ -229,13 +231,13 @@ function Dashboard({token,logout}:{token:string;logout:()=>void}){
   return <><header><div className="brand">QAForge <small>M1 / Local</small></div><button onClick={logout}>Disconnect</button></header><main className="shell">
     <div className="hero"><div><p className="eyebrow">AUTONOMOUS TESTING · FIXTURE WORKSPACE</p><h1>Execution control</h1><p className="muted">Real persisted data. No external targets enabled.</p></div><span className="scope">Isolated demo only</span></div>
     <section className="panel"><h2>Projects</h2><div className="controls"><label htmlFor="project">Project</label><select id="project" value={projectId} disabled={busy||creating||pending.current!==null||projectPending.current!==null} onChange={e=>{const p=projects.find(x=>x.id===e.target.value);if(p)switchProject(p)}}>{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
-    {project&&<div data-testid="project-scope"><p className="muted">Scope: {project.scope.origin} · {project.scope.methods.join(", ")} only · {project.scope.version}</p><p className="mono">{project.scope.routes.join(" · ")}</p><p className="muted">External targets disabled. All projects use the same isolated fixture.</p></div>}
-    <div className="controls"><label htmlFor="project-name">New project name</label><input id="project-name" maxLength={80} value={projectName} disabled={creating||projectPending.current!==null} onChange={e=>setProjectName(e.target.value)}/><button disabled={creating||busy||pending.current!==null||(!projectPending.current&&(!validBudget||!projectName.trim()))} onClick={createProject}>{creating?"Creating...":projectPending.current?"Retry project":"Create project"}</button></div><p className="muted">New projects save the current execution limits below as defaults.</p>{projectError&&<p role="alert" className="error">{projectError}</p>}</section>
+    {project&&<div data-testid="project-scope"><p className="muted">Scope: {project.scope.origin} · {project.scope.methods.join(", ")} · {project.scope.version}</p><p className="mono">GET: {project.scope.routes.join(" · ")}</p>{project.scope.write_routes.length>0&&<p className="mono">Authorized stateless POST: {project.scope.write_routes.join(" · ")}</p>}<p className="muted">External targets disabled. All projects use the same isolated fixture.</p></div>}
+    <div className="controls"><label htmlFor="project-name">New project name</label><input id="project-name" maxLength={80} value={projectName} disabled={creating||projectPending.current!==null} onChange={e=>setProjectName(e.target.value)}/><label htmlFor="project-scope-kind">Project scope</label><select id="project-scope-kind" value={newScope} disabled={creating||projectPending.current!==null} onChange={e=>setNewScope(e.target.value)}><option value="http-demo-v1">Read-only navigation</option><option value="http-demo-form-v1">Navigation + synthetic form tests</option></select><button disabled={creating||busy||pending.current!==null||(!projectPending.current&&(!validBudget||!projectName.trim()))} onClick={createProject}>{creating?"Creating...":projectPending.current?"Retry project":"Create project"}</button></div><p className="muted">New projects save the current execution limits below as defaults.</p>{projectError&&<p role="alert" className="error">{projectError}</p>}</section>
     <section className="panel create"><div><h2>New fixture job</h2><p className="muted">Queue a bounded run with the local dispatcher.</p></div><div className="controls"><label htmlFor="mode">Fixture mode</label><select id="mode" value={mode} disabled={busy||pending.current!==null} onChange={e=>setMode(e.target.value as Mode)}><option value="defective">Defective</option><option value="clean">Clean</option></select><button className="primary" onClick={start} disabled={busy||creating||!project||(!validBudget&&!pending.current)}>{busy?"Submitting...":pending.current?"Retry job":"Start job"}</button></div><div className="budget-fields"><p className="muted">Execution limits (fixed fixture hard caps)</p>{(["max_actions","max_states","max_requests","seconds"] as const).map((key,i)=><label key={key}>{["Max actions","Max states","Max requests","Max seconds"][i]}<input aria-label={["Max actions","Max states","Max requests","Max seconds"][i]} type="number" min={1} max={budgetDefaults[key]} step={1} value={Number.isFinite(budget[key])?budget[key]:""} disabled={busy||pending.current!==null} onChange={e=>setBudget(prev=>({...prev,[key]:e.target.valueAsNumber}))}/></label>)}<button disabled={busy||pending.current!==null} onClick={()=>setBudget(defaults(project))}>Reset limits</button></div>{!validBudget&&<p className="error">Enter whole numbers within the allowed limits.</p>}{actionError&&<p role="alert" className="error">{actionError}</p>}</section>
     {error&&<p role="alert" className="error">{error} · Retrying</p>}
     <div className="workspace"><aside><section className="panel"><h2>Jobs</h2><p className="muted">Latest {jobs.length} jobs</p>{!loaded?<p>Loading...</p>:!jobs.length&&<p className="muted">No jobs yet.</p>}
       {jobs.map(j=><button className={"run-item "+(selected?.id===j.id&&selected.kind==="job"?"selected":"")} data-job-id={j.id} key={j.id} onClick={()=>setSelected({id:j.id,kind:"job"})}><span><b>{j.mode}{j.source_run_id?" replay":""} · {short(j.id)}</b><small>{date(j.created_at)}</small></span><Badge status={j.status}/></button>)}</section>
-      <section className="panel"><h2>Saved reports</h2>{loaded&&!runs.length&&<p className="muted">No saved reports.</p>}{runs.map(r=><button className={"run-item "+(selected?.id===r.id&&selected.kind==="run"?"selected":"")} key={r.id} onClick={()=>setSelected({id:r.id,kind:"run"})}><span><b>{r.defective?"Defective":"Clean"} · {short(r.id)}</b><small>{r.state_count} states · {r.finding_count} findings</small></span></button>)}</section></aside>
+      <section className="panel"><h2>Saved reports</h2>{loaded&&!runs.length&&<p className="muted">No saved reports.</p>}{runs.map(r=><button className={"run-item "+(selected?.id===r.id&&selected.kind==="run"?"selected":"")} key={r.id} onClick={()=>setSelected({id:r.id,kind:"run"})}><span><b>{r.defective?"Defective":"Clean"} · {short(r.id)}</b><small>{r.state_count} states · {r.finding_count+r.form_finding_count} findings</small></span></button>)}</section></aside>
       <div className="detail">{selected?selected.kind==="job"?<JobDetail key={selected.id} token={token} id={selected.id} refresh={()=>setVersion(n=>n+1)} onQueued={selectQueued}/>:<Results key={selected.id} token={token} id={selected.id} onQueued={selectQueued}/>:<section className="panel muted">Select a job or saved report.</section>}</div></div>
   </main></>
 }
