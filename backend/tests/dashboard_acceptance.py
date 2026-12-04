@@ -65,6 +65,14 @@ def test_dashboard():
             expect(page.get_by_test_id("selected-state")).to_contain_text("2 connected transitions")
             page.get_by_role("button", name="Reset selection").click()
             expect(page.get_by_test_id("selected-state")).to_have_count(0)
+            expect(page.get_by_role("button", name="Replay finding", exact=True)).to_have_count(2)
+            page.get_by_label("Replay fixture", exact=True).first.select_option("clean")
+            page.get_by_role("button", name="Replay finding", exact=True).first.click()
+            expect(page.get_by_role("heading", name="clean replay", exact=True)).to_be_visible()
+            expect(page.get_by_test_id("job-status")).to_have_text("queued")
+            page.get_by_role("button", name="Cancel job", exact=True).click()
+            expect(page.get_by_test_id("job-status")).to_have_text("cancelled", timeout=10000)
+            expect(page.get_by_test_id("events")).to_contain_text("cancelled_before_claim")
             page.get_by_label("Fixture mode").select_option("clean")
             page.get_by_role("button", name="Start job", exact=True).click()
             expect(page.get_by_test_id("job-status")).to_have_text("queued")
@@ -147,3 +155,27 @@ def test_regression_export_api():
         with pytest.raises(HTTPError) as missing:
             urlopen(Request(base + "/api/v1/runs/" + clean["id"] + suffix, headers=headers), timeout=10)
         assert missing.value.code == 404
+
+
+def test_replay_request_scope():
+    base = os.environ["QAFORGE_UI_TEST_URL"]
+    assert base == "http://api:8000"
+    from uuid import uuid4
+    headers = {"Authorization": "Bearer " + os.environ["QAFORGE_API_TOKEN"]}
+    with urlopen(Request(base + "/api/v1/jobs", headers=headers), timeout=10) as response:
+        jobs = json.load(response)["items"]
+    job = next(j for j in jobs if j["status"] == "completed" and j["mode"] == "defective" and j["source_run_id"] is None)
+    clean = next(j for j in jobs if j["status"] == "completed" and j["mode"] == "clean" and j["source_run_id"] is None)
+    with urlopen(Request(base + "/api/v1/runs/" + job["id"] + "/findings", headers=headers), timeout=10) as response:
+        state_id = json.load(response)["items"][0]["state_id"]
+    suffix = "/findings/" + state_id + "/replay"
+    request_headers = {**headers, "Content-Type": "application/json", "Idempotency-Key": str(uuid4())}
+    path = base + "/api/v1/runs/" + job["id"] + suffix
+    for url, body, h, expected in [
+        (path, {"mode": "clean"}, {k: v for k, v in request_headers.items() if k != "Authorization"}, 401),
+        (base + "/api/v1/runs/" + clean["id"] + suffix, {"mode": "clean"}, request_headers, 404),
+        (path, {"mode": "clean", "url": "http://outside.invalid/"}, request_headers, 422),
+    ]:
+        with pytest.raises(HTTPError) as rejected:
+            urlopen(Request(url, data=json.dumps(body).encode(), headers=h, method="POST"), timeout=10)
+        assert rejected.value.code == expected
