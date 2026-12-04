@@ -9,7 +9,7 @@ permissions:
   contents: read
 jobs:
   browser:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -24,7 +24,7 @@ jobs:
       - run: python -m pytest -q
       - run: python -m pytest -q backend/tests/http_browser_acceptance.py
   isolated:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -35,4 +35,4 @@ jobs:
         run: >-
           docker run --rm --init --network none --cap-drop ALL
           --security-opt no-new-privileges --pids-limit 256 --memory 2g
-          --shm-size 512m qaforge-m0:ci
+          --shm-size 512m -e DEBUG=pw:browser qaforge-m0:ci
