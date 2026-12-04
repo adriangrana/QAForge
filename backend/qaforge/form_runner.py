@@ -1,4 +1,10 @@
 """Browser adapter for an explicitly authorized stateless fixture form."""
+import hashlib
+import tempfile
+from pathlib import Path
+
+from playwright.sync_api import Error as PlaywrightError
+
 from .form_contract import (FORM_SCOPE, FORM_PAGE, FORM_ROUTE, FIELDS,
                             generate_cases, decode_payload, classification)
 from .http_fixture import ORIGIN, allowed
@@ -10,11 +16,11 @@ def permit_submission(request, authorized, posts):
             and decode_payload(request.post_data_buffer, request.headers.get("content-type")) == authorized)
 
 
-def run_forms(browser, report, max_requests, step, check, emit, replay_case=None):
+def run_forms(browser, report, max_requests, step, check, emit, replay_case=None, evidence_dir=None):
     """Discover the fixed schema in the real DOM, then execute generated cases."""
     page_url, submit_url = ORIGIN + FORM_PAGE, ORIGIN + FORM_ROUTE
 
-    def execute(index, case=None, attempt=None):
+    def execute(index, case=None, attempt=None, capture_status=None):
         context = browser.new_context(service_workers="block", accept_downloads=False)
         authorized = None
         posts = 0
@@ -92,8 +98,19 @@ def run_forms(browser, report, max_requests, step, check, emit, replay_case=None
             check()
             if posts != 1 or response.status not in (200, 400, 409, 500) or errors:
                 raise RuntimeError("Unverified form submission")
+            page.wait_for_load_state("load", timeout=timeout)
+            check()
+            if page.url != submit_url or errors:
+                raise RuntimeError("Unverified form response page")
             emit("form_submitted", url=submit_url, http_status=response.status, attempt=attempt)
-            return selected, response.status
+            image = None
+            if capture_status is not None and response.status == capture_status:
+                try:
+                    image = page.screenshot(timeout=min(1000, timeout), animations="disabled")
+                except PlaywrightError:
+                    pass
+                check()
+            return selected, response.status, image
         finally:
             context.close()
 
@@ -105,21 +122,40 @@ def run_forms(browser, report, max_requests, step, check, emit, replay_case=None
         result = {"id": replay_case, "observations": []}
         report["form_replay"] = result
         for attempt in (1, 2):
-            _, status = execute(index, plan[index], attempt)
+            _, status, _ = execute(index, plan[index], attempt)
             result["observations"].append(status)
         return
 
     suite = {"contract": FORM_SCOPE, "cases": []}
     report["form_suite"] = suite
+    captured = False
     for index in range(len(generate_cases(FIELDS))):
-        case, observed = execute(index)
+        case, observed, _ = execute(index)
         result = {"id": case["id"], "expected": case["expected"], "observed": observed,
                   "replays": [], "classification": "suspected"}
         suite["cases"].append(result)
+        image = None
         if observed != case["expected"]:
             for attempt in (1, 2):
-                _, status = execute(index, case, attempt)
+                capture = observed if attempt == 2 and evidence_dir is not None and not captured else None
+                _, status, image = execute(index, case, attempt, capture_status=capture)
                 result["replays"].append(status)
         result["classification"] = classification(case["expected"], observed, result["replays"])
+        result["evidence"] = []
+        result["evidence_omission"] = "case not confirmed"
         if result["classification"] == "confirmed":
             emit("form_finding_confirmed", url=submit_url, http_status=observed)
+            result["evidence_omission"] = ("evidence directory not requested" if evidence_dir is None
+                else "form evidence limit reached" if captured else "fixture screenshot capture failed")
+            if image is not None and image.startswith(b"\x89PNG\r\n\x1a\n") and 8 <= len(image) <= 524288:
+                root = Path(evidence_dir)
+                root.mkdir(parents=True, exist_ok=True)
+                folder = Path(tempfile.mkdtemp(prefix="http-evidence-", dir=root))
+                digest = hashlib.sha256(image).hexdigest()
+                artifact = folder / (digest + ".png")
+                artifact.write_bytes(image)
+                result["evidence"].append({"kind": "fixture_screenshot",
+                    "file": artifact.relative_to(root).as_posix(), "sha256": digest,
+                    "bytes": len(image), "replay": 2})
+                result["evidence_omission"] = None
+                captured = True
