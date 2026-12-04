@@ -25,7 +25,7 @@ Existing repository baseline: initial commit `c29ac720d1b996bafc6b45fbf69b5e2708
 
 ### Next action
 
-Run the extended local acceptance script in [M1 validation](M1_VALIDATION.md). Maintainer reported 202 checks passed and explicitly rejected the current UI quality. See [M1 acceptance audit](M1_ACCEPTANCE_AUDIT.md). Next: professional dashboard redesign with real-data workflows and visual approval, plus remaining technical gates. Keep external targets disabled; do not run GitHub Actions.
+Run the extended local acceptance script in [M1 validation](M1_VALIDATION.md). Maintainer reported 202 checks passed and explicitly rejected the current UI quality. See [M1 acceptance audit](M1_ACCEPTANCE_AUDIT.md). Next: validate the first product dashboard redesign locally and review actual screenshots; then address remaining UX and technical gates. Keep external targets disabled; do not run GitHub Actions.
 
 ### Open design decisions / limits
 
@@ -252,6 +252,13 @@ Run the extended local acceptance script in [M1 validation](M1_VALIDATION.md). M
 - Maintainer explicitly rejected the current dashboard's visual/product quality. No release or milestone closure without a professional working UI and explicit visual approval. Automated functional acceptance is necessary but insufficient.
 - [M1_ACCEPTANCE_AUDIT.md](M1_ACCEPTANCE_AUDIT.md) maps FR-01–07, original technical acceptance gaps, unresolved architecture decision and proposed product redesign acceptance. No implementation changes or new runtime validation in this checkpoint.
 - Next: redesign the UI against the existing API in a bounded slice; preserve every validated workflow. Address technical blockers separately. No release tag, merge, M2 or GitHub Actions.
+
+## M1 checkpoint — product UI iteration 1
+
+- First product UI iteration: light neutral canvas, restrained blue accents, semantic status colors, persistent project context, sidebar navigation, Overview, Projects, Test runs and dedicated New run views. Run investigation separates Activity, Findings & tests, State explorer and Replay result. Job history supports search and status filtering. Form finding actions/evidence are outside the case table. Existing API, auth, budgets, replay/export, and persistence contracts unchanged. No mock data or added dependencies.
+- Maintainer requested a professional, elegant visual direction inspired by enterprise tools such as Atlassian, without copying their design. This iteration uses QAForge-specific tokens and layout. English UI retained.
+- Browser tests updated for actual navigation, filters, existing flows, and responsive overflow controls. Expected existing 202 script checks and 55 pytest cases; no local execution by agent. Visual approval pending. Project-wide finding/regression catalogues, further visual polish, detailed accessibility validation and technical audit gaps remain open.
+- No backend changes, GitHub Actions, merges or release.
 
 ## Handoff template (append at each functional checkpoint)
 
