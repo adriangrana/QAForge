@@ -1,0 +1,5 @@
+# Control plane only; browser dependencies remain in the M0 image.
+# Direct version pins; full transitive/hash lock pending.
+fastapi==0.165.1
+uvicorn==0.55.0
+psycopg==3.3.9
