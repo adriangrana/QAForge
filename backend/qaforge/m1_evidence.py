@@ -12,12 +12,12 @@ import psycopg
 from . import m1_store as store
 
 MAX_PNG = 512 * 1024
-MAX_BUNDLE = 2 * 1024 * 1024
+MAX_BUNDLE = 3 * 1024 * 1024
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 
 def ingest(run_id: UUID, items: list) -> None:
-    if not isinstance(items, list) or len(items) > 2:
+    if not isinstance(items, list) or len(items) > 3:
         raise ValueError("Invalid evidence bundle")
     with store.connect() as conn:
         row = conn.execute("SELECT report FROM fixture_runs WHERE id=%s FOR UPDATE",
@@ -25,7 +25,9 @@ def ingest(run_id: UUID, items: list) -> None:
         if row is None:
             raise ValueError("Run not found")
         expected = {}
-        for finding in row["report"]["worker"]["findings"]:
+        worker = row["report"]["worker"]
+        findings = worker["findings"] + worker.get("form_suite", {}).get("cases", [])
+        for finding in findings:
             for item in finding.get("evidence", []):
                 if item.get("kind") == "fixture_screenshot":
                     expected[item["sha256"]] = item["bytes"]
