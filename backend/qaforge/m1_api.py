@@ -75,7 +75,8 @@ def detail(run_id: UUID):
 @app.get("/api/v1/runs/{run_id}/graph", dependencies=[Depends(authorize)])
 def graph(run_id: UUID):
     worker = require_run(run_id)["report"]["worker"]
-    return {"states": worker["states"], "transitions": worker["transitions"]}
+    return {"states": worker["states"], "transitions": worker["transitions"],
+            "frontier": worker.get("frontier")}
 
 
 @app.get("/api/v1/runs/{run_id}/findings", dependencies=[Depends(authorize)])
