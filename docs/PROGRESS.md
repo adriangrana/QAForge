@@ -66,6 +66,15 @@ Read AGENTS.md and [M0 validation](M0_VALIDATION.md). Maintainer Docker browser 
 - Evidence is maintainer-reported, not independently captured; image digest and exact checkout not provided. See M0_VALIDATION.md.
 - Next: persist HTTP screenshot/replay evidence, explicitly verify network containment and complete browser-process cleanup, inspect CI, then review M0 acceptance. No arbitrary target support or M1 approval yet.
 
+## M0 checkpoint — CI failure diagnosis and gate correction
+
+- GitHub Actions run 47302179565 (commit d6ad3d94422158bd1698d87b6556fb6c5c56d3c5): both jobs failed. Browser job stopped before pytest because ubuntu-latest resolved to Ubuntu 26.04, unsupported by Playwright 1.57.0. Isolated image built successfully; pytest reported 22 passed, 5 failed (Chromium TargetClosedError in offline fixture tests).
+- Independently reproduced pytest selection behavior with a temporary directory containing test_a.py and explicit.py: `python -m pytest -q tests tests/explicit.py` collected only test_a.py (1 passed). The isolated CI invocation had the same selection pattern; HTTP acceptance was not counted in the 27-test result.
+- Published 7ab89cd191463acd6aa54140c4e30e8a17ff0cde: pin both CI jobs to Ubuntu 24.04 and enable Playwright browser launch diagnostic logs in the isolated job. No sandbox, network or privilege restrictions removed.
+- Published 58b659290709d1dcffd382f458f85f8275bd94f5: run regression and explicit HTTP acceptance separately in the Docker default command, even when either fails; return nonzero unless both succeed. Keep pytest cache disabled in the non-root image.
+- CI run 47334322624 was in progress at inspection. No passing CI or fixed Chromium launch claimed. Local checkout via Git was unavailable (DNS resolution failed); Docker is unavailable in the agent environment. Do not equate configuration inspection with runtime validation.
+- Next: inspect the new CI results and Chromium launch diagnostics; correct any remaining environmental incompatibility without weakening isolation. Then implement HTTP screenshot/replay evidence and explicit egress/browser-cleanup tests. M0 remains incomplete; no M1 or external targets.
+
 ## Handoff template (append at each functional checkpoint)
 
 - Date, local commit, milestone and status:
