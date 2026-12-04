@@ -3,6 +3,7 @@
 Never persist unknown DOM text, URL parameters, JavaScript messages or exception
 details. Evidence is allowed only for a fixed, independently specified document.
 """
+import re
 from urllib.parse import urljoin
 
 ORIGIN = "http://qaforge-demo.invalid"
@@ -85,3 +86,116 @@ def approved_evidence_document(page, status):
         forms:document.forms.length
     })""") == {"head": '<meta charset="utf-8">', "body": expected,
                "attrs":[0,0,0], "frames":0, "forms":0}
+
+
+def _require(condition):
+    if not condition:
+        raise ValueError("Unapproved report observation")
+
+
+def _hash(value):
+    return isinstance(value, str) and re.fullmatch(r"[a-f0-9]{64}", value) is not None
+
+
+def _path(value):
+    return isinstance(value, list) and len(value) <= 7 and all(
+        isinstance(p, str) and p in HEADINGS for p in value)
+
+
+def _signals(value):
+    return isinstance(value, list) and all(isinstance(s, str) and (
+        s == STATUS_ERROR or re.fullmatch(r"HTTP [45][0-9]{2}", s)) for s in value)
+
+
+def validate_state(state):
+    fields = {"id", "url", "heading", "status", "links", "signals", "path"}
+    _require(isinstance(state, dict) and set(state) in (fields, fields | {"semantic"}))
+    _require(_hash(state["id"]) and isinstance(state["url"], str) and state["url"] in HEADINGS)
+    if "semantic" in state:
+        _require(state["url"] == ORIGIN + "/catalog" and state["heading"] == "Product details"
+                 and state["semantic"] == {"kind": "dialog", "id": "fixture-details", "open": True})
+    else:
+        _require(state["heading"] == HEADINGS[state["url"]])
+    _require(type(state["status"]) is int and 100 <= state["status"] <= 599
+             and _path(state["path"]) and _signals(state["signals"]))
+    _require(isinstance(state["links"], list) and all(isinstance(link, str)
+             and (link in HEADINGS or link == TRAP) for link in state["links"]))
+
+
+def validate_completed_observations(worker):
+    """Reject unknown content in newly produced completed full/replay reports.
+
+    Existing graph, form-contract and replay validators enforce semantics.
+    This validator independently limits the report vocabulary and shape.
+    """
+    required = {"fixture", "defective", "sandbox_requested", "status", "actions", "requests",
+                "states", "transitions", "denials", "findings", "transport", "transport_audit",
+                "observation_policy"}
+    optional = {"semantic_version", "frontier", "form_suite", "replay_path", "observations", "form_replay"}
+    _require(isinstance(worker, dict) and required <= set(worker) <= required | optional
+             and worker["observation_policy"] == VERSION
+             and worker["fixture"] == "http-demo-v1" and worker["status"] == "completed"
+             and worker["transport"] == "fixed non-forwarding HTTP fixture"
+             and type(worker["defective"]) is bool and type(worker["sandbox_requested"]) is bool)
+    for count in ("actions", "requests"):
+        _require(type(worker[count]) is int and worker[count] >= 0)
+    audit = worker["transport_audit"]
+    _require(isinstance(audit, dict) and set(audit) in (
+        {"accepted", "denied", "budget_denied"}, {"accepted", "denied", "budget_denied", "form_posts"})
+        and all(type(n) is int and n >= 0 for n in audit.values()))
+    _require(isinstance(worker["denials"], list))
+    reasons = {("request", "scope or method"), ("request", "semantic action is network-free"),
+               ("action", "unapproved link omitted"), ("action", "outside fixture allowlist"),
+               ("request", "form scope or payload")}
+    for d in worker["denials"]:
+        _require(isinstance(d, dict) and set(d) == {"source", "reason"}
+                 and isinstance(d["source"], str) and isinstance(d["reason"], str)
+                 and (d["source"], d["reason"]) in reasons)
+    _require(isinstance(worker["states"], list) and isinstance(worker["transitions"], list)
+             and isinstance(worker["findings"], list))
+    for state in worker["states"]:
+        validate_state(state)
+    for edge in worker["transitions"]:
+        fields = {"from", "to", "kind", "path"}
+        _require(isinstance(edge, dict) and set(edge) in (fields, fields | {"action"})
+                 and _hash(edge["from"]) and _hash(edge["to"]) and _path(edge["path"]))
+        if "action" in edge:
+            _require(edge["kind"] == "verified_semantic_click" and edge["action"] ==
+                     {"kind":"open_dialog", "control_id":"fixture-open-details", "dialog_id":"fixture-details"})
+        else:
+            _require(edge["kind"] == "verified_click")
+    for finding in worker["findings"]:
+        _require(isinstance(finding, dict) and set(finding) == {
+            "url", "oracle", "expected", "actual", "classification", "state_id", "path",
+            "http_status", "replays", "replay_details", "evidence", "evidence_omission"})
+        _require(isinstance(finding["url"], str) and finding["url"] in HEADINGS
+                 and finding["oracle"] == "fixture-navigation-v1" and finding["expected"] == []
+                 and finding["classification"] in ("confirmed", "suspected")
+                 and _hash(finding["state_id"]) and _path(finding["path"])
+                 and _signals(finding["actual"]) and type(finding["http_status"]) is int
+                 and 100 <= finding["http_status"] <= 599)
+        _require(isinstance(finding["replays"], list) and all(_signals(s) for s in finding["replays"])
+                 and isinstance(finding["replay_details"], list))
+        for replay in finding["replay_details"]:
+            _require(isinstance(replay, dict) and set(replay) ==
+                     {"state_id", "url", "path", "http_status", "signals", "matches"}
+                     and _hash(replay["state_id"]) and isinstance(replay["url"], str)
+                     and replay["url"] in HEADINGS and _path(replay["path"])
+                     and type(replay["http_status"]) is int and 100 <= replay["http_status"] <= 599
+                     and _signals(replay["signals"]) and type(replay["matches"]) is bool)
+        _require(isinstance(finding["evidence"], list) and len(finding["evidence"]) <= 1
+                 and finding["evidence_omission"] in (
+                     None, "reproduction incomplete", "reproduction diverged",
+                     "evidence directory not requested", "fixture screenshot capture failed",
+                     "fixture screenshot persistence failed", "unapproved evidence document omitted"))
+        for item in finding["evidence"]:
+            _require(isinstance(item, dict) and set(item) == {"kind","file","sha256","bytes","replay"}
+                     and item["kind"] == "fixture_screenshot" and _hash(item["sha256"])
+                     and isinstance(item["file"], str)
+                     and re.fullmatch(r"http-evidence-[A-Za-z0-9_-]+/[a-f0-9]{64}\.png", item["file"])
+                     and type(item["bytes"]) is int and 8 <= item["bytes"] <= 524288
+                     and type(item["replay"]) is int and item["replay"] == 2)
+    if "observations" in worker:
+        _require(isinstance(worker["observations"], list) and _path(worker.get("replay_path")))
+        for state in worker["observations"]:
+            validate_state(state)
