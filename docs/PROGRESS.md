@@ -134,6 +134,12 @@ Run the extended local acceptance script in [M1 validation](M1_VALIDATION.md). T
 - Added backend/tests/dashboard_acceptance.py to the local acceptance script. It uses a separate sandboxed UI test browser on the internal test Compose network, not the autonomous engine. Checks wrong token, real stored graph/findings, event history, queued start/cancel, refresh and reauthentication, no browser token storage or page errors. Expected 54 existing checks plus the new UI gate (55 script checks); M0 regression suites remain unchanged. No new test has been executed by agent; no GitHub Actions.
 - Next: maintainer executes Test-M1.ps1; after passing, Start-M1.ps1 provides a manual visual review of the dashboard. Remaining: automatic production-grade dispatcher/lease heartbeat, Redis/Celery decision, project scope model, streamed events, authenticated PNG delivery, form generator/export and broader MVP gates. Do not equate this slice with full M1.
 
+## M1 checkpoint — manual dashboard review
+
+- Maintainer screenshots show successful local token authentication and dashboard startup. A defective fixture job progressed queued -> running -> completed (15:07:26–15:07:33 local display time), with four states, seven verified transitions, two confirmed findings (HTTP 404 and JavaScript initialization failure), both matching 2/2 replays, and PNG metadata displayed.
+- A clean fixture job progressed queued -> running -> completed (15:09:49–15:09:56 local display time), with four states, seven transitions and zero findings. Both reports appear in saved history.
+- Manual visual start-to-result acceptance passed for both fixture modes. Automated dashboard acceptance, refresh/reauthentication and UI cancellation gate remain unconfirmed; request local Test-M1.ps1 output before advancing. No GitHub Actions run. No arbitrary targets or complete M1 claim.
+
 ## Handoff template (append at each functional checkpoint)
 
 - Date, local commit, milestone and status:
