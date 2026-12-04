@@ -77,7 +77,7 @@ function nodeIcon(node:TraceNode) {
   return node.kind==="navigation_started"?"navigate":node.kind==="replay_started"?"replay":node.kind==="form_case_started"?"form":node.kind==="run_finished"?"done":"clock";
 }
 
-export function ExecutionPipeline({items,status,loaded,error}:{items:ActivityEvent[];status:string|null;loaded:boolean;error:string}) {
+export function ExecutionPipeline({items,status,loaded,error,onInspectResults}:{items:ActivityEvent[];status:string|null;loaded:boolean;error:string;onInspectResults?:()=>void}) {
   const nodes=nodesFrom(items),latest=nodes[nodes.length-1];
   const [picked,setPicked]=useState<number|null>(null);
   const [filter,setFilter]=useState<"all"|"signals">("all");
@@ -113,6 +113,7 @@ export function ExecutionPipeline({items,status,loaded,error}:{items:ActivityEve
       {selected&&<div className="node-output" data-testid="trace-output">
         <div className="section-head"><div><span className="field-caption">NODE OUTPUT · #{selected.id}</span><h3>{selected.title}</h3></div><span className="badge">{selected.events.length} events</span></div>
         <dl className="node-facts"><div><dt>Target</dt><dd className="mono">{selected.url??"—"}</dd></div><div><dt>Action counter</dt><dd>{selected.events[0].actions} → {selected.events[selected.events.length-1].actions}</dd></div><div><dt>First received</dt><dd>{timestamp(selected.events[0].received_at)}</dd></div><div><dt>Last received</dt><dd>{timestamp(selected.events[selected.events.length-1].received_at)}</dd></div></dl>
+        {onInspectResults&&selected.events.some(e=>["anomaly_detected","finding_confirmed","finding_diverged","form_finding_confirmed","replay_observed","form_submitted"].includes(e.kind))&&<div className="node-link"><button onClick={onInspectResults}>Inspect run results</button><small>Open the recorded run results and evidence.</small></div>}
         <div className="node-events">{selected.events.map(e=><div className="node-event" key={e.sequence}><span className="event-index">#{e.sequence}</span><div><strong>{names[e.kind]??e.kind}</strong>{e.url&&<div className="mono muted">{e.url}</div>}<small>{timestamp(e.received_at)} · {e.actions} actions{e.attempt!==null?" · attempt "+e.attempt+"/2":""}</small></div>{e.http_status!==null&&<span className="badge">HTTP {e.http_status}</span>}{e.status&&<span className={"badge "+e.status}>{label(e.status)}</span>}</div>)}</div>
       </div>}
       <details className="technical-records"><summary>Activity stream ({items.length} events)</summary><div className="trace-toolbar"><span className="muted">Chronological browser event records</span><label>Show <select value={filter} onChange={e=>setFilter(e.target.value as typeof filter)}><option value="all">All events</option><option value="signals">Signal events</option></select></label></div><div className="table-scroll activity-table"><table><thead><tr><th>#</th><th>Event</th><th>Target</th><th>Response</th><th>Actions</th><th>Received</th></tr></thead><tbody>{(filter==="all"?items:signals).map(e=><tr key={e.sequence}><td>{e.sequence}</td><td>{names[e.kind]??e.kind}{e.attempt!==null?" · "+e.attempt+"/2":""}</td><td className="mono">{path(e.url)||"—"}</td><td>{e.http_status!==null?"HTTP "+e.http_status:e.status?label(e.status):"—"}</td><td>{e.actions}</td><td>{clock(e.received_at)}</td></tr>)}</tbody></table></div></details>
