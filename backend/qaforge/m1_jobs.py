@@ -12,6 +12,7 @@ from psycopg.types.json import Jsonb
 from . import m1_store as store
 from .regression_export import replay_plan
 from .form_export import form_replay_plan
+from .semantic import SEMANTIC_VERSION
 from .budgets import normalize, DEFAULTS
 from .project_policy import DEFAULT_PROJECT, SCOPES, FORM_SCOPE
 
@@ -232,6 +233,8 @@ def finish(job_id: UUID, token: UUID, report: dict | None, *, stopped: bool):
             return _transition(conn, job_id, "completed", "replay_committed")
         if "form_replay" in worker:
             raise ValueError("Focused form result cannot be imported as full report")
+        if worker.get("semantic_version") != SEMANTIC_VERSION:
+            raise ValueError("Full job missing semantic discovery version")
         if store.validate_report(report) != (row["mode"] == "defective"):
             raise ValueError("Worker fixture mode mismatch")
         store.insert_report(conn, job_id, report, project_id=row["project_id"])
