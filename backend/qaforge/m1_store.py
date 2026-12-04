@@ -13,6 +13,8 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from .project_policy import DEFAULT_PROJECT
+
 MAX_REPORT_BYTES = 512 * 1024
 ORIGIN = "http://qaforge-demo.invalid"
 URLS = {ORIGIN + path for path in ("/", "/catalog", "/status", "/broken")}
@@ -32,8 +34,8 @@ def migrate() -> None:
         conn.execute("SELECT pg_advisory_xact_lock(716391)")
         conn.execute("CREATE TABLE IF NOT EXISTS qaforge_migrations (version integer PRIMARY KEY)")
         versions = {r["version"] for r in conn.execute("SELECT version FROM qaforge_migrations")}
-        migrations = {1: "001_runs.sql", 2: "002_jobs.sql", 3: "003_evidence.sql", 4: "004_replays.sql", 5: "005_activity.sql", 6: "006_budgets.sql"}
-        if versions not in (set(), {1}, {1, 2}, {1, 2, 3}, {1, 2, 3, 4}, {1, 2, 3, 4, 5}, {1, 2, 3, 4, 5, 6}):
+        migrations = {1: "001_runs.sql", 2: "002_jobs.sql", 3: "003_evidence.sql", 4: "004_replays.sql", 5: "005_activity.sql", 6: "006_budgets.sql", 7: "007_projects.sql"}
+        if versions not in (set(), {1}, {1, 2}, {1, 2, 3}, {1, 2, 3, 4}, {1, 2, 3, 4, 5}, {1, 2, 3, 4, 5, 6}, {1, 2, 3, 4, 5, 6, 7}):
             raise RuntimeError("Unsupported database schema version")
         for version, filename in migrations.items():
             if version not in versions:
@@ -78,21 +80,21 @@ def validate_report(report: dict) -> bool:
     return defective
 
 
-def insert_report(conn, run_id: UUID, report: dict) -> None:
+def insert_report(conn, run_id: UUID, report: dict, project_id: UUID = DEFAULT_PROJECT) -> None:
     defective = validate_report(report)
     canonical = json.dumps(report, sort_keys=True, separators=(",", ":"), allow_nan=False)
     if len(canonical.encode()) > MAX_REPORT_BYTES:
         raise ValueError("Report too large")
     digest = hashlib.sha256(canonical.encode()).hexdigest()
     conn.execute(
-        """INSERT INTO fixture_runs (id, report_sha256, defective, report)
-           VALUES (%s, %s, %s, %s) ON CONFLICT (id) DO NOTHING""",
-        (run_id, digest, defective, Jsonb(report)),
+        """INSERT INTO fixture_runs (id, report_sha256, defective, report, project_id)
+           VALUES (%s, %s, %s, %s, %s) ON CONFLICT (id) DO NOTHING""",
+        (run_id, digest, defective, Jsonb(report), project_id),
     )
     existing = conn.execute(
-        "SELECT report_sha256 FROM fixture_runs WHERE id = %s", (run_id,)
+        "SELECT report_sha256,project_id FROM fixture_runs WHERE id = %s", (run_id,)
     ).fetchone()
-    if existing["report_sha256"] != digest:
+    if existing["report_sha256"] != digest or existing["project_id"] != project_id:
         raise ValueError("Run ID already exists with different content")
 
 def import_report(run_id: UUID, report: dict) -> None:
@@ -103,22 +105,23 @@ def import_report(run_id: UUID, report: dict) -> None:
         insert_report(conn, run_id, report)
 
 
-def list_runs(limit: int) -> list[dict]:
+def list_runs(limit: int, project_id: UUID | None = None) -> list[dict]:
     with connect() as conn:
         return conn.execute(
-            """SELECT id, imported_at, defective, report_sha256,
+            """SELECT id, project_id, imported_at, defective, report_sha256,
                       report->'worker'->>'status' AS status,
                       jsonb_array_length(report->'worker'->'states') AS state_count,
                       jsonb_array_length(report->'worker'->'findings') AS finding_count
-               FROM fixture_runs ORDER BY imported_at DESC, id DESC LIMIT %s""",
-            (limit,),
+               FROM fixture_runs WHERE (%s::uuid IS NULL OR project_id=%s)
+               ORDER BY imported_at DESC, id DESC LIMIT %s""",
+            (project_id, project_id, limit),
         ).fetchall()
 
 
 def get_run(run_id: UUID) -> dict | None:
     with connect() as conn:
         return conn.execute(
-            "SELECT id, imported_at, defective, report_sha256, report FROM fixture_runs WHERE id = %s",
+            "SELECT id, project_id, imported_at, defective, report_sha256, report FROM fixture_runs WHERE id = %s",
             (run_id,),
         ).fetchone()
 
