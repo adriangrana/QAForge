@@ -9,7 +9,8 @@ from psycopg.types.json import Jsonb
 
 from . import m1_store as store
 from . import m1_jobs as jobs
-from .activity import MAX_EVENTS, MAX_INPUT, validate
+from .activity import MAX_EVENTS, MAX_INPUT, FORM_KINDS, validate
+from .form_contract import FORM_SCOPE
 
 
 def ingest(job_id, token, items):
@@ -18,7 +19,7 @@ def ingest(job_id, token, items):
     with store.connect() as conn:
         jobs._lock(conn)
         jobs._expire(conn)
-        row = conn.execute("SELECT status,lease_token,max_actions FROM fixture_jobs WHERE id=%s",
+        row = conn.execute("SELECT status,lease_token,max_actions,replay_plan, (SELECT scope_version FROM fixture_projects WHERE id=fixture_jobs.project_id) AS scope_version FROM fixture_jobs WHERE id=%s",
                            (job_id,)).fetchone()
         if not row or row["status"] not in {"running","cancelling"} or row["lease_token"] != token:
             raise ValueError("Stale activity lease")
@@ -28,6 +29,8 @@ def ingest(job_id, token, items):
         prior = [r["payload"] for r in existing]
         for index, event in enumerate(items, 1):
             validate(event)
+            if event["kind"] in FORM_KINDS and (row["scope_version"] != FORM_SCOPE or row["replay_plan"] is not None):
+                raise ValueError("Form activity outside approved scope")
             if event['actions'] > row['max_actions']:
                 raise ValueError('Activity exceeds job action budget')
             if event["sequence"] != index:
