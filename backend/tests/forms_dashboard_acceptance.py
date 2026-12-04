@@ -46,6 +46,22 @@ def test_forms_dashboard():
                 expect(page.get_by_test_id("form-summary")).to_contain_text(summary)
                 expect(page.get_by_test_id("form-suite").get_by_role("row").filter(has_text="conflict")).to_contain_text("409")
                 expect(page.get_by_test_id("robot-activity")).to_contain_text("Form response observed")
+            page.locator('[data-job-id="'+defective["id"]+'"]').click()
+            button = page.get_by_role("button", name="Export form Playwright test", exact=True)
+            expect(button).to_have_count(1)
+            with page.expect_download() as downloaded:
+                button.click()
+            assert downloaded.value.suggested_filename == "qaforge-form-at-min.spec.ts"
+            from qaforge.form_export import export_form_regression
+            worker = get("/runs/"+defective["id"])["report"]["worker"]
+            assert downloaded.value.path().read_text(encoding="utf-8") == export_form_regression(worker, "at-min")
+            for run_id, case_id in [(clean["id"], "at-min"), (defective["id"], "conflict"), (defective["id"], "unknown")]:
+                with pytest.raises(HTTPError) as rejected:
+                    get("/runs/"+run_id+"/forms/"+case_id+"/regression")
+                assert rejected.value.code == 404
+            with pytest.raises(HTTPError) as denied_export:
+                urlopen(base+"/api/v1/runs/"+defective["id"]+"/forms/at-min/regression", timeout=10)
+            assert denied_export.value.code == 401
             assert not errors, errors
             context.close()
         finally:
