@@ -16,6 +16,8 @@ from . import m1_store as store
 from . import m1_jobs as jobs
 from . import m1_evidence as evidence
 from . import m1_activity as activity
+from . import m1_projects as projects
+from .project_policy import SCOPE_VERSION
 from .regression_export import export_regression
 
 
@@ -60,8 +62,9 @@ def require_run(run_id: UUID) -> dict:
 
 
 @app.get("/api/v1/runs", dependencies=[Depends(authorize)])
-def runs(limit: int = Query(default=50, ge=1, le=100)):
-    return {"items": store.list_runs(limit)}
+def runs(limit: int = Query(default=50, ge=1, le=100), project_id: UUID | None = None):
+    require_project(project_id)
+    return {"items": store.list_runs(limit, project_id)}
 
 
 @app.get("/api/v1/runs/{run_id}", dependencies=[Depends(authorize)])
@@ -80,26 +83,67 @@ def findings(run_id: UUID):
     return {"items": require_run(run_id)["report"]["worker"]["findings"]}
 
 
-class StartJob(BaseModel):
+class BudgetSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    mode: Literal["clean", "defective"]
     max_actions: int = Field(default=60, strict=True, ge=1, le=60)
     max_states: int = Field(default=10, strict=True, ge=1, le=10)
     max_requests: int = Field(default=100, strict=True, ge=1, le=100)
     seconds: int = Field(default=45, strict=True, ge=1, le=45)
 
 
+class StartJob(BudgetSettings):
+    mode: Literal["clean", "defective"]
+    project_id: UUID | None = None
+
+
+class CreateProject(BudgetSettings):
+    name: str = Field(strict=True, min_length=1, max_length=80)
+    scope_version: Literal["http-demo-v1"] = SCOPE_VERSION
+
+
+def require_project(project_id):
+    if project_id is not None and projects.get(project_id) is None:
+        raise HTTPException(404, detail="Project not found")
+
+
+@app.get("/api/v1/projects", dependencies=[Depends(authorize)])
+def list_projects():
+    return {"items": projects.list_projects()}
+
+
+@app.get("/api/v1/projects/{project_id}", dependencies=[Depends(authorize)])
+def project_detail(project_id: UUID):
+    row = projects.get(project_id)
+    if row is None:
+        raise HTTPException(404, detail="Project not found")
+    return row
+
+
+@app.post("/api/v1/projects", status_code=201, dependencies=[Depends(authorize)])
+def create_project(body: CreateProject, idempotency_key: UUID = Header(alias="Idempotency-Key")):
+    try:
+        return projects.create(idempotency_key, body.name, body.model_dump(exclude={"name","scope_version"}))
+    except projects.ProjectConflict as exc:
+        raise HTTPException(409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(422, detail=str(exc)) from exc
+
+
 @app.post("/api/v1/jobs", status_code=202, dependencies=[Depends(authorize)])
 def start_job(body: StartJob, idempotency_key: UUID = Header(alias="Idempotency-Key")):
     try:
-        return jobs.enqueue(idempotency_key, body.mode, budget=body.model_dump(exclude={'mode'}))
+        return jobs.enqueue(idempotency_key, body.mode, project_id=body.project_id,
+                            budget=body.model_dump(exclude={'mode','project_id'}, exclude_unset=True))
     except jobs.Conflict as exc:
         raise HTTPException(409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(404, detail="Project not found") from exc
 
 
 @app.get("/api/v1/jobs", dependencies=[Depends(authorize)])
-def list_jobs(limit: int = Query(default=50, ge=1, le=100)):
-    return {"items": jobs.list_jobs(limit)}
+def list_jobs(limit: int = Query(default=50, ge=1, le=100), project_id: UUID | None = None):
+    require_project(project_id)
+    return {"items": jobs.list_jobs(limit, project_id)}
 
 
 @app.get("/api/v1/jobs/{job_id}", dependencies=[Depends(authorize)])
@@ -174,7 +218,8 @@ def start_replay(run_id: UUID, state_id: str, body: StartJob,
                  idempotency_key: UUID = Header(alias="Idempotency-Key")):
     try:
         return jobs.enqueue(idempotency_key, body.mode, source_run_id=run_id,
-                            source_state_id=state_id, budget=body.model_dump(exclude={'mode'}))
+                            source_state_id=state_id, project_id=body.project_id,
+                            budget=body.model_dump(exclude={'mode','project_id'}, exclude_unset=True))
     except jobs.Conflict as exc:
         raise HTTPException(409, detail=str(exc)) from exc
     except ValueError as exc:
