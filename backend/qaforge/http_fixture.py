@@ -17,6 +17,10 @@ PAGES = {
 }
 
 
+def form_response_html(status):
+    return f'<!doctype html><meta charset="utf-8"><h1>Fixture validation result</h1><p>HTTP {status}</p>'
+
+
 def allowed(url: str) -> bool:
     return url in {ORIGIN + path for path in PAGES}
 
@@ -86,7 +90,7 @@ def fixture(*, defective: bool, max_requests: int = 100, forms: bool = False):
             if form_values is not None:
                 # Stateless validation: no database, identity or persistent mutation.
                 code = server_status(form_values, defective)
-                self.reply(code, f"<!doctype html><meta charset=\"utf-8\"><h1>Fixture validation result</h1><p>HTTP {code}</p>")
+                self.reply(code, form_response_html(code))
                 return
             path = urlsplit(self.path).path
             body = PAGES[path]
