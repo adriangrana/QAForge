@@ -4,7 +4,7 @@
 
 QAForge is an autonomous QA automation platform designed to explore web applications, generate and execute tests, detect and reproduce bugs, and continuously monitor regressions using deterministic algorithms, without relying on LLMs or external AI services.
 
-> **Status: M1 persistence/API validated; lifecycle increment pending local acceptance.** M0 passed 38 local Docker tests and the first M1 slice passed 26 integration checks (maintainer-reported). M1 adds durable fixture jobs, local API and a trusted host dispatcher. No dashboard, arbitrary targets or release yet. See [development progress](docs/PROGRESS.md).
+> **Status: M1 persistence/API and lifecycle validated; first React dashboard pending local acceptance.** M0 passed 38 local Docker tests and the second M1 slice passed 54 integration checks (maintainer-reported). M1 adds durable fixture jobs, local API, trusted host dispatcher and first same-origin dashboard. No arbitrary targets or release yet. See [development progress](docs/PROGRESS.md).
 
 ## Vision
 
@@ -129,3 +129,6 @@ See [M1 validation](docs/M1_VALIDATION.md) for prerequisites, API routes and lim
 ## License
 
 [MIT](LICENSE).
+
+
+For a local dashboard review after acceptance, run `scripts/Start-M1.ps1` from PowerShell and open http://127.0.0.1:18080/. Enter the operator token printed by the launcher; keep the foreground dispatcher running. See [M1 validation](docs/M1_VALIDATION.md) for credential handling and limitations.
