@@ -142,7 +142,8 @@ def validate_completed_observations(worker):
     audit = worker["transport_audit"]
     _require(isinstance(audit, dict) and set(audit) in (
         {"accepted", "denied", "budget_denied"}, {"accepted", "denied", "budget_denied", "form_posts"})
-        and all(type(n) is int and n >= 0 for n in audit.values()))
+        and all(type(n) is int and n >= 0 for n in audit.values())
+        and audit["budget_denied"] == 0)
     _require(isinstance(worker["denials"], list))
     reasons = {("request", "scope or method"), ("request", "semantic action is network-free"),
                ("action", "unapproved link omitted"), ("action", "outside fixture allowlist"),
