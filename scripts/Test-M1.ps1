@@ -45,6 +45,8 @@ try {
     Docker build -f infra/Dockerfile.m0 -t $workerImage .
     $imageBuilt = $true
     Docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m $workerImage
+    Docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m $workerImage python -m pytest -q -p no:cacheprovider backend/tests/observation_acceptance.py
+    Check $true "real browser synthetic secret canaries and output minimization passed"
     Docker @compose up -d --build --wait
     Expect-Http "$base/runs" 401 @{}
     Expect-Http "$base/runs" 401 @{Authorization='Bearer invalid'}
@@ -108,6 +110,10 @@ try {
     Check ($LASTEXITCODE -eq 2) "conflicting run ID rejected"
     '{}' | & docker.exe @compose exec -T api python -m qaforge.m1_store
     Check ($LASTEXITCODE -eq 2) "invalid report rejected"
+    $unsafe = $reports['defective'] | ConvertFrom-Json
+    $unsafe.worker.states[0].heading = 'QAFORGE_SYNTHETIC_SECRET_7f91c2'
+    ConvertTo-Json -InputObject $unsafe -Depth 50 -Compress | & docker.exe @compose exec -T api python -m qaforge.m1_store
+    Check ($LASTEXITCODE -eq 2) "report with unapproved sensitive observation rejected before persistence"
     $listing = Invoke-RestMethod -Uri "$base/runs" -Headers $headers -TimeoutSec 10
     Check (@($listing.items).Count -eq 2) "only two distinct runs persisted"
     Expect-Http "$base/runs/$([guid]::NewGuid())" 404 $headers
