@@ -1,0 +1,83 @@
+# Implementation roadmap
+
+Status: proposed. Start at M0; no milestone is complete until its acceptance checks have been executed and recorded. Dates and effort estimates are intentionally unspecified until a working baseline exists.
+
+## Delivery strategy
+
+Build vertical slices, not months of disconnected infrastructure. Each milestone delivers a runnable user workflow, a regression suite and a demonstration against a controlled target. Prefer a simple modular core and adapters to speculative abstractions. Keep the product LLM-free throughout.
+
+### M0 — First autonomous run (CLI, isolated demo)
+
+Goal: a user starts one authorized local run and receives a reproducible finding.
+
+- Bootstrap Python package, locked dependencies, formatting/type checks, test runner and minimal CI.
+- Build a controlled demo fixture with clean and defective modes and a forbidden-origin trap.
+- Implement minimal typed scope policy, action/request checks, isolated Playwright context and enforced egress for the demo. No arbitrary external targets yet.
+- Implement bounded BFS over safe links and semantic states, record transition graph and evidence.
+- Detect a broken first-party link or deterministic server/JS fault using an explicit oracle; replay twice from clean state; produce JSON finding and sanitized screenshot or honest omission.
+- Expose a CLI entry point and document exact launch commands.
+
+Acceptance: one documented command or short command sequence starts the demo and runs the robot; at least one seeded defect is detected and reproduced, clean control yields no confirmed findings for that oracle, scope trap is never contacted, bounds and cancellation work. No LLM credentials, no fake outputs. CI or local evidence is recorded. Stop here for first user review.
+
+### M1 — Local MVP dashboard and durable runs
+
+Goal: Start → observe → findings → replay from UI.
+
+- Add PostgreSQL repositories/migrations, Redis/Celery transport, durable run lifecycle, leases, event sequence and recovery.
+- FastAPI versioned API, local auth, project and scope configuration, cancellation and artifact access.
+- React/Vite dashboard with real live activity, graph, findings, evidence and budget controls. Reconnect using event replay.
+- Add deterministic form test generator: field constraints, empty/invalid/valid values, boundary and equivalence cases; explicit test-only write allowlist and reset.
+- Complete demo's three seeded oracle types; export Playwright TypeScript regression from typed actions, verify exported test on demo.
+- Compose setup; end-to-end and security checks.
+
+Acceptance: all MVP gates from REQUIREMENTS.md and VALIDATION_PLAN.md, including refresh persistence, zero confirmed clean defects, no unauthorized writes, sanitized evidence, replay/export, resource cleanup and offline model independence. Release candidate v0.1 only after gates pass. User reviews real UI, not screenshots of mock data.
+
+### M2 — Real authorized web applications and regression engine
+
+Goal: continuously test a scoped staging app.
+
+- Harden egress for external authorized targets; pass redirect, DNS, IPv6, subresource, WebSocket and private address controls before enabling external runs.
+- Add approved authentication setup/test identities, isolated data/reset adapters and safe failure handling.
+- Support SPA state changes, modal and pagination exploration, strict stable locators, bounded pairwise data generation.
+- Import OpenAPI contracts; generate schema-based requests within approved routes/methods, never unbounded probing.
+- Support saved regression suites, build identifiers, approved/versioned baselines, historical finding occurrence tracking.
+- Add explicit business assertions and invariants, safe export, replay divergence diagnostics.
+
+Acceptance: authorized staging fixture (or maintainer-authorized target) with configured scope and credentials; reproduce known failures and clean controls, no secret leaks, no unauthorized requests/actions, detect seeded regression between two builds. Record actual target evidence separately from fixtures.
+
+### M3 — Continuous QA and integrations
+
+Goal: robot autonomously executes scheduled bounded runs and reports new regressions.
+
+- Schedule and CI-triggered runs, idempotency, concurrency quotas and no overlapping run by default.
+- Risk-weighted frontier from historical coverage, failures, changes and cost; explain priorities and compare with BFS.
+- Accessibility rules (evaluate an appropriate licensed engine), stable visual baselines with deterministic viewport/fonts/masks and manual approval.
+- Optional GitHub, Jira and Azure DevOps issue outbox with redaction, deduplication and dry-run preview; disabled by default.
+- CI exit codes and JSON/JUnit-style reporting; review false positives, flake rates and runtime costs.
+
+Acceptance: scheduled regression detects an injected change without manual action, clean subsequent build resolves finding appropriately, duplicate issue not published, unauthorized integration never contacted, all budgets and pause/cancel respected. Benchmark on controlled reference environment.
+
+### M4 — Production readiness and scaling
+
+Goal: reliable multi-project deployment; SaaS only if requested.
+
+- Worker scaling, queue backpressure, observability, backup/restore and retention.
+- Browser matrix, explicit selector repair suggestions with semantic replay verification.
+- Authentication/RBAC, TLS, tenant isolation, quotas, secrets manager, hardened worker isolation and security review.
+- Installation/upgrade docs, dependency/license audit, release builds and reproducible acceptance suite.
+
+Acceptance: load and security tests with measured limits, zero cross-project access, recovery from worker loss and database restore, no duplicate side effects, documented operational runbook. Do not expose public SaaS until these gates pass.
+
+## Definition of done for every milestone
+
+1. Implement a runnable slice and relevant positive/negative controls.
+2. Run focused tests plus full relevant regression suite. Record exact commands and observed results.
+3. Demonstrate user workflow on a controlled fixture and record limits, skips and known failures.
+4. Update PROGRESS.md with evidence level and remaining work; never mark planned work complete.
+5. Produce concise handoff and a local commit. Do not push/publish without explicit authorization.
+
+## Scope and priorities
+
+M0/M1 are the immediate scope. No LLM integration, self-rewriting agents, generic plugin marketplace, Kubernetes, public SaaS or elaborate microservices before MVP. Do not create empty packages for future modules. Build the first functioning robot before optimizing exploration heuristics. When a milestone depends on real target access or approval, stop that branch, document the blocker and continue only independently useful work within the agreed milestone.
+
+See ARCHITECTURE.md, REQUIREMENTS.md, SECURITY.md and VALIDATION_PLAN.md for normative details.
