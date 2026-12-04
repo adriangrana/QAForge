@@ -68,6 +68,9 @@ try {
     $containers = @($containers | Where-Object { $_ -ne $resourceContainer })
     Docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m $workerImage python -m pytest -q -p no:cacheprovider backend/tests/observation_acceptance.py
     Check $true "real browser synthetic secret canaries and output minimization passed"
+    $cyclicLog = Join-Path $root 'cyclic-acceptance.log'
+    Docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m $workerImage python -m pytest -q -rP -p no:cacheprovider backend/tests/cyclic_acceptance.py | Tee-Object -FilePath $cyclicLog
+    Check $true "larger cyclic graph discovery, deterministic replay and incomplete frontier acceptance passed"
     Docker @compose up -d --build --wait
     Expect-Http "$base/runs" 401 @{}
     Expect-Http "$base/runs" 401 @{Authorization='Bearer invalid'}
