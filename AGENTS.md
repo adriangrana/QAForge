@@ -1,0 +1,40 @@
+# QAForge agent instructions
+
+## Mission
+
+Build an autonomous QA robot for authorized web applications. Runtime must be independent of LLMs, embeddings and external AI services. AI coding assistants are development tools only. Use deterministic algorithms, typed state graphs, rules, contracts and seeded generation. No token billing during product operation.
+
+## Required reading and workflow
+
+1. Read docs/PROGRESS.md first; identify current milestone and existing evidence.
+2. Read docs/IMPLEMENTATION_PLAN.md, docs/ARCHITECTURE.md, docs/REQUIREMENTS.md, docs/SECURITY.md and docs/VALIDATION_PLAN.md as relevant.
+3. Inspect current files and git status before editing. Preserve existing work and license. Do not repeat a full audit at every checkpoint.
+4. Deliver the smallest end-to-end slice of the current milestone. Implement, run, observe, test and correct. Do not merely produce plans or mock interfaces.
+5. Run focused regressions and full relevant suites; record exact commands, failures and limitations. Update PROGRESS.md, create a local commit, stop at the agreed acceptance gate and provide a concise handoff.
+6. Do not push, publish, open external issues, deploy publicly or mutate remote services unless explicitly authorized.
+
+## Hard constraints
+
+- Only test explicitly authorized targets. M0/M1 use the isolated demo; external target execution remains disabled until M2 egress/scope gates.
+- Enforce action and network policy independently; deny unknown actions and destinations. No arbitrary execution of target content, unauthorized writes, high-risk operations, credential guessing, CAPTCHA bypass or unbounded scanning.
+- Never commit secrets, raw customer data, authentication state or private artifacts. Sanitize output or omit when redaction cannot be guaranteed.
+- No invented test results, metrics, evidence, coverage or business expectations. A suspected anomaly is not a confirmed bug. A generated test is not a passed test. A fixture result is not live-client validation.
+- Never weaken acceptance criteria or security checks to make tests pass. Changes to requirements/architecture require explicit rationale and recorded evidence.
+- No silent selector healing, auto-approval of baselines or unsafe blind retries. Use typed actions and fixed export templates.
+
+## Engineering conventions
+
+- Modular Python domain core shared by API and worker; infrastructure adapters depend on core, never reverse. React/TypeScript UI consumes versioned API.
+- Keep dependencies minimal and pinned; choose verified compatible versions. No speculative packages, duplicate engines, global browser handles or empty future scaffolding.
+- Favor explicit types, dependency injection at boundaries, small cohesive modules, strict validation, meaningful error codes, idempotency and structured sanitized logs.
+- Deterministic seeded planning; persist observations, intent, outcomes, policy version and evidence. External sites may be nondeterministic; report divergence and flakes.
+- Tests: positive/negative cases, property tests for invariants, fixture integration, actual E2E for user workflow. Use demo with intentional defects and clean control. Security bypass is release blocker.
+- UI must use real persisted data, clearly label pending/blocked/skipped outcomes and expose budget/cancel controls. Do not represent planned features as operational.
+
+## Efficiency and stopping conditions
+
+Work in bounded milestones, not an infinite agent loop. Reuse existing architecture and regression fixtures; inspect only relevant files, minimize repetitive logs and avoid repeatedly executing expensive matrices when focused tests suffice. Run full relevant suites at milestone gates. Prefer working features over unnecessary documentation or refactoring.
+
+If blocked by missing access, permissions, policy or evidence, record the exact blocker. Continue independent work only within the agreed scope. Ask for user intervention when truly required; do not bypass the blocker. Never claim background work continues after handoff.
+
+Start M0 if no implementation exists. The first deliverable is a working local autonomous run that discovers a seeded defect, reproduces it and records evidence, with clean and scope-denial controls.
