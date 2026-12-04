@@ -237,3 +237,20 @@ def job_activity(job_id: UUID, after: int = Query(default=0, ge=0)):
 @app.get("/api/v1/runs/{run_id}/forms", dependencies=[Depends(authorize)])
 def form_results(run_id: UUID):
     return {"suite": require_run(run_id)["report"]["worker"].get("form_suite")}
+
+
+@app.get("/api/v1/runs/{run_id}/forms/{case_id}/regression", dependencies=[Depends(authorize)])
+def form_regression(run_id: UUID, case_id: str):
+    from .form_export import export_form_regression
+
+    worker = require_run(run_id)["report"]["worker"]
+    try:
+        source = export_form_regression(worker, case_id)
+    except ValueError as exc:
+        raise HTTPException(404, detail="Exportable form finding not found") from exc
+    return Response(source, media_type="text/plain", headers={
+        "Content-Disposition": f'attachment; filename="qaforge-form-{case_id}.spec.ts"',
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'",
+    })
