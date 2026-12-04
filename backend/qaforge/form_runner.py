@@ -51,6 +51,7 @@ def run_forms(browser, report, max_requests, step, check, emit, replay_case=None
             timeout = step()
             emit("navigation_started", url=page_url)
             response = page.goto(page_url, wait_until="load", timeout=timeout)
+            check()
             if response is None or response.status != 200 or page.url != page_url or errors:
                 raise RuntimeError("Fixture form page unavailable")
             emit("navigation_verified", url=page_url, http_status=response.status)
