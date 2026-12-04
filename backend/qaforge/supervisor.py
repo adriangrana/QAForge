@@ -108,7 +108,7 @@ def run_supervised(*, output: Path, seconds: float = 45, clean: bool = False,
     with tempfile.TemporaryDirectory(prefix="qaforge-run-") as temp:
         child_report = Path(temp) / "worker.json"
         args = [sys.executable, "-m", "qaforge.http_demo", "--output", str(child_report),
-                "--seconds", str(seconds)]
+                "--seconds", str(seconds), "--evidence-dir", str(output.parent.resolve())]
         if clean:
             args.append("--clean")
         result = supervise(args, seconds=seconds, cancel_file=cancel_file)
