@@ -16,6 +16,7 @@ from psycopg.types.json import Jsonb
 from .project_policy import DEFAULT_PROJECT, FORM_SCOPE
 from .form_contract import validate_suite
 from .semantic import validate_graph
+from .frontier import validate_worker_frontier
 
 MAX_REPORT_BYTES = 512 * 1024
 ORIGIN = "http://qaforge-demo.invalid"
@@ -36,8 +37,8 @@ def migrate() -> None:
         conn.execute("SELECT pg_advisory_xact_lock(716391)")
         conn.execute("CREATE TABLE IF NOT EXISTS qaforge_migrations (version integer PRIMARY KEY)")
         versions = {r["version"] for r in conn.execute("SELECT version FROM qaforge_migrations")}
-        migrations = {1: "001_runs.sql", 2: "002_jobs.sql", 3: "003_evidence.sql", 4: "004_replays.sql", 5: "005_activity.sql", 6: "006_budgets.sql", 7: "007_projects.sql", 8: "008_forms.sql"}
-        if versions not in (set(), {1}, {1, 2}, {1, 2, 3}, {1, 2, 3, 4}, {1, 2, 3, 4, 5}, {1, 2, 3, 4, 5, 6}, {1, 2, 3, 4, 5, 6, 7}, {1, 2, 3, 4, 5, 6, 7, 8}):
+        migrations = {1: "001_runs.sql", 2: "002_jobs.sql", 3: "003_evidence.sql", 4: "004_replays.sql", 5: "005_activity.sql", 6: "006_budgets.sql", 7: "007_projects.sql", 8: "008_forms.sql", 9: "009_frontier.sql"}
+        if versions not in (set(), {1}, {1, 2}, {1, 2, 3}, {1, 2, 3, 4}, {1, 2, 3, 4, 5}, {1, 2, 3, 4, 5, 6}, {1, 2, 3, 4, 5, 6, 7}, {1, 2, 3, 4, 5, 6, 7, 8}, {1, 2, 3, 4, 5, 6, 7, 8, 9}):
             raise RuntimeError("Unsupported database schema version")
         for version, filename in migrations.items():
             if version not in versions:
@@ -64,6 +65,8 @@ def validate_report(report: dict) -> bool:
     if not all(isinstance(value, list) for value in (states, edges, findings)):
         raise ValueError("Missing graph or findings")
     states, edges = validate_graph(worker)
+    if "frontier" in worker:
+        validate_worker_frontier(worker, completed=True)
     if not all(isinstance(s, dict) and isinstance(s.get("id"), str)
                and s.get("url") in URLS for s in states):
         raise ValueError("Invalid fixture states")
