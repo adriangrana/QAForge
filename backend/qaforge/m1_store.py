@@ -15,6 +15,7 @@ from psycopg.types.json import Jsonb
 
 from .project_policy import DEFAULT_PROJECT, FORM_SCOPE
 from .form_contract import validate_suite
+from .semantic import validate_graph
 
 MAX_REPORT_BYTES = 512 * 1024
 ORIGIN = "http://qaforge-demo.invalid"
@@ -62,8 +63,7 @@ def validate_report(report: dict) -> bool:
     states, edges, findings = (worker.get(k) for k in ("states", "transitions", "findings"))
     if not all(isinstance(value, list) for value in (states, edges, findings)):
         raise ValueError("Missing graph or findings")
-    if len(states) != 4 or len(edges) != 7:
-        raise ValueError("Unexpected M0 fixture graph")
+    states, edges = validate_graph(worker)
     if not all(isinstance(s, dict) and isinstance(s.get("id"), str)
                and s.get("url") in URLS for s in states):
         raise ValueError("Invalid fixture states")
