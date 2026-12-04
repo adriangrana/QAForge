@@ -306,6 +306,47 @@ try {
         $result = Get-JobState $limitedId
         Check ($result.status -eq 'failed' -and $result.failure_code -eq 'budget_exhausted') "incomplete budget outcome survived service recreation"
     }
+    # Project grouping: real execution, source association and persistence.
+    $defaultProject = '00000000-0000-4000-8000-000000000001'
+    $projectHeaders = @{Authorization=$headers.Authorization; 'Idempotency-Key'=[guid]::NewGuid().ToString()}
+    $projectBody = @{name='Fixture regression workspace';max_actions=50;seconds=40} | ConvertTo-Json -Compress
+    $workspace = Invoke-RestMethod -Method Post -Uri "$base/projects" -Headers $projectHeaders -ContentType 'application/json' -Body $projectBody -TimeoutSec 10
+    Check ($workspace.id -ne $defaultProject -and $workspace.max_actions -eq 50 -and $workspace.seconds -eq 40) "project defaults persisted"
+    Check ($workspace.scope.origin -eq 'http://qaforge-demo.invalid' -and ($workspace.scope.methods -join ',') -eq 'GET' -and -not $workspace.scope.external_targets -and @($workspace.scope.routes).Count -eq 4) "project scope fixed to isolated fixture"
+    $duplicate = Invoke-RestMethod -Method Post -Uri "$base/projects" -Headers $projectHeaders -ContentType 'application/json' -Body $projectBody -TimeoutSec 10
+    Check ($duplicate.id -eq $workspace.id) "project creation idempotent"
+    $projectJobHeaders = @{Authorization=$headers.Authorization; 'Idempotency-Key'=[guid]::NewGuid().ToString()}
+    $projectJobBody = @{mode='defective';project_id=$workspace.id} | ConvertTo-Json -Compress
+    $pj = Invoke-RestMethod -Method Post -Uri "$base/jobs" -Headers $projectJobHeaders -ContentType 'application/json' -Body $projectJobBody -TimeoutSec 10
+    Check ($pj.project_id -eq $workspace.id -and $pj.max_actions -eq 50 -and $pj.seconds -eq 40) "job inherits selected project defaults"
+    & ./scripts/Invoke-M1Worker.ps1 -Project $project -ArtifactRoot $root -WorkerImage $workerImage -WarningAction Stop
+    $pjResult = Get-JobState $pj.id
+    Check ($pjResult.status -eq 'completed' -and $pjResult.project_id -eq $workspace.id) "real project job completed"
+    $pr = Invoke-RestMethod -Uri "$base/runs/$($pj.id)" -Headers $headers -TimeoutSec 10
+    Check ($pr.project_id -eq $workspace.id -and @($pr.report.worker.findings).Count -eq 2) "report associated with project"
+    $projectRuns = Invoke-RestMethod -Uri "$base/runs?project_id=$($workspace.id)" -Headers $headers -TimeoutSec 10
+    Check (@($projectRuns.items).Count -eq 1 -and $projectRuns.items[0].id -eq $pj.id) "project report filter"
+    $defaultRuns = Invoke-RestMethod -Uri "$base/runs?project_id=$defaultProject" -Headers $headers -TimeoutSec 10
+    Check (@($defaultRuns.items).Count -gt 0 -and @($defaultRuns.items | Where-Object project_id -ne $defaultProject).Count -eq 0) "default reports preserved and filtered"
+    $finding = $pr.report.worker.findings[0]
+    $rh = @{Authorization=$headers.Authorization; 'Idempotency-Key'=[guid]::NewGuid().ToString()}
+    $rp = Invoke-RestMethod -Method Post -Uri "$base/runs/$($pj.id)/findings/$($finding.state_id)/replay" -Headers $rh -ContentType 'application/json' -Body '{"mode":"clean"}' -TimeoutSec 10
+    Check ($rp.project_id -eq $workspace.id -and $rp.max_actions -eq 50) "focused replay inherits source project"
+    & ./scripts/Invoke-M1Worker.ps1 -Project $project -ArtifactRoot $root -WorkerImage $workerImage -WarningAction Stop
+    $rpResult = Get-JobState $rp.id
+    Check ($rpResult.status -eq 'completed' -and $rpResult.replay_result.outcome -eq 'not_observed') "project focused replay completed"
+    $projectJobs = Invoke-RestMethod -Uri "$base/jobs?project_id=$($workspace.id)" -Headers $headers -TimeoutSec 10
+    Check (@($projectJobs.items).Count -eq 2 -and @($projectJobs.items | Where-Object project_id -ne $workspace.id).Count -eq 0) "project job filter includes replay"
+    Expect-Http "$base/projects" 401 @{}
+    Expect-Http "$base/jobs?project_id=$([guid]::NewGuid())" 404 $headers
+    Docker @compose down
+    Docker @compose up -d --wait
+    $persistedProject = Invoke-RestMethod -Uri "$base/projects/$($workspace.id)" -Headers $headers -TimeoutSec 10
+    Check ($persistedProject.name -eq $workspace.name -and $persistedProject.max_actions -eq 50) "project configuration survived service recreation"
+    $persistedRuns = Invoke-RestMethod -Uri "$base/runs?project_id=$($workspace.id)" -Headers $headers -TimeoutSec 10
+    Check (@($persistedRuns.items).Count -eq 1 -and $persistedRuns.items[0].id -eq $pj.id) "project report association survived recreation"
+    $persistedJobs = Invoke-RestMethod -Uri "$base/jobs?project_id=$($workspace.id)" -Headers $headers -TimeoutSec 10
+    Check (@($persistedJobs.items).Count -eq 2) "project job association survived recreation"
     Write-Host "M1 acceptance: $checks checks passed. Reports retained at $root"
 }
 finally {
