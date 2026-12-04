@@ -2,7 +2,7 @@
 
 ## Current baseline — 2026-12-04
 
-Status: **M1 persistence, lifecycle and initial dashboard validated; authenticated PNG and graph gate passed as reported; TypeScript regression export passed; focused replay and warning regression gate passed 98 checks; persisted browser activity passed; configurable budgets passed 143 checks; fixture projects passed 159 checks; deterministic forms and third oracle passed 179 checks; form-specific regression export implemented, validation pending.** M0 functional acceptance (38 tests, maintainer-reported) reviewed and approved to proceed. No release or merge.
+Status: **M1 persistence, lifecycle and initial dashboard validated; authenticated PNG and graph gate passed as reported; TypeScript regression export passed; focused replay and warning regression gate passed 98 checks; persisted browser activity passed; configurable budgets passed 143 checks; fixture projects passed 159 checks; deterministic forms and third oracle passed 179 checks; form-specific regression export passed; focused form replay implemented, validation pending.** M0 functional acceptance (38 tests, maintainer-reported) reviewed and approved to proceed. No release or merge.
 
 Existing repository baseline: initial commit `c29ac720d1b996bafc6b45fbf69b5e270865bca7`, README and MIT license. Preserve the license.
 
@@ -18,14 +18,14 @@ Existing repository baseline: initial commit `c29ac720d1b996bafc6b45fbf69b5e2708
 | Milestone | Status | Evidence |
 | --- | --- | --- |
 | M0 CLI autonomous demo | Functional gate passed — reviewed | I |
-| M1 local MVP dashboard | Persistence/API, lifecycle and initial dashboard passed; PNG/graph and export gates passed; focused replay passed; browser activity passed; budget gate passed; project gate passed; form gate passed; form export pending | I |
+| M1 local MVP dashboard | Persistence/API, lifecycle and initial dashboard passed; PNG/graph and export gates passed; focused replay passed; browser activity passed; budget gate passed; project gate passed; form gate passed; form export passed; focused form replay pending | I |
 | M2 staging / regression | Not started | D |
 | M3 continuous testing / integrations | Not started | D |
 | M4 production readiness | Not started | D |
 
 ### Next action
 
-Run the extended local acceptance script in [M1 validation](M1_VALIDATION.md). Maintainer supplied the 179-check scoped form acceptance summary. Validate the form export increment (179 expected script checks; the export suite now has four pytest cases instead of two, and form dashboard acceptance includes actual download and API denial). Keep external targets disabled; do not run GitHub Actions.
+Run the extended local acceptance script in [M1 validation](M1_VALIDATION.md). Maintainer supplied the full 179-check form export log at 95ad46e. Validate focused form replay (197 expected script checks, expanded form dashboard suite). Keep external targets disabled; do not run GitHub Actions.
 
 ### Open design decisions / limits
 
@@ -229,6 +229,14 @@ Run the extended local acceptance script in [M1 validation](M1_VALIDATION.md). M
 - Isolated export suite expanded from two to four pytest cases: actual generated form TypeScript must pass clean mode and fail defective mode at the HTTP contract oracle (500 instead of 200), with one accepted POST and no denied/budget-denied proxy requests in each run. Negative tests reject passing/unknown cases, nonmatching reproduction and inconsistent audit. Form dashboard acceptance now checks actual file download, source equality, authentication and missing/unconfirmed case rejection.
 - Expected script count remains 179: existing script suite checks aggregate pytest cases, and the added cases are inside existing suites. The detailed export pytest count increases from two to four. No new gate has been executed locally by the agent.
 - Remaining: form-specific focused replay and PNG evidence, integral M1 review against REQUIREMENTS and VALIDATION_PLAN (including same-route state transition, redaction canaries, live cancellation evidence, transport/locking and engineering backlog). No release, external targets, new dependencies or GitHub Actions.
+
+## M1 checkpoint — full form export acceptance; focused form replay
+
+- Maintainer supplied full local Test-M1.ps1 log for commit 95ad46e on 2026-12-04: 179 script checks passed. Pytest: 28 regression (11.16s), 4 HTTP (6.28s), 6 isolation (9.88s), 7 dashboard/API (7.53s), 4 export (18.88s), 4 form policy (0.22s), 1 form dashboard (1.87s); 54 pytest cases in total, included in aggregate script gates. Node driver emitted EPIPE during the deliberate one-second deadline test; supervisor classified budget_exhausted, no success report was created, the next job completed and the test project was removed. Likely a process teardown race; exact cause not established, not fixed or suppressed. Track shutdown diagnostics for integral M1 review.
+- Focused form replay reuses the durable job queue, exclusive lease, cancellation, project budget and source association. Source identity is namespaced as form:<case-id> in existing source_state_id; no new migration. The dedicated authenticated POST /api/v1/runs/{run_id}/forms/{case_id}/replay accepts only confirmed cases from a form-enabled source project; mismatched project, unconfirmed case, arbitrary input and navigation-endpoint aliases are rejected. The plan is derived from the validated fixed contract.
+- Worker selects only that case, executes two fresh browser contexts through the existing independent request/proxy guards, and does not explore navigation or run other cases. Completion validates exact case, two observations, eight browser actions and two accepted POSTs with zero denials; reproduced/not_observed/diverged is committed atomically with the terminal event. Raw envelope is retained locally, original full report is unchanged, and no new full report or PNG is produced. Form telemetry is enabled only for full form runs or scoped form replays.
+- Dashboard exposes Replay form finding and displays original/expected HTTP and two actual responses. Existing navigation replay/export behavior remains unchanged.
+- Added 18 script checks (seven per mode, two source/report controls, two persistence controls), expanded real form dashboard acceptance for queue/cancel, completed result display and negative API scope. Expected 197 script checks, 54 pytest cases. Not run by agent. No new dependencies, GitHub Actions, merge or external targets. Remaining: form PNG evidence, same-route state transition, redaction canaries, live cancellation evidence, shutdown diagnostics and remaining infrastructure/engineering gates before release review.
 
 ## Handoff template (append at each functional checkpoint)
 
