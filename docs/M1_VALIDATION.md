@@ -1,6 +1,6 @@
 # M1 — first vertical slice: persistent fixture results
 
-Status: initial persistence/API, lifecycle, dashboard, PNG previews and graph validated by maintainer (59 expected script checks, all reported passed). TypeScript regression export awaiting local acceptance. M0 functional reference gate passed (38 tests). No release.
+Status: initial persistence/API, lifecycle, dashboard, PNG previews and graph validated by maintainer (59 expected script checks, all reported passed). TypeScript regression export passed 60 local script checks as reported; focused replay awaits local acceptance. M0 functional reference gate passed (38 tests). No release.
 
 ## Local acceptance (Windows PowerShell / Docker Desktop)
 
@@ -122,3 +122,16 @@ For a confirmed finding, Export Playwright test downloads a .spec.ts generated f
 Run the same Test-M1.ps1 from Git Bash. Expected 60 script checks, with three explicit dashboard/API pytest tests and two explicit isolated export pytest tests, plus the 38 existing M0 tests. The optional export-tests Docker stage adds Node 22 and @playwright/test 1.57.0 only to a separate disposable test image. Its network-none harness regenerates the source from real fixture reports, runs both tests with clean mode (both must pass), then defective mode (both must fail at their corresponding healthy oracle). Expected negative failures inside the Node runner are checked by the Python acceptance harness; the outer pytest suite must pass. The UI test checks actual TS and PNG downloads; the API test checks deterministic bytes and authentication/association.
 
 New gate is pending local execution. Downloaded tests are fixture-specific and require Playwright Test and QAFORGE_FIXTURE_PROXY from the isolated fixture harness; standalone execution against external applications or direct individual replay from the UI is not implemented. No GitHub Actions.
+
+
+## Sixth increment — focused replay from the dashboard
+
+The maintainer supplied "M1 acceptance: 60 checks passed." Detailed output and timings were not supplied.
+
+Migration 004 stores source run/state IDs, validated path plan and focused replay result on the existing durable job. POST /api/v1/runs/{run_id}/findings/{state_id}/replay requires the operator token and UUID Idempotency-Key header, with a body containing only mode (clean or defective). The dispatcher uses the existing supervisor and network-none worker, executes the exact recorded click path twice from fresh contexts and validates the returned observations before committing the terminal result. No full discovery run or new full report is created. The original source report is not altered. PNG capture for replay-only jobs is not implemented.
+
+Outcome reproduced means both observations match the original signal/status; not_observed means both return HTTP 200 without uncaught errors; otherwise diverged. The terminal job status completed indicates execution finished, not that the application is healthy.
+
+Run the usual Test-M1.ps1. Expected 94 script checks (60 previous + 34 focused replay checks), four explicit dashboard/API tests, two isolated export tests, and existing M0 suites. The new gate covers UI queue/cancel, rejection of unauthorized and out-of-scope requests, both confirmed defects in both fixture modes, idempotency, only the recorded path executed, persistence after restart, and unchanged original report. Not yet executed. No GitHub Actions.
+
+For manual review, stop the old launcher and restart after git pull. Open a previous confirmed finding, choose Defective next to Replay finding, click the button and inspect the new job: expected reproduced, two observations, four navigation actions for a one-click path. Repeat in Clean mode: expected not_observed. These results are specific to the controlled fixture.
