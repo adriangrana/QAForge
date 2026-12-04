@@ -13,12 +13,13 @@ from . import m1_store as store
 from .regression_export import replay_plan
 from .form_export import form_replay_plan
 from .semantic import SEMANTIC_VERSION
+from .frontier import validate_worker_frontier
 from .budgets import normalize, DEFAULTS
 from .project_policy import DEFAULT_PROJECT, SCOPES, FORM_SCOPE
 
 LEASE_SECONDS = 120
 LOCK = 716392
-PUBLIC = "id, mode, status, created_at, updated_at, failure_code, source_run_id, source_state_id, replay_result, max_actions, max_states, max_requests, seconds, project_id"
+PUBLIC = "id, mode, status, created_at, updated_at, failure_code, source_run_id, source_state_id, replay_result, max_actions, max_states, max_requests, seconds, project_id, frontier"
 
 
 class Conflict(ValueError):
@@ -218,6 +219,12 @@ def finish(job_id: UUID, token: UUID, report: dict | None, *, stopped: bool):
             if supervisor.get("status") == "worker_failed" and supervisor.get("returncode") == 2:
                 exhausted = exhausted or worker.get("status") == "budget_exhausted"
         if exhausted:
+            if (worker is not None and row["replay_plan"] is None
+                    and worker.get("status") == "budget_exhausted"
+                    and "frontier" in worker):
+                summary = validate_worker_frontier(worker, max_states=row["max_states"])
+                conn.execute("UPDATE fixture_jobs SET frontier=%s WHERE id=%s",
+                             (Jsonb(summary), job_id))
             return _transition(conn, job_id, "failed", "budget_exhausted", "budget_exhausted")
         if supervisor.get("status") != "completed":
             return _transition(conn, job_id, "failed", "worker_failed", "worker_failed")
@@ -237,6 +244,7 @@ def finish(job_id: UUID, token: UUID, report: dict | None, *, stopped: bool):
             raise ValueError("Full job missing semantic discovery version")
         if store.validate_report(report) != (row["mode"] == "defective"):
             raise ValueError("Worker fixture mode mismatch")
+        validate_worker_frontier(worker, max_states=row["max_states"], completed=True)
         store.insert_report(conn, job_id, report, project_id=row["project_id"])
         return _transition(conn, job_id, "completed", "report_committed")
 
