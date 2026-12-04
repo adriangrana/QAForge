@@ -77,12 +77,21 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
     queue = deque([(None, ())])
     active = None
     dialog_pending = False
+    audit = None
+
+    def transport_limited():
+        return audit is not None and any(audit.get(k, 0) for k in (
+            "budget_denied", "rate_denied", "connection_denied"))
 
     def check():
         if time.monotonic() >= deadline:
             raise StopRun("budget_exhausted")
         if cancel_file is not None and cancel_file.exists():
             raise StopRun("cancelled")
+        if transport_limited():
+            raise StopRun("budget_exhausted")
+        if audit is not None and audit.get("transport_failed"):
+            raise RuntimeError("Fixture transport failed")
 
     def step():
         check()
@@ -121,6 +130,7 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
             timeout = step()
             emit("navigation_started", url=ORIGIN + "/")
             page.goto(ORIGIN + "/", wait_until="load", timeout=timeout)
+            check()
             if responses and responses[-1][0] == ORIGIN + "/" and page.url == ORIGIN + "/":
                 emit("navigation_verified", url=page.url, http_status=responses[-1][1])
             for target in path:
@@ -137,6 +147,7 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
                 emit("navigation_started", url=target)
                 page.locator("a[href]").nth(matches.index(target)).click(timeout=timeout)
                 page.wait_for_load_state("load", timeout=max(1, min(5000, int((deadline-time.monotonic())*1000))))
+                check()
                 if page.url != target:
                     raise RuntimeError("Replay diverged")
                 if responses and responses[-1][0] == target:
@@ -303,8 +314,17 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
         report["status"] = "cancelled"
     except Exception as exc:
         report["status"] = ("budget_exhausted" if report["requests"] >= max_requests
-                            or time.monotonic() >= deadline else "failed")
+                            or time.monotonic() >= deadline or transport_limited() else "failed")
         report["error_type"], report["error"] = error_summary(exc)
+    if audit is not None:
+        # All handlers have exited after fixture teardown. Do not claim a
+        # completed run if any transport rejection arrived during cleanup.
+        report["transport_audit"] = dict(audit)
+        if report["status"] != "cancelled":
+            if transport_limited():
+                report["status"] = "budget_exhausted"
+            elif audit.get("transport_failed"):
+                report["status"] = "failed"
     if replay_path is None and form_replay is None:
         report["frontier"] = snapshot(report, queue, active, dialog_pending)
     emit("run_finished", status=report["status"])
