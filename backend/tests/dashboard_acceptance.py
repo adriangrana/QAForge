@@ -293,6 +293,27 @@ def test_activity_api():
         validate(invalid)
 
 
+def test_invalid_request_does_not_echo_input():
+    from uuid import uuid4
+
+    base = os.environ["QAFORGE_UI_TEST_URL"] + "/api/v1"
+    canary = "QAFORGE_SYNTHETIC_SECRET_7f91c2"
+    headers = {"Authorization": "Bearer " + os.environ["QAFORGE_API_TOKEN"],
+               "Content-Type": "application/json", "Idempotency-Key": str(uuid4())}
+    requests = [
+        Request(base + "/jobs", headers=headers, data=json.dumps(
+            {"mode": "clean", "max_actions": canary, canary: canary}).encode(), method="POST"),
+        Request(base + "/runs/" + canary, headers=headers),
+    ]
+    for request in requests:
+        with pytest.raises(HTTPError) as rejected:
+            urlopen(request, timeout=10)
+        assert rejected.value.code == 422
+        body = rejected.value.read()
+        assert canary.encode() not in body
+        assert json.loads(body) == {"detail": "Invalid request parameters"}
+
+
 def test_budget_api():
     from uuid import uuid4
 
