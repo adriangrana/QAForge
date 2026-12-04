@@ -2,7 +2,7 @@
 
 ## Current baseline — 2026-12-04
 
-Status: **M0 functional acceptance passed — maintainer Docker fixture integration evidence (I); awaiting first user review.** M1 has not started. No release or merge.
+Status: **M1 first increment implemented, pending local acceptance.** M0 functional acceptance (38 tests, maintainer-reported) reviewed and approved to proceed. No release or merge.
 
 Existing repository baseline: initial commit `c29ac720d1b996bafc6b45fbf69b5e270865bca7`, README and MIT license. Preserve the license.
 
@@ -17,15 +17,15 @@ Existing repository baseline: initial commit `c29ac720d1b996bafc6b45fbf69b5e2708
 
 | Milestone | Status | Evidence |
 | --- | --- | --- |
-| M0 CLI autonomous demo | Functional gate passed — awaiting review | I |
-| M1 local MVP dashboard | Not started | D |
+| M0 CLI autonomous demo | Functional gate passed — reviewed | I |
+| M1 local MVP dashboard | First persistence/API slice implemented; validation pending | D |
 | M2 staging / regression | Not started | D |
 | M3 continuous testing / integrations | Not started | D |
 | M4 production readiness | Not started | D |
 
 ### Next action
 
-Review the [M0 acceptance record](M0_VALIDATION.md). All 38 local Docker tests passed as reported by the maintainer. Stop at the first user review per IMPLEMENTATION_PLAN.md. On approval, address outstanding engineering checks and proceed with the first M1 vertical slice. Keep external targets disabled and use maintainer local Docker validation; no automatic feature-branch CI.
+Run the first M1 acceptance script described in [M1 validation](M1_VALIDATION.md). Keep external targets disabled and use maintainer local Docker validation; no automatic feature-branch CI. Do not start automatic run scheduling or dashboard work until the storage/API slice passes.
 
 ### Open design decisions / limits
 
@@ -106,6 +106,15 @@ Review the [M0 acceptance record](M0_VALIDATION.md). All 38 local Docker tests p
 - Functional M0 acceptance per IMPLEMENTATION_PLAN.md: documented CLI and Docker workflow, two seeded technical defects reproduced twice, clean control with zero findings, JSON and hashed PNG evidence, bounded exploration, independent browser/transport trap denial, loopback-only container and real Chromium cleanup after normal completion, cancellation, failure and deadline. Evidence level I, not actual-client or release acceptance.
 - Outstanding engineering items: dedicated formatting/lint/static type checks, packaging metadata, artifact-hash and image-digest pinning, orphan artifact retention/cleanup, portability beyond the reference Linux container, and CI validation (not requested for this branch). The broader MVP requirements, form generation, third oracle, database, API, dashboard and export remain future work.
 - Decision: stop at first user review as required by the roadmap. No M1 implementation, release, merge, or external target execution in this checkpoint. Do not equate 38 passing tests with complete security or arbitrary-site support.
+
+## M1 checkpoint — persistent fixture results and local API
+
+- Maintainer approved proceeding after the M0 review. Created feature/m1-local-mvp from cc9b37d72f00461d81daa63e59f9a3a4b27de33a; existing M0 branch unchanged.
+- Implemented a versioned PostgreSQL migration, trusted local CLI import of completed supervised synthetic fixture reports, UUID idempotency/conflict checking, and token-protected FastAPI GET endpoints for run list, detail, graph and findings. The API does not launch browsers or accept arbitrary URLs/reports over HTTP. One local operator and fixed demo only.
+- Added a separate control-plane image, Compose with PostgreSQL named volume and loopback-published API, and scripts/Test-M1.ps1. The script runs the 38 M0 regression/acceptance tests, creates two actual network-none fixture runs, imports them, checks access controls, graph, findings, screenshot hashes, idempotency and persistence across container recreation. The uniquely named disposable test database is removed at teardown; exported local reports/screenshots are retained.
+- FastAPI, Uvicorn and psycopg direct version pins selected from published package versions; dependency installation, transitive/hash locking and runtime compatibility are pending local build. Docker, PowerShell and psycopg are unavailable in the agent environment; no M1 execution or passing test claim. No GitHub Actions requested.
+- Limitations: no API start/cancel, project/user isolation, event stream, Redis/Celery, API artifact serving, frontend or automatic report transfer yet. Local CLI import trusts the operator and validates basic fixture shape, not general untrusted report redaction. PostgreSQL uses a local development owner role; dedicated least-privilege roles pending. Engineering backlog from M0 remains visible.
+- Next: maintainer executes the PowerShell acceptance script; correct actual failures, then build durable run lifecycle and isolated worker dispatch.
 
 ## Handoff template (append at each functional checkpoint)
 
