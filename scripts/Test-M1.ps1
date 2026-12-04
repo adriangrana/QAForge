@@ -174,6 +174,10 @@ try {
     Docker @compose up -d --wait
     Check ((Get-JobState $job.id).status -eq 'completed') "job state survived service recreation"
     Check-Events $job.id 'queued,running,completed'
+    # UI test browser is not the autonomous engine. It reaches the local API
+    # only on the test project's internal Compose network.
+    Docker run --rm --init --network "$($project)_storage" --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m -e QAFORGE_API_TOKEN -e QAFORGE_UI_TEST_URL=http://api:8000 qaforge-m0 python -m pytest -q -p no:cacheprovider backend/tests/dashboard_acceptance.py
+    Check $true "real browser dashboard acceptance passed"
     Write-Host "M1 acceptance: $checks checks passed. Reports retained at $root"
 }
 finally {
