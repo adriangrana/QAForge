@@ -6,6 +6,7 @@ export type ActivityEvent = {sequence:number;kind:string;url:string|null;http_st
 const names:Record<string,string> = {
   navigation_started:"Navigating", navigation_verified:"Navigation verified",
   state_discovered:"State discovered", anomaly_detected:"Anomaly detected",
+  semantic_action_started:"Opening dialog", semantic_action_verified:"Dialog opened (same URL)",
   replay_started:"Reproduction started", replay_observed:"Reproduction observed",
   finding_confirmed:"Finding confirmed", finding_diverged:"Finding diverged",
   form_case_started:"Form case started", form_submitted:"Form response observed",
@@ -53,7 +54,7 @@ export function LifecyclePipeline({events,status}:{events:LifecycleEvent[];statu
 }
 
 type TraceNode={id:number;events:ActivityEvent[];kind:string;title:string;url:string|null};
-const starts=new Set(["navigation_started","replay_started","form_case_started","run_finished"]);
+const starts=new Set(["navigation_started","replay_started","form_case_started","semantic_action_started","run_finished"]);
 function nodesFrom(items:ActivityEvent[]):TraceNode[] {
   const nodes:TraceNode[]=[];
   for(const event of items) {
@@ -61,7 +62,7 @@ function nodesFrom(items:ActivityEvent[]):TraceNode[] {
     // chronologically, not as inferred parent/child relationships.
     if(!nodes.length||starts.has(event.kind)) {
       nodes.push({id:event.sequence,events:[event],kind:event.kind,
-        title:event.kind==="navigation_started"?"Navigation":event.kind==="replay_started"?"Replay attempt":event.kind==="form_case_started"?"Form submission":names[event.kind]??event.kind,url:event.url});
+        title:event.kind==="navigation_started"?"Navigation":event.kind==="replay_started"?"Replay attempt":event.kind==="form_case_started"?"Form submission":event.kind==="semantic_action_started"?"Open dialog":names[event.kind]??event.kind,url:event.url});
     }else nodes[nodes.length-1].events.push(event);
   }
   return nodes;
@@ -74,7 +75,7 @@ function nodeTone(node:TraceNode) {
   return "observed";
 }
 function nodeIcon(node:TraceNode) {
-  return node.kind==="navigation_started"?"navigate":node.kind==="replay_started"?"replay":node.kind==="form_case_started"?"form":node.kind==="run_finished"?"done":"clock";
+  return node.kind==="navigation_started"?"navigate":node.kind==="replay_started"?"replay":node.kind==="form_case_started"?"form":node.kind==="semantic_action_started"?"form":node.kind==="run_finished"?"done":"clock";
 }
 
 export function ExecutionPipeline({items,status,loaded,error,onInspectResults}:{items:ActivityEvent[];status:string|null;loaded:boolean;error:string;onInspectResults?:()=>void}) {
