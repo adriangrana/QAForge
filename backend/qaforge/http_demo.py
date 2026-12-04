@@ -14,6 +14,20 @@ from .demo import StopRun, fingerprint
 from .http_fixture import ORIGIN, allowed, fixture
 
 
+def guard_request(route, report, max_requests):
+    """Enforce the HTTP fixture request policy independently of action planning."""
+    if report["requests"] >= max_requests:
+        route.abort()
+        return
+    report["requests"] += 1
+    request = route.request
+    if request.method != "GET" or not allowed(request.url):
+        report["denials"].append({"source": "request", "reason": "scope or method"})
+        route.abort()
+    else:
+        route.continue_()
+
+
 def run_http_demo(*, defective=True, max_actions=60, max_states=10,
                   max_requests=100, seconds=45, cancel_file=None,
                   executable=None, allow_unsandboxed_fixture=False, evidence_dir=None):
@@ -43,23 +57,12 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
         report["actions"] += 1
         return max(1, min(5000, int((deadline - time.monotonic()) * 1000)))
 
-    def guard(route):
-        if report["requests"] >= max_requests:
-            route.abort()
-            return
-        report["requests"] += 1
-        request = route.request
-        if request.method != "GET" or not allowed(request.url):
-            report["denials"].append({"source": "request", "reason": "scope or method"})
-            route.abort()
-        else:
-            route.continue_()
 
     def visit(browser, path, capture_state=None):
         check()
         context = browser.new_context(service_workers="block", accept_downloads=False)
         try:
-            context.route("**/*", guard)
+            context.route("**/*", lambda route: guard_request(route, report, max_requests))
             context.route_web_socket("**/*", lambda ws: ws.close())
             page = context.new_page()
             errors = []
