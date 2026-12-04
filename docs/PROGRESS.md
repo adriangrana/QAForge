@@ -25,7 +25,7 @@ Existing repository baseline: initial commit `c29ac720d1b996bafc6b45fbf69b5e2708
 
 ### Next action
 
-Run the extended local acceptance script in [M1 validation](M1_VALIDATION.md). Maintainer reported 202 checks passed and explicitly rejected the current UI quality. See [M1 acceptance audit](M1_ACCEPTANCE_AUDIT.md). Next: validate the first product dashboard redesign locally and review actual screenshots; then address remaining UX and technical gates. Keep external targets disabled; do not run GitHub Actions.
+Run the extended local acceptance script in [M1 validation](M1_VALIDATION.md). Maintainer reported 202 checks passed and explicitly rejected the current UI quality. See [M1 acceptance audit](M1_ACCEPTANCE_AUDIT.md). Next: validate the second product UI iteration locally and review actual pipeline screenshots; then address remaining UX and technical gates. Keep external targets disabled; do not run GitHub Actions.
 
 ### Open design decisions / limits
 
@@ -259,6 +259,12 @@ Run the extended local acceptance script in [M1 validation](M1_VALIDATION.md). M
 - Maintainer requested a professional, elegant visual direction inspired by enterprise tools such as Atlassian, without copying their design. This iteration uses QAForge-specific tokens and layout. English UI retained.
 - Browser tests updated for actual navigation, filters, existing flows, and responsive overflow controls. Expected existing 202 script checks and 55 pytest cases; no local execution by agent. Visual approval pending. Project-wide finding/regression catalogues, further visual polish, detailed accessibility validation and technical audit gaps remain open.
 - No backend changes, GitHub Actions, merges or release.
+
+## M1 checkpoint — product UI iteration 2
+
+- Second product UI iteration — execution workspace. Maintainer accepted the general light color direction and organization in local screenshots, but requested replacing the flat Event timeline and Robot activity lists with interactive pipeline nodes. Run progress now displays actual persisted lifecycle records, an unrecorded outcome placeholder while nonterminal, selected record reason/timestamp and expandable technical records. Execution flow groups consecutive observed browser events at operation starts (navigation, replay attempt, form submission, terminal worker event), renders connected selectable cards and exposes exact chronological output, HTTP observations, action counters and receipt times. Follow latest tracks incoming batches; previous/next and first-signal navigation permit inspection without automatic selection changes. Raw activity stream remains available with a signal filter. Completed runs can open recorded findings/replay results from relevant nodes. No fabricated progress percentages, timings, evidence links or inferred causal graph. The selected node describes observed chronological records, not an exact real-time browser position; no backend changes or new dependencies.
+- Existing dashboard acceptance now verifies lifecycle-node selection, real 404 node output, first signal, follow latest, signal filtering, queued cancellation without a fabricated worker step, and responsive overflow at 1440/1024/390 CSS pixels. Form dashboard acceptance selects actual 500 and expected 409 submission nodes. Expected 202 script checks and 55 pytest cases; aggregate counts unchanged. Local acceptance not run by agent.
+- Product approval is still pending. Exact per-operation duration, per-node screenshots, precise causal edges and case identity in telemetry are not exposed by the current protocol. Existing findings/evidence and state explorer remain separate. No GitHub Actions, merge or release.
 
 ## Handoff template (append at each functional checkpoint)
 
