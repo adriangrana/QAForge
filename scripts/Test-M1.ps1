@@ -183,18 +183,58 @@ try {
     Check ((Get-JobState $running.id).status -eq 'cancelled') "worker acknowledged cancellation"
     Check-Events $running.id 'queued,running,cancelling,cancelled'
 
-    $lost = Start-JobRequest 'clean' ([guid]::NewGuid().ToString())
-    $claim = (Docker @compose exec -T api python -m qaforge.m1_jobs claim) | ConvertFrom-Json
-    Check ($claim.id -eq $lost.id) "lease recovery control claimed"
-    $waiting = Start-JobRequest 'clean' ([guid]::NewGuid().ToString())
-    # Force expiration deterministically in the disposable test database only.
-    Docker @compose exec -T db psql -v ON_ERROR_STOP=1 -U qaforge -d qaforge -c "UPDATE fixture_jobs SET lease_until=clock_timestamp()-interval '1 second' WHERE id='$($lost.id)';" | Out-Null
-    $expired = Get-JobState $lost.id
-    Check ($expired.status -eq 'failed' -and $expired.failure_code -eq 'lease_expired') "expired lease fails closed"
-    $blocked = Docker @compose exec -T api python -m qaforge.m1_jobs claim
-    Check (($blocked -join '') -eq 'null') "expired lease blocks subsequent dispatch"
-    & docker.exe @compose exec -T api python -m qaforge.m1_jobs finish $claim.id $claim.lease_token --stopped --failed
-    Check ($LASTEXITCODE -eq 2) "expired lease completion rejected"
+    # Simulate the precise claim-before-create pause using the same real host
+    # mutex. A different PowerShell process must not recover or claim.
+    . (Join-Path $PSScriptRoot 'DispatcherLock.ps1')
+    $raceMutex = New-QAForgeDispatcherMutex $project
+    $raceOwned = $false
+    $contender = $null
+    try {
+        $raceOwned = $raceMutex.WaitOne(0)
+        if (-not $raceOwned) { throw 'Cannot acquire disposable race control mutex' }
+        $lost = Start-JobRequest 'clean' ([guid]::NewGuid().ToString())
+        $claim = (Docker @compose exec -T api python -m qaforge.m1_jobs claim) | ConvertFrom-Json
+        Check ($claim.id -eq $lost.id) "lease recovery control claimed"
+        $permitted = (Docker @compose exec -T api python -m qaforge.m1_jobs authorize-start $claim.id $claim.lease_token) | ConvertFrom-Json
+        Check ($permitted.authorized -and $permitted.reason -eq 'running') "current lease authorizes inert container startup"
+        $wrong = (Docker @compose exec -T api python -m qaforge.m1_jobs authorize-start $claim.id ([guid]::NewGuid().ToString())) | ConvertFrom-Json
+        Check (-not $wrong.authorized -and $wrong.reason -eq 'stale_lease') "wrong lease token cannot authorize browser start"
+        $waiting = Start-JobRequest 'clean' ([guid]::NewGuid().ToString())
+        # Force expiration deterministically in the disposable test database only.
+        Docker @compose exec -T db psql -v ON_ERROR_STOP=1 -U qaforge -d qaforge -c "UPDATE fixture_jobs SET lease_until=clock_timestamp()-interval '1 second' WHERE id='$($lost.id)';" | Out-Null
+        $expired = Get-JobState $lost.id
+        Check ($expired.status -eq 'failed' -and $expired.failure_code -eq 'lease_expired') "expired lease fails closed"
+        $blocked = Docker @compose exec -T api python -m qaforge.m1_jobs claim
+        Check (($blocked -join '') -eq 'null') "expired lease blocks subsequent dispatch"
+        & docker.exe @compose exec -T api python -m qaforge.m1_jobs finish $claim.id $claim.lease_token --stopped --failed
+        Check ($LASTEXITCODE -eq 2) "expired lease completion rejected"
+        $denied = (Docker @compose exec -T api python -m qaforge.m1_jobs authorize-start $claim.id $claim.lease_token) | ConvertFrom-Json
+        Check (-not $denied.authorized -and $denied.reason -eq 'stale_lease') "expired lease cannot authorize delayed browser start"
+        $contender = Start-Job -ScriptBlock {
+            param($repoRoot,$testProject,$artifactRoot,$image,$port,$apiToken,$dbPassword)
+            $ErrorActionPreference = 'Stop'
+            Set-Location -LiteralPath $repoRoot
+            $env:QAFORGE_API_PORT = $port
+            $env:QAFORGE_API_TOKEN = $apiToken
+            $env:QAFORGE_DB_PASSWORD = $dbPassword
+            & ./scripts/Invoke-M1Worker.ps1 -Project $testProject -ArtifactRoot $artifactRoot -WorkerImage $image -WarningAction Stop
+        } -ArgumentList @((Get-Location).Path,$project,$root,$workerImage,$env:QAFORGE_API_PORT,$env:QAFORGE_API_TOKEN,$env:QAFORGE_DB_PASSWORD)
+        $contenderDone = Wait-Job -Job $contender -Timeout 15
+        Check ($null -ne $contenderDone -and $contender.State -eq 'Completed') "competing dispatcher returns while original host owner is paused"
+        Receive-Job -Job $contender -ErrorAction Stop
+        $stillExpired = Get-JobState $lost.id
+        Check ($stillExpired.failure_code -eq 'lease_expired' -and (Get-JobState $waiting.id).status -eq 'queued') "expired lease cannot be reconciled while original host owner holds mutex"
+        $raceContainers = & docker.exe ps -a --filter "name=^/qaforge-job-$($lost.id)$" --filter "name=^/qaforge-job-$($waiting.id)$" --format '{{.ID}}'
+        Check ($LASTEXITCODE -eq 0 -and -not ($raceContainers -join '').Trim()) "paused-start race produces no browser containers"
+    }
+    finally {
+        if ($null -ne $contender) {
+            if ($contender.State -in @('Running','NotStarted')) { Stop-Job -Job $contender -ErrorAction SilentlyContinue }
+            Remove-Job -Job $contender -Force -ErrorAction SilentlyContinue
+        }
+        if ($raceOwned) { $raceMutex.ReleaseMutex() }
+        $raceMutex.Dispose()
+    }
     # No container was created for this synthetic lease control.
     Docker @compose exec -T api python -m qaforge.m1_jobs recover $lost.id --verified-container-removed | Out-Null
     & ./scripts/Invoke-M1Worker.ps1 -Project $project -ArtifactRoot $root -WorkerImage $workerImage
@@ -500,6 +540,8 @@ try {
     $processes = & docker.exe top $liveContainer -eo pid,comm
     Check ($LASTEXITCODE -eq 0 -and (($processes -join "`n") -match '(?im)^\s*\d+\s+(chrome|chromium)(\S*)\s*$')) "actual Chromium processes observed in active worker container"
     Check ((Get-JobState $nextJob.id).status -eq 'queued') "next job remains queued while active browser owns lease"
+    & ./scripts/Invoke-M1Worker.ps1 -Project $project -ArtifactRoot $root -WorkerImage $workerImage -WarningAction Stop
+    Check ((Get-JobState $liveJob.id).status -eq 'running' -and (Get-JobState $nextJob.id).status -eq 'queued') "second dispatcher cannot claim while real browser is running"
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $cancelled = Invoke-RestMethod -Method Post -Uri "$base/jobs/$($liveJob.id)/cancel" -Headers $headers -TimeoutSec 5
     Check ($cancelled.status -eq 'cancelling') "live API cancellation requests actual worker stop"
@@ -542,9 +584,10 @@ try {
     $containers += $lostContainer
     $recoveryHeaders = @{Authorization=$headers.Authorization; 'Idempotency-Key'=[guid]::NewGuid().ToString()}
     $successorJob = Invoke-RestMethod -Method Post -Uri "$base/jobs" -Headers $recoveryHeaders -ContentType 'application/json' -Body $lostBody -TimeoutSec 10
+    $containers += "qaforge-job-$($successorJob.id)"
     $dispatcherOut = Join-Path $root 'lost-dispatcher.stdout.log'
     $dispatcherErr = Join-Path $root 'lost-dispatcher.stderr.log'
-    $dispatcherArgs = @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Resolve-Path './scripts/Invoke-M1Worker.ps1').Path,'-Project',$project,'-ArtifactRoot',$root,'-WorkerImage',$cancelImage)
+    $dispatcherArgs = @('-NoProfile','-ExecutionPolicy','Bypass','-File',('"' + (Resolve-Path './scripts/Invoke-M1Worker.ps1').Path + '"'),'-Project',$project,'-ArtifactRoot',('"' + $root + '"'),'-WorkerImage',$cancelImage)
     $lostDispatcherProcess = Start-Process -FilePath 'powershell.exe' -ArgumentList $dispatcherArgs -PassThru -RedirectStandardOutput $dispatcherOut -RedirectStandardError $dispatcherErr -WindowStyle Hidden
     $lossReadyDeadline = [DateTime]::UtcNow.AddSeconds(35)
     $lossObserved = $false
@@ -563,6 +606,8 @@ try {
     Check $lossObserved "dispatcher loss test observes a real persisted form response"
     $lostProcesses = & docker.exe top $lostContainer -eo pid,comm
     Check ($LASTEXITCODE -eq 0 -and (($lostProcesses -join "`n") -match '(?im)^\s*\d+\s+(chrome|chromium)(\S*)\s*$')) "dispatcher-loss job has live Chromium before interruption"
+    $lostDockerId = (Docker inspect --format '{{.Id}}' $lostContainer).Trim()
+    if ($lostDockerId -cnotmatch '^[a-f0-9]{64}$') { throw "Invalid lost container ID" }
     Stop-Process -Id $lostDispatcherProcess.Id -Force
     Wait-Process -Id $lostDispatcherProcess.Id -Timeout 10
     Check ($lostDispatcherProcess.HasExited) "dispatcher process was forcibly interrupted"
@@ -576,21 +621,27 @@ try {
     & ./scripts/Invoke-M1Worker.ps1 -Project $project -ArtifactRoot $root -WorkerImage $workerImage -WarningAction Stop
     $remainingLost = & docker.exe ps -a --filter "name=^/$lostContainer$" --format '{{.ID}}'
     Check ($LASTEXITCODE -eq 0 -and -not ($remainingLost -join '').Trim()) "recovery verifies removal of the real orphan container"
+    & docker.exe start $lostDockerId | Out-Null
+    Check ($LASTEXITCODE -ne 0) "removed immutable container ID cannot be started after recovery"
     $recoveredLost = Get-JobState $lostJob.id
     Check ($recoveredLost.status -eq 'failed' -and $recoveredLost.failure_code -eq 'lease_expired_recovered') "interrupted job is quarantined and not retried"
     $lostEventsAfter = @(Get-Activity $lostJob.id)
     Check ($lostEventsAfter.Count -eq $lostEventsBefore.Count -and @($lostEventsAfter | Where-Object kind -eq 'form_submitted').Count -ge 1) "recovery preserves persisted activity"
     Expect-Http "$base/runs/$($lostJob.id)" 404 $headers
-    Docker @compose exec -T api python -m qaforge.m1_jobs recover $lostJob.id --verified-container-removed | Out-Null
-    Check ($true) "lease recovery acknowledgement is idempotent"
+    $beforeRepeat = @(Invoke-RestMethod -Uri "$base/jobs/$($lostJob.id)/events" -Headers $headers -TimeoutSec 10).items
+    $repeat = (Docker @compose exec -T api python -m qaforge.m1_jobs recover $lostJob.id --verified-container-removed) | ConvertFrom-Json
+    $afterRepeat = @(Invoke-RestMethod -Uri "$base/jobs/$($lostJob.id)/events" -Headers $headers -TimeoutSec 10).items
+    $repeatState = Get-JobState $lostJob.id
+    Check ($repeat.recovered -and $repeat.idempotent -and $repeat.id -eq $lostJob.id) "lease recovery acknowledgement is idempotent"
+    Check ((ConvertTo-Json -InputObject @($beforeRepeat) -Depth 6 -Compress) -ceq (ConvertTo-Json -InputObject @($afterRepeat) -Depth 6 -Compress) -and $repeatState.updated_at -eq $recoveredLost.updated_at -and $repeatState.failure_code -eq 'lease_expired_recovered') "repeated recovery does not modify job or duplicate events"
     $successorState = Get-JobState $successorJob.id
     Check ($successorState.status -eq 'completed' -and $null -eq $successorState.replay_result) "queue continues with one successor execution"
     $successorForms = Invoke-RestMethod -Uri "$base/runs/$($successorJob.id)/forms" -Headers $headers -TimeoutSec 10
     Check (@($successorForms.suite.cases).Count -eq 6 -and @($successorForms.suite.cases | Where-Object classification -ne 'passed').Count -eq 0) "successor has six passing real form cases without duplication"
     $lostEventStates = @(Invoke-RestMethod -Uri "$base/jobs/$($lostJob.id)/events" -Headers $headers -TimeoutSec 10).items
     Check (($lostEventStates.status -join ',') -eq 'queued,running,failed,failed') "dispatcher loss and verified cleanup are durably audited"
-    $containers = @($containers | Where-Object { $_ -ne $lostContainer })
-     Docker run --rm --init --network "$($project)_storage" --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m -e QAFORGE_API_TOKEN -e QAFORGE_UI_TEST_URL=http://api:8000 $workerImage python -m pytest -q -p no:cacheprovider backend/tests/forms_dashboard_acceptance.py
+    $containers = @($containers | Where-Object { $_ -ne $lostContainer -and $_ -ne "qaforge-job-$($successorJob.id)" })
+    Docker run --rm --init --network "$($project)_storage" --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m -e QAFORGE_API_TOKEN -e QAFORGE_UI_TEST_URL=http://api:8000 $workerImage python -m pytest -q -p no:cacheprovider backend/tests/forms_dashboard_acceptance.py
     Check $true "real form dashboard acceptance passed"
     Write-Host "M1 acceptance: $checks checks passed. Reports retained at $root"
 }
