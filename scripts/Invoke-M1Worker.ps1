@@ -47,6 +47,8 @@ function Sync-Activity([int]$previousCount, [bool]$requireCompleted) {
 }
 try {
     $workerArgs = @('run','-d','--name',$container,'--init','--network','none','--cap-drop','ALL','--security-opt','no-new-privileges','--pids-limit','256','--memory','2g','--shm-size','512m','--pull','never','-e','PYTHONPATH=/app/backend',$WorkerImage,'python','-m','qaforge.supervisor','--output','/tmp/export/report.json','--seconds',[string]$job.seconds,'--max-actions',[string]$job.max_actions,'--max-states',[string]$job.max_states,'--max-requests',[string]$job.max_requests,'--activity')
+    if ($job.scope_version -eq 'http-demo-form-v1' -and $null -eq $job.replay_plan) { $workerArgs += '--forms' }
+    elseif ($job.scope_version -cnotin @('http-demo-v1','http-demo-form-v1')) { throw 'Unsupported fixture scope' }
     if ($job.mode -eq 'clean') { $workerArgs += '--clean' }
     elseif ($job.mode -ne 'defective') { throw "Unknown fixture mode" }
     if ($null -ne $job.replay_plan) {
