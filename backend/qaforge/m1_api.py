@@ -3,11 +3,13 @@ import hmac
 import os
 from contextlib import asynccontextmanager
 from uuid import UUID
+from pathlib import Path
 from typing import Literal
 
 import psycopg
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict
 
 from . import m1_store as store
@@ -115,3 +117,18 @@ def job_events(job_id: UUID, after: int = Query(default=0, ge=0)):
     if rows is None:
         raise HTTPException(404, detail="Job not found")
     return {"items": rows}
+
+
+# Same-origin dashboard, no tokens or credentials embedded in static assets.
+DASHBOARD = Path("/app/frontend/dist")
+if DASHBOARD.is_dir():
+    app.mount("/assets", StaticFiles(directory=DASHBOARD / "assets"), name="dashboard-assets")
+
+    @app.get("/", include_in_schema=False)
+    def dashboard():
+        return FileResponse(DASHBOARD / "index.html", headers={
+            "Cache-Control": "no-store",
+            "Content-Security-Policy": "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+            "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "no-referrer",
+        })
