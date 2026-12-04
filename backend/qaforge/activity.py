@@ -3,6 +3,7 @@ import json
 
 from .http_fixture import allowed, ORIGIN
 from .form_contract import FORM_ROUTE
+from .semantic import DIALOG_URL
 
 PREFIX = "QAFORGE_ACTIVITY "
 MAX_EVENTS = 400
@@ -11,7 +12,8 @@ KINDS = {"navigation_started", "navigation_verified", "state_discovered",
          "anomaly_detected", "replay_started", "replay_observed",
          "finding_confirmed", "finding_diverged", "run_finished"}
 FORM_KINDS = {"form_case_started", "form_submitted", "form_finding_confirmed"}
-KINDS.update(FORM_KINDS)
+SEMANTIC_KINDS = {"semantic_action_started", "semantic_action_verified"}
+KINDS.update(FORM_KINDS | SEMANTIC_KINDS)
 STATUSES = {"completed", "failed", "cancelled", "budget_exhausted"}
 
 
@@ -29,6 +31,9 @@ def validate(event):
     if kind == "run_finished":
         if url is not None or event["status"] not in STATUSES:
             raise ValueError("Invalid terminal activity")
+    elif kind in SEMANTIC_KINDS:
+        if url != DIALOG_URL or event["status"] is not None or event["attempt"] is not None or event["http_status"] is not None:
+            raise ValueError("Invalid semantic activity scope")
     elif kind in FORM_KINDS:
         if url != ORIGIN + FORM_ROUTE or event["status"] is not None:
             raise ValueError("Invalid form activity scope")
