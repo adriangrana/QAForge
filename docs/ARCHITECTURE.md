@@ -163,3 +163,17 @@ This layout is proposed; create only directories that contain working code in ea
 Local Compose: dashboard/API, worker, PostgreSQL, Redis, demo and private artifact volume. Bind control plane to loopback by default. Dedicated isolated browser worker with no Docker socket or host secrets. Network policy denies arbitrary egress; demo access requires explicit isolated development policy. Production deployment requires authentication, tenant isolation, quotas, TLS, backups and hardened egress before exposure. Scale workers independently when measured; no public SaaS claim before multi-tenant validation.
 
 See [requirements](REQUIREMENTS.md), [security](SECURITY.md), [validation](VALIDATION_PLAN.md) and [implementation plan](IMPLEMENTATION_PLAN.md).
+
+
+## Current implementation checkpoint — M1 (2026-12-04)
+
+This section describes the implemented local reference environment; the main architecture remains the proposed target design. M0 and the initial dashboard/lifecycle passed maintainer local acceptance (38 M0 tests and 55 M1 script checks in recorded runs). PNG delivery and interactive graph are implemented but await local acceptance.
+
+- The React/Vite build is served by FastAPI from the same origin. Authentication uses a single local operator Bearer token held in browser memory. The API is published on loopback; the database is not published.
+- PostgreSQL is authoritative for completed reports (JSONB), fixture jobs, job status events and, in migration 003, bounded fixture PNGs (BYTEA). Event sequence replay is implemented over REST polling, not WebSockets.
+- The trusted foreground PowerShell dispatcher claims a job through the internal CLI, creates a dedicated unprivileged network-none Chromium container, polls the job state, copies its output and verifies removal before acknowledging completion. The API and browser do not receive the Docker socket. Redis/Celery is not implemented. Fixed leases fail closed on expiry until explicit operator recovery.
+- Evidence ingestion happens after successful report commit, via a separate trusted CLI operation. It verifies report association, PNG signature, size and digest. An authenticated GET addressed by run UUID and digest revalidates the bytes and returns a PNG without caching. No arbitrary path or HTTP upload interface. Historical reports can lack image bytes; no automatic backfill, image redaction for external targets, or retention policy.
+- Graph rendering consumes persisted states/transitions; node selection filters connected edges. The currently supported layout and oracle assumptions are specific to the four-state synthetic fixture.
+- External targets, project-level authorization, generalized test generation, replay/export, distributed scheduling and production security remain outside the current validated slice.
+
+See [M1 validation](M1_VALIDATION.md) for executable commands and [development progress](PROGRESS.md) for actual evidence.
