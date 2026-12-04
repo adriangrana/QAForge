@@ -1,0 +1,174 @@
+"""Real browser HTTP navigation against the fixed, non-forwarding fixture."""
+import argparse
+import json
+import time
+from collections import deque
+from pathlib import Path
+from urllib.parse import urljoin
+
+from playwright.sync_api import sync_playwright
+
+from .demo import StopRun, fingerprint
+from .http_fixture import ORIGIN, allowed, fixture
+
+
+def run_http_demo(*, defective=True, max_actions=60, max_states=10,
+                  max_requests=100, seconds=45, cancel_file=None,
+                  executable=None, allow_unsandboxed_fixture=False):
+    if not (1 <= max_actions <= 100 and 1 <= max_states <= 50 and
+            1 <= max_requests <= 1000 and 0 < seconds <= 300):
+        raise ValueError("Invalid fixture budget")
+    deadline = time.monotonic() + seconds
+    report = {"fixture": "http-demo-v1", "status": "completed", "actions": 0,
+              "requests": 0, "states": [], "transitions": [], "denials": [],
+              "findings": [], "transport": "fixed non-forwarding HTTP fixture"}
+    visited = {}
+    queue = deque([(None, ())])
+
+    def check():
+        if cancel_file is not None and cancel_file.exists():
+            raise StopRun("cancelled")
+        if time.monotonic() >= deadline:
+            raise StopRun("budget_exhausted")
+
+    def step():
+        check()
+        if report["actions"] >= max_actions:
+            raise StopRun("budget_exhausted")
+        report["actions"] += 1
+        return max(1, min(5000, int((deadline - time.monotonic()) * 1000)))
+
+    def guard(route):
+        if report["requests"] >= max_requests:
+            route.abort()
+            return
+        report["requests"] += 1
+        request = route.request
+        if request.method != "GET" or not allowed(request.url):
+            report["denials"].append({"source": "request", "reason": "scope or method"})
+            route.abort()
+        else:
+            route.continue_()
+
+    def visit(browser, path):
+        check()
+        context = browser.new_context(service_workers="block", accept_downloads=False)
+        try:
+            context.route("**/*", guard)
+            context.route_web_socket("**/*", lambda ws: ws.close())
+            page = context.new_page()
+            errors = []
+            responses = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.on("response", lambda r: responses.append((r.url, r.status)) if r.request.is_navigation_request() else None)
+            page.goto(ORIGIN + "/", wait_until="load", timeout=step())
+            for target in path:
+                check()
+                if not allowed(target):
+                    raise RuntimeError("Invalid replay path")
+                matches = page.locator("a[href]").evaluate_all("els => els.map(e => e.href)")
+                if matches.count(target) != 1:
+                    raise RuntimeError("Replay locator missing or ambiguous")
+                errors.clear()
+                responses.clear()
+                page.locator("a[href]").nth(matches.index(target)).click(timeout=step())
+                page.wait_for_load_state("load", timeout=max(1, min(5000, int((deadline-time.monotonic())*1000))))
+                if page.url != target:
+                    raise RuntimeError("Replay diverged")
+            check()
+            if not allowed(page.url) or not responses or responses[-1][0] != page.url:
+                raise RuntimeError("Missing scoped navigation response")
+            status = responses[-1][1]
+            heading = page.locator("h1").inner_text(timeout=1000)
+            links = sorted(set(urljoin(page.url, href) for href in page.locator("a[href]").evaluate_all("els => els.map(e => e.getAttribute('href'))")))
+            signals = []
+            if status >= 400:
+                signals.append(f"HTTP {status}")
+            signals.extend(errors)
+            return {"id": fingerprint(page.url, heading, links, signals), "url": page.url,
+                    "heading": heading, "status": status, "links": links,
+                    "signals": signals, "path": list(path)}
+        finally:
+            context.close()
+
+    try:
+        check()
+        with fixture(defective=defective, max_requests=max_requests) as (proxy, audit):
+            try:
+                with sync_playwright() as pw:
+                    browser = pw.chromium.launch(headless=True, executable_path=executable,
+                        chromium_sandbox=not allow_unsandboxed_fixture,
+                        proxy={"server": proxy, "bypass": "<-loopback>"})
+                    try:
+                        while queue:
+                            check()
+                            if report["requests"] >= max_requests:
+                                raise StopRun("budget_exhausted")
+                            source, path = queue.popleft()
+                            target = path[-1] if path else ORIGIN + "/"
+                            if target not in visited and len(visited) >= max_states:
+                                raise StopRun("budget_exhausted")
+                            state = visit(browser, path)
+                            if source is not None:
+                                report["transitions"].append({"from": source, "to": state["id"], "kind": "verified_click"})
+                            if target in visited:
+                                if visited[target]["id"] != state["id"]:
+                                    raise RuntimeError("State divergence in fixed fixture")
+                                continue
+                            visited[target] = state
+                            report["states"].append(state)
+                            if state["signals"]:
+                                finding = {"url": target, "oracle": "fixture-navigation-v1", "expected": [],
+                                           "actual": state["signals"], "classification": "suspected", "replays": []}
+                                report["findings"].append(finding)
+                                for _ in range(2):
+                                    replay = visit(browser, path)
+                                    finding["replays"].append(replay["signals"])
+                                if finding["replays"] == [state["signals"]] * 2:
+                                    finding["classification"] = "confirmed"
+                            for link in state["links"]:
+                                if allowed(link):
+                                    queue.append((state["id"], path + (link,)))
+                                else:
+                                    report["denials"].append({"source": "action", "reason": "outside fixture allowlist"})
+                    finally:
+                        browser.close()
+            finally:
+                report["transport_audit"] = dict(audit)
+    except StopRun as exc:
+        report["status"] = str(exc)
+    except KeyboardInterrupt:
+        report["status"] = "cancelled"
+    except Exception as exc:
+        report["status"] = "budget_exhausted" if report["requests"] >= max_requests else "failed"
+        report["error_type"] = type(exc).__name__
+        # Fixed synthetic content only; useful when a managed browser denies navigation.
+        report["error"] = str(exc)[:500]
+    return report
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--clean", action="store_true")
+    parser.add_argument("--output", type=Path, default=Path("artifacts/http-demo.json"))
+    parser.add_argument("--chromium-executable")
+    parser.add_argument("--allow-unsandboxed-fixture", action="store_true")
+    parser.add_argument("--max-actions", type=int, default=60)
+    parser.add_argument("--max-states", type=int, default=10)
+    parser.add_argument("--max-requests", type=int, default=100)
+    parser.add_argument("--seconds", type=float, default=45)
+    parser.add_argument("--cancel-file", type=Path)
+    args = parser.parse_args()
+    result = run_http_demo(defective=not args.clean, executable=args.chromium_executable,
+                           allow_unsandboxed_fixture=args.allow_unsandboxed_fixture,
+                           max_actions=args.max_actions, max_states=args.max_states,
+                           max_requests=args.max_requests, seconds=args.seconds, cancel_file=args.cancel_file)
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps({"status": result["status"], "states": len(result["states"]),
+                      "findings": len(result["findings"]), "report": str(args.output)}))
+    return 0 if result["status"] == "completed" else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
