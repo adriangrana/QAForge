@@ -75,7 +75,11 @@ try {
         $graph = Invoke-RestMethod -Uri "$base/runs/$id/graph" -Headers $headers -TimeoutSec 10
         $findings = Invoke-RestMethod -Uri "$base/runs/$id/findings" -Headers $headers -TimeoutSec 10
         Check ($detail.report.supervisor.status -eq 'completed') "$mode completed status persisted"
-        Check (@($graph.states).Count -eq 4 -and @($graph.transitions).Count -eq 7) "$mode graph persisted"
+        Check (@($graph.states).Count -eq 5 -and @($graph.transitions).Count -eq 8) "$mode graph persisted"
+        $modal = @($graph.states | Where-Object { $null -ne $_.semantic })
+        $baseState = @($graph.states | Where-Object { $_.url -eq "http://qaforge-demo.invalid/catalog" -and $null -eq $_.semantic })
+        $modalEdge = @($graph.transitions | Where-Object kind -eq "verified_semantic_click")
+        Check ($modal.Count -eq 1 -and $baseState.Count -eq 1 -and $modal[0].url -eq $baseState[0].url -and $modal[0].id -ne $baseState[0].id -and $modal[0].semantic.open -eq $true -and $modalEdge.Count -eq 1 -and $modalEdge[0].from -eq $baseState[0].id -and $modalEdge[0].to -eq $modal[0].id -and $modalEdge[0].action.kind -eq "open_dialog") "$mode same-URL dialog state persisted with verified typed edge"
         $expected = if ($mode -eq 'defective') { 2 } else { 0 }
         Check (@($findings.items).Count -eq $expected) "$mode finding count persisted"
         foreach ($finding in $findings.items) {
@@ -216,8 +220,9 @@ try {
     }
     $activity = @(Get-Activity $job.id)
     Check ($activity.Count -gt 0 -and $activity[-1].kind -eq 'run_finished' -and $activity[-1].status -eq 'completed' -and $activity[-1].actions -eq $source.report.worker.actions) "activity terminal event matches real full report"
-    Check (@($activity | Where-Object kind -eq 'state_discovered').Count -eq 4 -and @($activity | Where-Object kind -eq 'finding_confirmed').Count -eq 2) "activity matches observed graph and findings"
-    Check (@($activity | Where-Object kind -eq 'navigation_started').Count -eq $source.report.worker.actions -and @($activity | Where-Object kind -eq 'navigation_verified').Count -eq $source.report.worker.actions) "activity navigation events match actual action count"
+    Check (@($activity | Where-Object kind -eq 'state_discovered').Count -eq 5 -and @($activity | Where-Object kind -eq 'finding_confirmed').Count -eq 2) "activity matches observed graph and findings"
+    Check ((@($activity | Where-Object kind -eq 'navigation_started').Count + 1) -eq $source.report.worker.actions -and @($activity | Where-Object kind -eq 'navigation_verified').Count -eq @($activity | Where-Object kind -eq 'navigation_started').Count) "activity navigation and semantic events match actual action count"
+    Check (@($activity | Where-Object kind -eq 'semantic_action_started').Count -eq 1 -and @($activity | Where-Object kind -eq 'semantic_action_verified').Count -eq 1 -and $null -eq ($activity | Where-Object kind -eq 'semantic_action_verified').http_status) "verified same-route action persisted without fictitious HTTP response"
     $contiguous = $true
     for ($i=0; $i -lt $activity.Count; $i++) {
         if ($activity[$i].sequence -ne ($i+1)) { $contiguous = $false }
@@ -397,7 +402,7 @@ try {
         Check ($worker.transport_audit.form_posts -eq $expectedPosts -and $worker.transport_audit.denied -eq 0 -and $worker.transport_audit.budget_denied -eq 0 -and $worker.actions -le 60 -and $worker.requests -le 100) "$mode actual POST audit and budgets"
         $events = @(Get-Activity $formJob.id)
         Check (@($events | Where-Object kind -eq 'form_submitted').Count -eq $expectedPosts -and @($events | Where-Object kind -eq 'form_finding_confirmed').Count -eq $confirmed.Count) "$mode form telemetry matches actual responses"
-        Check (@($worker.states).Count -eq 4 -and @($worker.transitions).Count -eq 7 -and @($worker.findings).Count -eq $expectedNav) "$mode original navigation graph and oracles preserved"
+        Check (@($worker.states).Count -eq 5 -and @($worker.transitions).Count -eq 8 -and @($worker.transitions | Where-Object kind -eq 'verified_click').Count -eq 7 -and @($worker.findings).Count -eq $expectedNav) "$mode original navigation oracles and added semantic state preserved"
         $formRuns += @{id=$formJob.id;mode=$mode;confirmed=$confirmed.Count}
     }
     Docker @compose down
