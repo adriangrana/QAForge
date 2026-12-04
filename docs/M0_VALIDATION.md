@@ -42,3 +42,26 @@ Observed defective run: completed, 3 states, 5 transitions, 5 actions (including
 - Update PROGRESS.md with evidence and run all M0 gates before M1. No dashboard, durable database, form generator or CI integration is included in this increment.
 
 Do not label M0 complete or expose arbitrary targets based on these results.
+
+## HTTP transport increment — second checkpoint
+
+Added `backend/qaforge/http_fixture.py` (fixed local HTTP responder, no upstream forwarding), `backend/qaforge/http_demo.py` (BFS with actual browser link clicks and path replay from the root), `backend/tests/test_http_fixture.py` and `backend/tests/http_browser_acceptance.py`. The latter is an explicit acceptance suite, not part of default discovery. Existing offline prototype remains usable. The synthetic origin is fixed and cannot be supplied by a user; the transport only serves exact GET requests to four fixture routes, rejects unknown hosts, methods, CONNECT and query variants, and applies a bounded request budget. Browser request routing is a separate check. This transport is not an OS-level egress sandbox and does not permit arbitrary targets.
+
+New seeded defects: an HTTP 404 and the existing uncaught JavaScript exception. Clean mode removes both. The intended browser acceptance is four states, seven verified link transitions, two confirmed defects with two clean-context replays each, and zero findings in clean mode. Those outcomes are **targets, not observed results**.
+
+Observed local results (same managed Chromium environment as above):
+
+- `QAFORGE_CHROMIUM=/usr/bin/chromium QAFORGE_UNSANDBOXED_FIXTURE=1 python -m pytest -q`: **20 passed in 8.22s**, including the previous nine and eleven new transport/contract tests using real loopback HTTP connections from Python.
+- `PYTHONPATH=backend python -m qaforge.http_demo --chromium-executable /usr/bin/chromium --allow-unsandboxed-fixture --output artifacts/http-demo.json`: failed at initial `page.goto`, `net::ERR_BLOCKED_BY_ADMINISTRATOR`, zero observed browser states and findings; transport accepted zero and denied seven background requests. No browser policy was changed or bypassed.
+- `QAFORGE_CHROMIUM=/usr/bin/chromium QAFORGE_UNSANDBOXED_FIXTURE=1 python -m pytest -q backend/tests/http_browser_acceptance.py`: **2 failed in 2.28s**, both at the initial browser navigation with that policy error. Not counted as passing, and no assertion was weakened.
+
+Run on an authorized local development machine (Git Bash, virtual environment and dependencies installed as above):
+
+```bash
+PYTHONPATH=backend python -m qaforge.http_demo --output artifacts/http-defective.json
+PYTHONPATH=backend python -m qaforge.http_demo --clean --output artifacts/http-clean.json
+python -m pytest -q
+python -m pytest -q backend/tests/http_browser_acceptance.py
+```
+
+Keep the browser sandbox enabled by default. Remaining gates: browser click/path replay and oracle validation in a permitted environment, HTTP screenshot evidence, independent worker-level egress, cancellation/deadline hard enforcement, broader request-denial tests, lockfile and CI. The HTTP transport budgets accepted/denied requests and rejects later requests (429); it does not stop a process from attempting additional connections. No general web crawling or M1 approval yet.
