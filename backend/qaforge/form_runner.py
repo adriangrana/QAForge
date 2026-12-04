@@ -4,6 +4,12 @@ from .form_contract import (FORM_SCOPE, FORM_PAGE, FORM_ROUTE, FIELDS,
 from .http_fixture import ORIGIN, allowed
 
 
+def permit_submission(request, authorized, posts):
+    return (authorized is not None and posts == 0 and request.method == "POST"
+            and request.url == ORIGIN + FORM_ROUTE and request.is_navigation_request()
+            and decode_payload(request.post_data_buffer, request.headers.get("content-type")) == authorized)
+
+
 def run_forms(browser, report, max_requests, step, check, emit):
     """Discover the fixed schema in the real DOM, then execute generated cases."""
     page_url, submit_url = ORIGIN + FORM_PAGE, ORIGIN + FORM_ROUTE
@@ -22,9 +28,7 @@ def run_forms(browser, report, max_requests, step, check, emit):
             r = route.request
             if r.method == "GET" and allowed(r.url):
                 route.continue_()
-            elif (authorized is not None and posts == 0 and r.method == "POST"
-                  and r.url == submit_url and r.is_navigation_request()
-                  and decode_payload(r.post_data_buffer, r.headers.get("content-type")) == authorized):
+            elif permit_submission(r, authorized, posts):
                 posts += 1
                 route.continue_()
             else:
