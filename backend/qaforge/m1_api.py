@@ -8,12 +8,13 @@ from typing import Literal
 
 import psycopg
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
-from fastapi.responses import JSONResponse, FileResponse
+from fastapi.responses import JSONResponse, FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict
 
 from . import m1_store as store
 from . import m1_jobs as jobs
+from . import m1_evidence as evidence
 
 
 @asynccontextmanager
@@ -128,7 +129,19 @@ if DASHBOARD.is_dir():
     def dashboard():
         return FileResponse(DASHBOARD / "index.html", headers={
             "Cache-Control": "no-store",
-            "Content-Security-Policy": "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+            "Content-Security-Policy": "default-src 'self'; img-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
             "X-Content-Type-Options": "nosniff",
             "Referrer-Policy": "no-referrer",
         })
+
+
+@app.get("/api/v1/runs/{run_id}/evidence/{digest}", dependencies=[Depends(authorize)])
+def screenshot(run_id: UUID, digest: str):
+    png = evidence.get_png(run_id, digest)
+    if png is None:
+        raise HTTPException(404, detail="Evidence not available")
+    return Response(png, media_type="image/png", headers={
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'",
+    })
