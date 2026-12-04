@@ -224,3 +224,58 @@ def test_hard_deadline_with_real_browser(tmp_path):
     assert result.status == "budget_exhausted", result
     assert result.elapsed_seconds < 9
     assert_browser_gone(seen)
+
+
+def test_cooperative_deadline_closes_real_playwright_pipes(tmp_path, capfd):
+    ready = tmp_path / "ready"
+    closed = tmp_path / "closed"
+    stop = tmp_path / "stop"
+    code = (
+        "import time; from pathlib import Path; "
+        "from playwright.sync_api import sync_playwright; "
+        "exec("
+        + repr(
+            "with sync_playwright() as pw:\n"
+            "    browser = pw.chromium.launch(headless=True, chromium_sandbox=True)\n"
+            "    try:\n"
+            "        page = browser.new_page()\n"
+            "        page.set_content('<h1>Fixture</h1>')\n"
+            f"        Path({str(ready)!r}).touch()\n"
+            f"        while not Path({str(stop)!r}).exists():\n"
+            "            time.sleep(0.01)\n"
+            "    finally:\n"
+            "        browser.close()\n"
+            f"Path({str(closed)!r}).touch()\n"
+        ) + ")"
+    )
+    with observe_browser() as (seen, _):
+        result = supervise([sys.executable, "-c", code], seconds=6,
+                           cooperative_stop=stop)
+    captured = capfd.readouterr()
+    assert ready.exists() and stop.exists() and closed.exists(), (result, captured.err)
+    assert (result.status, result.returncode) == ("budget_exhausted", 0)
+    assert result.elapsed_seconds < 7
+    assert "EPIPE" not in captured.err, captured.err
+    assert_browser_gone(seen)
+
+
+def test_one_second_fixture_deadline_retains_diagnostics(tmp_path, capfd):
+    report = run_supervised(output=tmp_path / "report.json", seconds=1)
+    captured = capfd.readouterr()
+    # Do not suppress or redirect the driver's diagnostics. The hard fallback
+    # can still be necessary on slow hosts, so report its observation explicitly.
+    if captured.out:
+        print(captured.out, end="")
+    if captured.err:
+        print(captured.err, file=sys.stderr, end="")
+    result = report["supervisor"]
+    worker = report["worker"]
+    assert result["status"] == "budget_exhausted" or (
+        result["status"] == "worker_failed" and worker is not None
+        and worker["status"] == "budget_exhausted")
+    assert result["elapsed_seconds"] < 4
+    if worker is not None:
+        assert worker["status"] == "budget_exhausted"
+    assert not browser_processes()
+    print("One-second deadline: EPIPE observed=" + str("EPIPE" in captured.err)
+          + "; worker report available=" + str(worker is not None))
