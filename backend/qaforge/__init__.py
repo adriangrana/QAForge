@@ -1,1 +1,1 @@
-"""QAForge offline prototype package."""
+"""QAForge controlled-demo milestone."""
