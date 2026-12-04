@@ -17,7 +17,7 @@ Existing repository baseline: initial commit `c29ac720d1b996bafc6b45fbf69b5e2708
 
 | Milestone | Status | Evidence |
 | --- | --- | --- |
-| M0 CLI autonomous demo | Partial — HTTP implementation, supervisor, CI pending | I |
+| M0 CLI autonomous demo | Partial — maintainer Docker browser acceptance passed | I |
 | M1 local MVP dashboard | Not started | D |
 | M2 staging / regression | Not started | D |
 | M3 continuous testing / integrations | Not started | D |
@@ -25,7 +25,7 @@ Existing repository baseline: initial commit `c29ac720d1b996bafc6b45fbf69b5e2708
 
 ### Next action
 
-Read AGENTS.md and [M0 validation](M0_VALIDATION.md). Complete the remaining M0 gates: real local HTTP navigation and path replay, independent worker egress enforcement, request denial tests, hard cancellation and CI/lockfile. Do not start M1 or test external targets before the relevant gates pass.
+Read AGENTS.md and [M0 validation](M0_VALIDATION.md). Maintainer Docker browser acceptance passed. Complete remaining gates: HTTP evidence, explicit egress probes, complete browser-process cleanup and CI confirmation. Do not start M1 or test external targets before relevant gates pass.
 
 ### Open design decisions / limits
 
@@ -58,6 +58,13 @@ Read AGENTS.md and [M0 validation](M0_VALIDATION.md). Complete the remaining M0 
 - Seven new supervisor tests passed; full default regression 27/27 in 17.41s. Initial timing-sensitive test was corrected with readiness evidence, not by weakening the signal assertion.
 - Pinned Linux Python 3.13 dependency version snapshot; added two GitHub Actions jobs (normal browser and non-root network-none container). Six new file hashes verified. Docker unavailable locally. First workflow run 47300711690 was in progress at inspection; no CI success claimed.
 - Next: inspect both CI job results, address actual failures, validate HTTP evidence and independent network containment and browser cleanup. M0 remains incomplete; no M1 or external targets. See M0_VALIDATION.md.
+
+
+## M0 checkpoint — maintainer Docker acceptance
+
+- Maintainer reported 27/27 regression tests (10.90s) and 2/2 real-browser acceptance tests (3.73s) in Docker Linux/Python 3.13.18 with the documented network-none invocation. Both fixture modes passed; one harmless pytest cache permission warning.
+- Evidence is maintainer-reported, not independently captured; image digest and exact checkout not provided. See M0_VALIDATION.md.
+- Next: persist HTTP screenshot/replay evidence, explicitly verify network containment and complete browser-process cleanup, inspect CI, then review M0 acceptance. No arbitrary target support or M1 approval yet.
 
 ## Handoff template (append at each functional checkpoint)
 
