@@ -7,6 +7,7 @@ import pytest
 
 from qaforge.http_demo import run_http_demo
 from qaforge.supervisor import run_supervised
+from qaforge.semantic import DIALOG_URL, SEMANTIC_VERSION, validate_graph, state_id, ACTION
 
 
 @pytest.mark.parametrize("defective", [True, False])
@@ -14,9 +15,17 @@ def test_real_http_navigation(defective, tmp_path):
     report = run_http_demo(defective=defective, evidence_dir=tmp_path, executable=os.environ.get("QAFORGE_CHROMIUM"),
                            allow_unsandboxed_fixture=os.environ.get("QAFORGE_UNSANDBOXED_FIXTURE") == "1")
     assert report["status"] == "completed", report
-    assert len(report["states"]) == 4
-    assert len(report["transitions"]) == 7
-    assert all(t["kind"] == "verified_click" for t in report["transitions"])
+    assert len(report["states"]) == 5
+    assert len(report["transitions"]) == 8
+    assert report["semantic_version"] == SEMANTIC_VERSION
+    base_states, nav_edges = validate_graph(report)
+    assert len(base_states) == 4 and len(nav_edges) == 7
+    base = next(s for s in base_states if s["url"] == DIALOG_URL)
+    modal = next(s for s in report["states"] if "semantic" in s)
+    assert modal["url"] == base["url"] and modal["id"] == state_id(base["id"])
+    assert modal["id"] != base["id"] and modal["links"] == []
+    edge = next(e for e in report["transitions"] if e["kind"] == "verified_semantic_click")
+    assert edge["from"] == base["id"] and edge["to"] == modal["id"] and edge["action"] == ACTION
     assert report["transport_audit"]["accepted"] > 0
     assert any(d["source"] == "action" for d in report["denials"])
     by_id = {state["id"]: state for state in report["states"]}
@@ -86,3 +95,38 @@ def test_supervised_evidence_survives_worker_exit(tmp_path, monkeypatch):
         artifact = output.parent / evidence["file"]
         assert artifact.is_file()
         assert hashlib.sha256(artifact.read_bytes()).hexdigest() == evidence["sha256"]
+
+
+def test_semantic_action_budget_and_legacy_graph(tmp_path):
+    from copy import deepcopy
+    kwargs = {"executable": os.environ.get("QAFORGE_CHROMIUM"),
+              "allow_unsandboxed_fixture": os.environ.get("QAFORGE_UNSANDBOXED_FIXTURE") == "1"}
+    events = []
+    result = run_http_demo(defective=False, activity_sink=events.append, **kwargs)
+    assert result["status"] == "completed", result
+    assert len([e for e in events if e["kind"] == "semantic_action_started"]) == 1
+    assert len([e for e in events if e["kind"] == "semantic_action_verified"]) == 1
+    opened = next(e for e in events if e["kind"] == "semantic_action_verified")
+    started = next(e for e in events if e["kind"] == "semantic_action_started")
+    assert opened["actions"] == started["actions"] and opened["http_status"] is None
+    assert result["actions"] == len([e for e in events if e["kind"] == "navigation_started"]) + 1
+    legacy = deepcopy(result)
+    legacy["states"], legacy["transitions"] = validate_graph(legacy)
+    del legacy["semantic_version"]
+    assert len(validate_graph(legacy)[0]) == 4
+    for tamper in ("id", "url", "semantic", "action"):
+        altered = deepcopy(result)
+        modal = next(s for s in altered["states"] if "semantic" in s)
+        if tamper == "action":
+            edge = next(e for e in altered["transitions"] if e["kind"] == "verified_semantic_click")
+            edge["action"]["control_id"] = "unapproved"
+        elif tamper == "semantic":
+            modal["semantic"]["open"] = False
+        else:
+            modal[tamper] = "invalid"
+        with pytest.raises(ValueError):
+            validate_graph(altered)
+    exhausted = run_http_demo(defective=False, max_states=4, **kwargs)
+    assert exhausted["status"] == "budget_exhausted", exhausted
+    assert len(exhausted["states"]) == 4
+    assert sum("semantic" in s for s in exhausted["states"]) == 1
