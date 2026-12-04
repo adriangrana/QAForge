@@ -44,7 +44,13 @@ def test_forms_dashboard():
             for job, count, summary in [(defective, "3", "6 cases · 5 passed · 1 confirmed defects"),
                                         (clean, "0", "6 cases · 6 passed · 0 confirmed defects")]:
                 page.locator('[data-job-id="'+job["id"]+'"]').click()
-                expect(page.get_by_test_id("robot-activity")).to_contain_text("Form response observed")
+                feed = page.get_by_test_id("robot-activity")
+                expect(feed).to_contain_text("Form response observed")
+                expected_http = "HTTP 500" if job["mode"]=="defective" else "HTTP 409"
+                node = feed.get_by_test_id("trace-node").filter(has_text="Form submission").filter(has_text=expected_http).first
+                node.click()
+                expect(page.get_by_test_id("trace-output")).to_contain_text(expected_http)
+                expect(page.get_by_test_id("trace-output")).to_contain_text("http://qaforge-demo.invalid/form-submit")
                 page.get_by_role("button", name="Findings & tests", exact=True).click()
                 expect(page.get_by_test_id("finding-count")).to_have_text(count)
                 expect(page.get_by_test_id("form-summary")).to_contain_text(summary)
