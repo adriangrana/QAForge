@@ -1,6 +1,6 @@
 # M1 — first vertical slice: persistent fixture results
 
-Status: initial persistence/API, lifecycle, dashboard, PNG previews and graph validated by maintainer (59 expected script checks, all reported passed). TypeScript regression export passed 60 local script checks as reported; focused replay and warning regression gate passed 98 checks as reported; persisted browser activity passed the 117-check gate as reported; configurable budgets passed 143 checks; persistent fixture projects passed 159 checks; deterministic form generation and the third oracle await local acceptance. M0 functional reference gate passed (38 tests). No release.
+Status: initial persistence/API, lifecycle, dashboard, PNG previews and graph validated by maintainer (59 expected script checks, all reported passed). TypeScript regression export passed 60 local script checks as reported; focused replay and warning regression gate passed 98 checks as reported; persisted browser activity passed the 117-check gate as reported; configurable budgets passed 143 checks; persistent fixture projects passed 159 checks; deterministic form generation and the third oracle passed 179 checks; form regression export awaits local acceptance. M0 functional reference gate passed (38 tests). No release.
 
 ## Local acceptance (Windows PowerShell / Docker Desktop)
 
@@ -190,3 +190,14 @@ GET navigation keeps its original exact allowlist. The form guard allows only on
 Run Test-M1.ps1 after git pull. Expected 179 script checks (159 prior + 20). Two real form-enabled workers must complete with six initial cases each: eight approved POSTs in Defective (two additional reproductions) and six in Clean. The independent policy suite covers the generator, exact browser guard, proxy denials and stored classification validation (four pytest cases); the form dashboard suite verifies real UI results and authentication (one pytest case). The seven existing dashboard/API cases, two export cases and 38 M0 tests remain. The script checks budgets, expected 400/409 handling, exact third defect, zero clean false positives, activity and persistence. Pending local execution; no GitHub Actions.
 
 Manual review: restart the local launcher, use the new project scope selector to create a named Navigation + synthetic form tests project with default limits (60 actions, 10 states, 100 requests, 45 seconds). Start Defective, expect three combined confirmed findings and six generated form cases; then Clean, expect zero and six passed cases. The original graph remains a navigation graph, not form-state coverage.
+
+
+## Eleventh increment — form-specific Playwright export
+
+Maintainer supplied "M1 acceptance: 179 checks passed." The scoped form generator and third oracle gate is closed as maintainer-reported.
+
+Confirmed form case rows now expose Export form Playwright test. GET /api/v1/runs/{run_id}/forms/{case_id}/regression requires the operator token and returns deterministic TypeScript only for a valid confirmed case in the persisted suite. Expected values come from the versioned fixture contract; the generated code checks the exact DOM schema, authorizes only the fixed catalog GET and a single exact bounded synthetic navigation POST, and asserts the healthy HTTP status. No arbitrary destination, payload or API-side code execution is enabled.
+
+Run Test-M1.ps1 after git pull. The expected script count remains **179** because the existing aggregate export gate now runs **four pytest cases** rather than two, and the existing form dashboard gate is expanded. The new form export test must pass in Clean and fail at the intended HTTP 500 assertion in Defective, with exactly one approved POST per execution. Negative controls reject nonconfirmed cases, changed replay observations and inconsistent transport audit. The dashboard test downloads the real .spec.ts and compares its source with the exporter, and checks 401/404 responses. Existing suites retained. No local execution by agent or GitHub Actions.
+
+For manual review, open a completed Defective form-enabled project report and click Export form Playwright test on the at-min case. The expected filename is qaforge-form-at-min.spec.ts. Clean cases must not expose that button. The file is designed for the existing isolated fixture harness, not arbitrary websites. Focused replay and PNG evidence for form findings remain pending.
