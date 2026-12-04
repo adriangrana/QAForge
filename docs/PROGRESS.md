@@ -2,7 +2,7 @@
 
 ## Current baseline — 2026-12-04
 
-Status: **M1 persistence, lifecycle and initial dashboard validated; authenticated PNG and graph gate passed as reported; TypeScript regression export passed; focused replay and warning regression gate passed 98 checks; persisted browser activity passed; configurable budgets passed 143 checks; fixture projects passed 159 checks; deterministic forms and third oracle implemented, validation pending.** M0 functional acceptance (38 tests, maintainer-reported) reviewed and approved to proceed. No release or merge.
+Status: **M1 persistence, lifecycle and initial dashboard validated; authenticated PNG and graph gate passed as reported; TypeScript regression export passed; focused replay and warning regression gate passed 98 checks; persisted browser activity passed; configurable budgets passed 143 checks; fixture projects passed 159 checks; deterministic forms and third oracle passed 179 checks; form-specific regression export implemented, validation pending.** M0 functional acceptance (38 tests, maintainer-reported) reviewed and approved to proceed. No release or merge.
 
 Existing repository baseline: initial commit `c29ac720d1b996bafc6b45fbf69b5e270865bca7`, README and MIT license. Preserve the license.
 
@@ -18,14 +18,14 @@ Existing repository baseline: initial commit `c29ac720d1b996bafc6b45fbf69b5e2708
 | Milestone | Status | Evidence |
 | --- | --- | --- |
 | M0 CLI autonomous demo | Functional gate passed — reviewed | I |
-| M1 local MVP dashboard | Persistence/API, lifecycle and initial dashboard passed; PNG/graph and export gates passed; focused replay passed; browser activity passed; budget gate passed; project gate passed; form gate pending | I |
+| M1 local MVP dashboard | Persistence/API, lifecycle and initial dashboard passed; PNG/graph and export gates passed; focused replay passed; browser activity passed; budget gate passed; project gate passed; form gate passed; form export pending | I |
 | M2 staging / regression | Not started | D |
 | M3 continuous testing / integrations | Not started | D |
 | M4 production readiness | Not started | D |
 
 ### Next action
 
-Run the extended local acceptance script in [M1 validation](M1_VALIDATION.md). Maintainer supplied the 159-check project acceptance summary. Validate the scoped forms increment (179 expected script checks; seven existing dashboard/API, two export, four form-policy and one form-dashboard pytest cases). Keep external targets disabled; do not run GitHub Actions.
+Run the extended local acceptance script in [M1 validation](M1_VALIDATION.md). Maintainer supplied the 179-check scoped form acceptance summary. Validate the form export increment (179 expected script checks; the export suite now has four pytest cases instead of two, and form dashboard acceptance includes actual download and API denial). Keep external targets disabled; do not run GitHub Actions.
 
 ### Open design decisions / limits
 
@@ -220,6 +220,15 @@ Run the extended local acceptance script in [M1 validation](M1_VALIDATION.md). M
 - Contract expects HTTP 400,400,400,200,200,409. The actual fixture server validates inputs independently and seeds HTTP 500 for the valid minimum-length case in defective mode. Unexpected observations are repeated twice and classified confirmed only for two matching replays; divergent observations are not confirmed. Form results and bounded transport audit persist inside the full report; API /runs/{id}/forms and dashboard show actual statuses, counts and replay observations. Existing navigation graph, findings, PNGs, export and focused replay remain separate. Combined dashboard count is expected to be three in Defective and zero in Clean.
 - Added 20 script checks (two scope controls, seven per mode, two persistence checks and two explicit pytest suite gates). New form-policy suite has four cases, form-dashboard suite one actual-browser case. Existing suites retained. Expected 179 script checks. No independent execution by agent; scope and runtime compatibility are pending local validation.
 - Limitations: fixed form contract only; browser server-validation submission uses an explicit fixture-only formnovalidate button; upper-bound overflow case is not separately generated, at-max is covered. Form findings do not yet have individual PNG, export or focused replay controls. The form suite shares existing hard budgets. Do not equate this slice with full M1. Remaining M1 review includes form-specific replay/export, complete acceptance requirements and infrastructure/security backlog. No GitHub Actions or merge.
+
+## M1 checkpoint — form gate passed; form-specific regression export
+
+- Maintainer supplied "M1 acceptance: 179 checks passed." Detailed console output, exact checkout and timings were not supplied. Record as maintainer-reported acceptance of the prior scoped form generator and third contract oracle; not an independent run by the agent.
+- Added deterministic form regression source from persisted confirmed contract cases only. The exporter validates the entire recorded suite and transport POST count, rejects unconfirmed/missing cases, and derives synthetic values and expected HTTP status from the fixed contract rather than arbitrary report input. The generated test verifies the exact approved DOM form schema, fills the two approved controls, authorizes a single exact navigation POST with bounded matching payload, blocks WebSockets and all other routes/methods, and asserts the healthy contract response.
+- Authenticated GET /api/v1/runs/{run_id}/forms/{case_id}/regression and UI Export form Playwright test download the TypeScript source for confirmed cases. Existing navigation exports remain unchanged. No execution of downloaded source by API.
+- Isolated export suite expanded from two to four pytest cases: actual generated form TypeScript must pass clean mode and fail defective mode at the HTTP contract oracle (500 instead of 200), with one accepted POST and no denied/budget-denied proxy requests in each run. Negative tests reject passing/unknown cases, nonmatching reproduction and inconsistent audit. Form dashboard acceptance now checks actual file download, source equality, authentication and missing/unconfirmed case rejection.
+- Expected script count remains 179: existing script suite checks aggregate pytest cases, and the added cases are inside existing suites. The detailed export pytest count increases from two to four. No new gate has been executed locally by the agent.
+- Remaining: form-specific focused replay and PNG evidence, integral M1 review against REQUIREMENTS and VALIDATION_PLAN (including same-route state transition, redaction canaries, live cancellation evidence, transport/locking and engineering backlog). No release, external targets, new dependencies or GitHub Actions.
 
 ## Handoff template (append at each functional checkpoint)
 
