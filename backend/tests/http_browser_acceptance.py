@@ -69,7 +69,9 @@ def test_incomplete_reproduction_has_no_evidence(tmp_path):
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX supervisor required")
-def test_supervised_evidence_survives_worker_exit(tmp_path):
+def test_supervised_evidence_survives_worker_exit(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("PYTHONPATH", raising=False)
     output = tmp_path / "report.json"
     result = run_supervised(output=output)
     assert result["supervisor"]["status"] == "completed", result
