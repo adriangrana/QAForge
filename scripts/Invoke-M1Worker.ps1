@@ -46,7 +46,7 @@ function Sync-Activity([int]$previousCount, [bool]$requireCompleted) {
     return $items.Count
 }
 try {
-    $workerArgs = @('run','-d','--name',$container,'--init','--network','none','--cap-drop','ALL','--security-opt','no-new-privileges','--pids-limit','256','--memory','2g','--shm-size','512m','--pull','never','-e','PYTHONPATH=/app/backend',$WorkerImage,'python','-m','qaforge.supervisor','--output','/tmp/export/report.json','--seconds','45','--activity')
+    $workerArgs = @('run','-d','--name',$container,'--init','--network','none','--cap-drop','ALL','--security-opt','no-new-privileges','--pids-limit','256','--memory','2g','--shm-size','512m','--pull','never','-e','PYTHONPATH=/app/backend',$WorkerImage,'python','-m','qaforge.supervisor','--output','/tmp/export/report.json','--seconds',[string]$job.seconds,'--max-actions',[string]$job.max_actions,'--max-states',[string]$job.max_states,'--max-requests',[string]$job.max_requests,'--activity')
     if ($job.mode -eq 'clean') { $workerArgs += '--clean' }
     elseif ($job.mode -ne 'defective') { throw "Unknown fixture mode" }
     if ($null -ne $job.replay_plan) {
@@ -58,7 +58,7 @@ try {
     & docker.exe @workerArgs | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "Browser container startup failed; inspect before recovery" }
     $created = $true
-    $deadline = [DateTime]::UtcNow.AddSeconds(65)
+    $deadline = [DateTime]::UtcNow.AddSeconds([int]$job.seconds + 20)
     while ($true) {
         $state = Invoke-RestMethod -Uri "$base/jobs/$id" -Headers $headers -TimeoutSec 5
         if ($state.status -ne 'running') { break }
@@ -67,7 +67,7 @@ try {
         $info = $info | ConvertFrom-Json
         $activityCount = Sync-Activity $activityCount (-not $info.Running -and $info.ExitCode -eq 0)
         if (-not $info.Running) {
-            if ($info.ExitCode -eq 0) {
+            if ($info.ExitCode -in @(0,2)) {
                 New-Item -ItemType Directory -Path $folder -Force | Out-Null
                 & docker.exe cp "$($container):/tmp/export/." $folder
                 if ($LASTEXITCODE -ne 0) { throw "Report export failed" }
