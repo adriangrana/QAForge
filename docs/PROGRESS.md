@@ -2,7 +2,7 @@
 
 ## Current baseline — 2026-12-04
 
-Status: **M1 persistence/API slice validated; durable lifecycle and host dispatcher implemented, pending local acceptance.** M0 functional acceptance (38 tests, maintainer-reported) reviewed and approved to proceed. No release or merge.
+Status: **M1 persistence/API and durable lifecycle validated; first dashboard and foreground dispatcher implemented, pending local acceptance.** M0 functional acceptance (38 tests, maintainer-reported) reviewed and approved to proceed. No release or merge.
 
 Existing repository baseline: initial commit `c29ac720d1b996bafc6b45fbf69b5e270865bca7`, README and MIT license. Preserve the license.
 
@@ -18,14 +18,14 @@ Existing repository baseline: initial commit `c29ac720d1b996bafc6b45fbf69b5e2708
 | Milestone | Status | Evidence |
 | --- | --- | --- |
 | M0 CLI autonomous demo | Functional gate passed — reviewed | I |
-| M1 local MVP dashboard | Persistence/API passed; lifecycle slice pending validation | D |
+| M1 local MVP dashboard | Persistence/API and lifecycle passed; dashboard pending validation | D |
 | M2 staging / regression | Not started | D |
 | M3 continuous testing / integrations | Not started | D |
 | M4 production readiness | Not started | D |
 
 ### Next action
 
-Run the extended local acceptance script in [M1 validation](M1_VALIDATION.md). The first persistence/API slice passed 38 M0 tests and 26 M1 checks. Validate lifecycle, events, lease recovery and host dispatch before Redis/Celery and dashboard. Keep external targets disabled and feature-branch CI off.
+Run the extended local acceptance script in [M1 validation](M1_VALIDATION.md). The lifecycle slice passed all 54 reported M1 checks. Validate dashboard build and actual browser interaction locally before further work. Keep external targets disabled; do not run GitHub Actions.
 
 ### Open design decisions / limits
 
@@ -125,6 +125,14 @@ Run the extended local acceptance script in [M1 validation](M1_VALIDATION.md). T
 - Extended Test-M1.ps1 with job lifecycle checks, two real dispatched browser runs, event replay, idempotency, cancellation state controls, lease expiry/recovery, and service recreation. Cancellation state control does not launch a browser; actual M0 browser cancellation was already validated. New M1 checks are unexecuted; no Actions run requested.
 - Limitations: fixed demo and single local operator, manual host dispatcher invocation (no background service, Redis/Celery or dashboard yet), fixed lease without heartbeat, recovery is manual and trusts operator cleanup verification, no API artifact serving. Full project scopes and production roles remain pending. No new dependencies introduced.
 - Next: maintainer reruns Test-M1.ps1. Address actual failures before next increment.
+
+## M1 checkpoint — lifecycle validated; first dashboard implemented
+
+- Maintainer reported all 54 extended M1 acceptance checks passed, including real defective and clean queued dispatch, cancellation transitions, exclusive claims, expired lease blocking/recovery, event cursor and service recreation. No failure in supplied checks; the latest pasted excerpt starts after the M0 test output, so no additional M0 timing/result claim is made for that run. Previous 38 M0 test pass remains recorded.
+- Created React/TypeScript/Vite same-origin dashboard served by FastAPI in the local control-plane image. It uses authenticated real API data, keeps the token in memory, lists jobs and stored reports, queues/cancels fixture runs, polls job status and persisted incremental events, renders state/transition data, confirmed findings, replay paths and local PNG metadata. No mock data, no artifact serving, no arbitrary targets. TypeScript build runs during image build; direct npm versions pinned, lockfile/security audit pending.
+- Added scripts/Start-M1.ps1, a foreground local host dispatcher loop and persistent Compose project, using gitignored local config with generated development credentials. Configuration and PostgreSQL volume survive stops. Local config is plaintext; restrict access, never share or commit it. The launcher is intentionally an operator-run process, not an unattended service. No Docker socket in API or browser; engine still network-none.
+- Added backend/tests/dashboard_acceptance.py to the local acceptance script. It uses a separate sandboxed UI test browser on the internal test Compose network, not the autonomous engine. Checks wrong token, real stored graph/findings, event history, queued start/cancel, refresh and reauthentication, no browser token storage or page errors. Expected 54 existing checks plus the new UI gate (55 script checks); M0 regression suites remain unchanged. No new test has been executed by agent; no GitHub Actions.
+- Next: maintainer executes Test-M1.ps1; after passing, Start-M1.ps1 provides a manual visual review of the dashboard. Remaining: automatic production-grade dispatcher/lease heartbeat, Redis/Celery decision, project scope model, streamed events, authenticated PNG delivery, form generator/export and broader MVP gates. Do not equate this slice with full M1.
 
 ## Handoff template (append at each functional checkpoint)
 
