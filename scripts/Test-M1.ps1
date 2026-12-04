@@ -267,6 +267,45 @@ try {
         $activity = @(Get-Activity $replayId)
         Check ($activity.Count -gt 0 -and $activity[-1].kind -eq 'run_finished' -and $activity[-1].actions -eq $result.replay_result.actions) "focused replay activity survived service recreation"
     }
+    # Each operator limit is enforced by an actual isolated worker.
+    $limitedIds = @()
+    foreach ($case in @(
+        @{field='max_actions';value=1},
+        @{field='max_states';value=1},
+        @{field='max_requests';value=1},
+        @{field='seconds';value=1}
+    )) {
+        $body = @{mode='defective';max_actions=60;max_states=10;max_requests=100;seconds=45}
+        $body[$case.field] = $case.value
+        $h = @{Authorization=$headers.Authorization; 'Idempotency-Key'=[guid]::NewGuid().ToString()}
+        $limited = Invoke-RestMethod -Method Post -Uri "$base/jobs" -Headers $h -ContentType 'application/json' -Body ($body | ConvertTo-Json -Compress) -TimeoutSec 10
+        $field = $case.field
+        Check ($limited.status -eq 'queued' -and $limited.$field -eq $case.value) "$field budget persisted at submission"
+        & ./scripts/Invoke-M1Worker.ps1 -Project $project -ArtifactRoot $root -WorkerImage $workerImage -WarningAction Stop
+        $result = Get-JobState $limited.id
+        Check ($result.status -eq 'failed' -and $result.failure_code -eq 'budget_exhausted') "$field exhaustion explicitly marked incomplete"
+        $local = Get-Content -Raw -LiteralPath (Join-Path (Join-Path $root $limited.id) 'report.json') | ConvertFrom-Json
+        if ($field -eq 'seconds') {
+            Check ($local.supervisor.status -eq 'budget_exhausted' -or ($local.supervisor.status -eq 'worker_failed' -and $local.worker.status -eq 'budget_exhausted')) "supervised time budget reached"
+        } else {
+            Check ($local.worker.status -eq 'budget_exhausted' -and $local.worker.actions -le $body.max_actions -and $local.worker.requests -le $body.max_requests -and @($local.worker.states).Count -le $body.max_states) "$field partial report respects all limits"
+        }
+        Expect-Http "$base/runs/$($limited.id)" 404 $headers
+        $activity = @(Get-Activity $limited.id)
+        Check (@($activity | Where-Object { $_.actions -gt $body.max_actions -or $_.status -eq 'completed' }).Count -eq 0) "incomplete activity has no success claim or action overrun"
+        $limitedIds += $limited.id
+    }
+    $normal = Start-JobRequest 'clean' ([guid]::NewGuid().ToString())
+    & ./scripts/Invoke-M1Worker.ps1 -Project $project -ArtifactRoot $root -WorkerImage $workerImage -WarningAction Stop
+    $normalResult = Get-JobState $normal.id
+    Check ($normalResult.status -eq 'completed') "queue continues after budget exhaustion"
+    Check ($normalResult.max_actions -eq 60 -and $normalResult.max_states -eq 10 -and $normalResult.max_requests -eq 100 -and $normalResult.seconds -eq 45) "default budgets preserved"
+    Docker @compose down
+    Docker @compose up -d --wait
+    foreach ($limitedId in $limitedIds) {
+        $result = Get-JobState $limitedId
+        Check ($result.status -eq 'failed' -and $result.failure_code -eq 'budget_exhausted') "incomplete budget outcome survived service recreation"
+    }
     Write-Host "M1 acceptance: $checks checks passed. Reports retained at $root"
 }
 finally {
