@@ -25,7 +25,7 @@ Existing repository baseline: initial commit `c29ac720d1b996bafc6b45fbf69b5e2708
 
 ### Next action
 
-Run the extended local acceptance script in [M1 validation](M1_VALIDATION.md). Maintainer reported 202 checks passed and explicitly rejected the current UI quality. See [M1 acceptance audit](M1_ACCEPTANCE_AUDIT.md). Next: validate the same-route semantic discovery slice and the revised UI end to end; then address remaining technical gates. Keep external targets disabled; do not run GitHub Actions.
+Run the extended local acceptance script in [M1 validation](M1_VALIDATION.md). Maintainer reported 202 checks passed and explicitly rejected the current UI quality. See [M1 acceptance audit](M1_ACCEPTANCE_AUDIT.md). Next: validate the navigation frontier increment; then address redaction and real in-flight cancellation. Keep external targets disabled; do not run GitHub Actions.
 
 ### Open design decisions / limits
 
@@ -273,6 +273,12 @@ Run the extended local acceptance script in [M1 validation](M1_VALIDATION.md). M
 - HTTP browser suite expands from four to seven pytest cases: verifies the real semantic edge and identity in both modes, state-budget exhaustion before/after opening, legacy graph compatibility, tampered semantic report rejection, and rejection of altered/duplicate controls before clicking. Script adds three checks for persisted same-route edges and telemetry; existing browser UI tests inspect the real dialog node and trace output. Expected 205 script checks and 58 pytest cases; not executed by agent.
 - Scope remains fixed fixture only; general semantic control discovery, closed-loop modal close/replay, persisted unexplored frontier, redaction canaries, actual in-flight cancellation, shutdown diagnostics and remaining engineering gates are not complete. Existing hard caps remain unchanged; full form-enabled defective run is expected to consume the full 60-action cap (previous 59 plus one). No dependency, GitHub Actions, merge or release.
 - Product planning: maintainer also confirmed professional reporting is desired. Preserve the existing visual system for later Reports views (executive, execution, defect, coverage, regression); proposed PDF/HTML/Excel/JUnit formats remain future work, no mock data or premature UI entries.
+
+## M1 checkpoint — navigation frontier
+
+- Navigation frontier increment: record the active/pending authorized navigation paths and any pending approved catalog dialog action, with observed state and verified transition counts. Full runs include a completed navigation frontier in the persisted graph response. Migration 009 stores a bounded validated summary on budget-exhausted full jobs when the worker returns one, without creating a successful fixture_runs record. The summary is committed atomically with the terminal job status. If the supervisor terminates before a worker report is available, the frontier is unknown; no guessed pending tasks. Focused replay is excluded. Historical graphs remain readable. The UI shows the recorded frontier in State explorer and partial Activity results. This is navigation work only, not a resumable checkpoint, pending form cases, defect replay work or a coverage percentage.
+- Expected 213 script checks (205 + 8) and the existing 58 pytest cases, with expanded semantic and form-dashboard acceptance. Added checks cover empty completed frontiers, persisted partial summaries for action/state/request limits and survival after recreation; existing UI test inspects the actual max-states=1 job. Maintainer reported the previous semantic discovery suite passed; detailed counts and checkout not provided. New frontier gate not executed by agent. No dependencies, GitHub Actions, merge or external targets.
+- Remaining: redaction, real in-flight cancellation, shutdown diagnostics, engineering gates and integral product approval. General semantic discovery and resumable exploration are not implemented.
 
 ## Handoff template (append at each functional checkpoint)
 
