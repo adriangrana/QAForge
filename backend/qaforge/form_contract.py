@@ -73,8 +73,10 @@ def validate_suite(suite, audit):
     if not isinstance(cases, list) or len(cases) != len(planned):
         raise ValueError("Incomplete form suite")
     posts = 0
+    evidence_count = 0
     for case, plan in zip(cases, planned):
-        if (not isinstance(case, dict) or set(case) != {"id", "expected", "observed", "replays", "classification"}
+        if (not isinstance(case, dict) or set(case) not in ({"id", "expected", "observed", "replays", "classification"},
+                    {"id", "expected", "observed", "replays", "classification", "evidence", "evidence_omission"})
                 or case["id"] != plan["id"] or case["expected"] != plan["expected"]
                 or type(case["observed"]) is not int or case["observed"] not in (200, 400, 409, 500)
                 or not isinstance(case["replays"], list)
@@ -84,6 +86,29 @@ def validate_suite(suite, audit):
             raise ValueError("Incomplete form reproduction")
         if case["classification"] != classification(case["expected"], case["observed"], case["replays"]):
             raise ValueError("Invalid form classification")
+        if "evidence" in case:
+            evidence = case["evidence"]
+            omission = case["evidence_omission"]
+            if not isinstance(evidence, list) or len(evidence) > 1:
+                raise ValueError("Invalid form evidence count")
+            if evidence:
+                item = evidence[0]
+                if (case["classification"] != "confirmed" or omission is not None
+                        or not isinstance(item, dict)
+                        or set(item) != {"kind", "file", "sha256", "bytes", "replay"}
+                        or item["kind"] != "fixture_screenshot" or type(item["replay"]) is not int or item["replay"] != 2
+                        or type(item["bytes"]) is not int or not 8 <= item["bytes"] <= 524288
+                        or not isinstance(item["sha256"], str)
+                        or not re.fullmatch(r"[a-f0-9]{64}", item["sha256"])
+                        or not isinstance(item["file"], str)
+                        or not re.fullmatch(r"http-evidence-[A-Za-z0-9_-]+/" + item["sha256"] + r"\.png", item["file"])):
+                    raise ValueError("Invalid form evidence metadata")
+                evidence_count += 1
+            elif omission not in ("case not confirmed", "evidence directory not requested",
+                                  "form evidence limit reached", "fixture screenshot capture failed"):
+                raise ValueError("Missing form evidence omission")
         posts += 1 + len(case["replays"])
+    if evidence_count > 1:
+        raise ValueError("Form evidence limit exceeded")
     if not isinstance(audit, dict) or audit.get("form_posts") != posts:
         raise ValueError("Form transport audit mismatch")
