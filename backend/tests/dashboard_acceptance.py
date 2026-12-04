@@ -81,8 +81,12 @@ def test_dashboard():
             expect(page.get_by_test_id("job-status")).to_have_text("cancelled", timeout=10000)
             expect(page.get_by_test_id("events")).to_contain_text("cancelled_before_claim")
             page.get_by_label("Fixture mode").select_option("clean")
+            page.get_by_label("Max actions", exact=True).fill("61")
+            expect(page.get_by_role("button", name="Start job", exact=True)).to_be_disabled()
+            page.get_by_label("Max actions", exact=True).fill("7")
             page.get_by_role("button", name="Start job", exact=True).click()
             expect(page.get_by_test_id("job-status")).to_have_text("queued")
+            expect(page.get_by_test_id("job-budget")).to_contain_text("7 actions")
             page.get_by_role("button", name="Cancel job", exact=True).click()
             expect(page.get_by_test_id("job-status")).to_have_text("cancelled", timeout=10000)
             expect(page.get_by_test_id("events")).to_contain_text("cancelled_before_claim")
@@ -225,3 +229,38 @@ def test_activity_api():
     invalid["url"] = "http://outside.invalid/"
     with pytest.raises(ValueError):
         validate(invalid)
+
+
+def test_budget_api():
+    from uuid import uuid4
+
+    base = os.environ["QAFORGE_UI_TEST_URL"]
+    assert base == "http://api:8000"
+    headers = {"Authorization": "Bearer " + os.environ["QAFORGE_API_TOKEN"],
+               "Content-Type": "application/json", "Idempotency-Key": str(uuid4())}
+
+    def post(path, body=None):
+        data = json.dumps(body).encode() if body is not None else b""
+        with urlopen(Request(base + "/api/v1" + path, headers=headers,
+                             data=data, method="POST"), timeout=10) as response:
+            return json.load(response)
+
+    for budget in ({"max_actions": 0}, {"max_actions": 61}, {"max_states": 11},
+                   {"max_requests": 101}, {"seconds": 46}, {"seconds": 0},
+                   {"max_actions": True}, {"max_requests": "10"}, {"max_states": 1.5}):
+        with pytest.raises(HTTPError) as rejected:
+            post("/jobs", {"mode": "clean", **budget})
+        assert rejected.value.code == 422
+    body = {"mode": "clean", "max_actions": 7, "max_states": 3,
+            "max_requests": 20, "seconds": 15}
+    job = post("/jobs", body)
+    assert all(job[k] == v for k,v in body.items())
+    try:
+        assert post("/jobs", body)["id"] == job["id"]
+        with pytest.raises(HTTPError) as conflict:
+            post("/jobs", {**body, "max_actions": 8})
+        assert conflict.value.code == 409
+    finally:
+        # Keep the fixture queue empty for following dispatcher tests.
+        cancelled = post("/jobs/" + job["id"] + "/cancel")
+        assert cancelled["status"] == "cancelled"
