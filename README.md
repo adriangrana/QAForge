@@ -4,7 +4,7 @@
 
 QAForge is an autonomous QA automation platform designed to explore web applications, generate and execute tests, detect and reproduce bugs, and continuously monitor regressions using deterministic algorithms, without relying on LLMs or external AI services.
 
-> **Status: M1 first increment pending local acceptance.** M0 passed 38 local Docker tests (maintainer-reported). M1 adds PostgreSQL fixture result persistence and a read-only local API. No dashboard, arbitrary targets or release yet. See [development progress](docs/PROGRESS.md).
+> **Status: M1 persistence/API validated; lifecycle increment pending local acceptance.** M0 passed 38 local Docker tests and the first M1 slice passed 26 integration checks (maintainer-reported). M1 adds durable fixture jobs, local API and a trusted host dispatcher. No dashboard, arbitrary targets or release yet. See [development progress](docs/PROGRESS.md).
 
 ## Vision
 
