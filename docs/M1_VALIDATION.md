@@ -10,7 +10,7 @@ From repository root on `feature/m1-local-mvp`, with Docker Desktop running and 
 .\scripts\Test-M1.ps1
 ```
 
-The script uses port 18080 on 127.0.0.1; it must be free. It generates random temporary credentials in the process environment, builds both images, runs the existing 38 M0 tests, and starts an isolated test Compose project with its own PostgreSQL volume. Browser containers are separate, non-root, sandboxed and run with --network none. Each executes the actual M0 supervisor in clean or defective mode. The script copies the resulting real reports and PNGs into gitignored artifacts/, imports the reports via the trusted operator CLI and queries the real API. It verifies authenticated and unauthenticated responses, graph and findings, exported PNG hashes, import idempotency/conflict handling, invalid report rejection and persistence after both service containers are recreated without deleting the database volume. The disposable test project and its volume are removed in finally; local exported artifacts remain.
+The script uses port 18081 on 127.0.0.1 by default; it must be free. Override with `-Port 18082` or another free port. It generates random temporary credentials in the process environment, builds both images, runs the existing 38 M0 tests, and starts an isolated test Compose project with its own PostgreSQL volume. Browser containers are separate, non-root, sandboxed and run with --network none. Each executes the actual M0 supervisor in clean or defective mode. The script copies the resulting real reports and PNGs into gitignored artifacts/, imports the reports via the trusted operator CLI and queries the real API. It verifies authenticated and unauthenticated responses, graph and findings, exported PNG hashes, import idempotency/conflict handling, invalid report rejection and persistence after both service containers are recreated without deleting the database volume. The disposable test project and its volume are removed in finally; local exported artifacts remain.
 
 First slice local result: 38 M0 tests and 26 M1 checks passed; image builds and PostgreSQL/API recreation succeeded. Later checkpoints below record subsequent successful lifecycle and dashboard validation. The script needs local Docker and PowerShell; neither is available to the agent. Direct package versions are pinned; transitive versions and image digests are not locked. Installation requires network access to package/image registries during build, not browser execution.
 
@@ -57,7 +57,7 @@ After acceptance, launch a persistent local review workspace:
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Start-M1.ps1
 ```
 
-Open http://127.0.0.1:18080/ and use the token printed in the terminal. Keep the terminal open; the foreground host dispatcher polls the durable queue and starts the isolated browser for fixed fixture jobs. Stop with Ctrl+C; the local database volume is retained. The test script and local launcher use the same port: stop one before running the other. The launcher saves generated development credentials in gitignored artifacts/m1-local/local-config.json (plaintext local configuration; do not share or commit; keep it with the matching database volume). Run only one launcher for this local project. No credential persistence in browser storage; reconnect after refresh.
+Open http://127.0.0.1:18080/ and use the token printed in the terminal. Keep the terminal open; the foreground host dispatcher polls the durable queue and starts the isolated browser for fixed fixture jobs. Stop with Ctrl+C; the local database volume is retained. The test script now defaults to 18081, separate from the launcher on 18080. Its worker image also has a unique test-project tag. The launcher saves generated development credentials in gitignored artifacts/m1-local/local-config.json (plaintext local configuration; do not share or commit; keep it with the matching database volume). Run only one launcher for this local project. No credential persistence in browser storage; reconnect after refresh.
 
 The UI currently polls REST, with event cursor replay, not WebSocket streaming. Evidence files remain local; the UI exposes their metadata only. Real form testing, project management, regression export and production-grade job transport are not implemented. If dispatcher interruption leaves an unresolved lease, use the previously documented manual recovery after verifying container removal.
 
@@ -70,7 +70,7 @@ The previous local run finished with **55 checks passed**, including **1 passed 
 
 ### Current gate
 
-Stop the foreground launcher first (Ctrl+C) and run from Git Bash:
+Run from Git Bash (the local launcher may remain open):
 
 ```bash
 git pull
@@ -107,3 +107,7 @@ No GitHub Actions are used for this increment. Await the maintainer's actual loc
 Maintainer screenshots show the new Defective run with 4 states, 7 transitions, 2 confirmed findings and 2/2 matching replays for each. Both PNG previews render and show download links, sizes and digest metadata. Resource and Status are highlighted in the directed graph. A new Clean run shows 4 states, 7 transitions, zero findings and four HTTP 200 nodes. Both runs completed in approximately five seconds each and are present alongside previous saved reports.
 
 Manual rendering review passed. Actual download, node selection/filtering and the new automated 59-check result have not been independently confirmed by the supplied screenshots. Do not mark the automated gate passed without its output.
+
+### Test environment port isolation
+
+A maintainer run stopped at Docker startup because loopback port 18080 was already allocated. The temporary test resources were removed; the 59-check gate did not execute. Test-M1.ps1 now defaults to 18081, supports an optional `-Port` argument, and uses a unique worker image tag passed to the dispatcher. The persistent local project remains on 18080 with its original image tag and database volume. The fix is pending local rerun. No GitHub Actions.
