@@ -11,6 +11,7 @@ $exportBuilt = $false
 $cancelImage = "qaforge-live-cancel:$project"
 $cancelBuilt = $false
 $liveDispatcher = $null
+$lostDispatcherProcess = $null
 $oldPassword = $env:QAFORGE_DB_PASSWORD
 $oldToken = $env:QAFORGE_API_TOKEN
 $oldPort = $env:QAFORGE_API_PORT
@@ -532,12 +533,70 @@ try {
     $cancelEvidence = @{job_id=$liveJob.id;next_job_id=$nextJob.id;browser_observed=$observed;container_removed=$gone;terminal_status=$state.status;stop_elapsed_seconds=$elapsed;limit_seconds=5;prior_form_responses=@($liveEvents | Where-Object kind -eq 'form_submitted').Count}
     ConvertTo-Json -InputObject $cancelEvidence -Depth 4 | Set-Content -LiteralPath (Join-Path $root 'live-cancellation.json') -Encoding UTF8
     $containers = @($containers | Where-Object { $_ -ne $liveContainer -and $_ -ne "qaforge-job-$($nextJob.id)" })
-    Docker run --rm --init --network "$($project)_storage" --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m -e QAFORGE_API_TOKEN -e QAFORGE_UI_TEST_URL=http://api:8000 $workerImage python -m pytest -q -p no:cacheprovider backend/tests/forms_dashboard_acceptance.py
+    # Force termination of the host dispatcher while a real paused Chromium
+    # worker owns its lease. The interrupted job is quarantined, never retried.
+    $lostHeaders = @{Authorization=$headers.Authorization; 'Idempotency-Key'=[guid]::NewGuid().ToString()}
+    $lostBody = @{mode='clean';project_id=$formProject.id} | ConvertTo-Json -Compress
+    $lostJob = Invoke-RestMethod -Method Post -Uri "$base/jobs" -Headers $lostHeaders -ContentType 'application/json' -Body $lostBody -TimeoutSec 10
+    $lostContainer = "qaforge-job-$($lostJob.id)"
+    $containers += $lostContainer
+    $recoveryHeaders = @{Authorization=$headers.Authorization; 'Idempotency-Key'=[guid]::NewGuid().ToString()}
+    $successorJob = Invoke-RestMethod -Method Post -Uri "$base/jobs" -Headers $recoveryHeaders -ContentType 'application/json' -Body $lostBody -TimeoutSec 10
+    $dispatcherOut = Join-Path $root 'lost-dispatcher.stdout.log'
+    $dispatcherErr = Join-Path $root 'lost-dispatcher.stderr.log'
+    $dispatcherArgs = @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Resolve-Path './scripts/Invoke-M1Worker.ps1').Path,'-Project',$project,'-ArtifactRoot',$root,'-WorkerImage',$cancelImage)
+    $lostDispatcherProcess = Start-Process -FilePath 'powershell.exe' -ArgumentList $dispatcherArgs -PassThru -RedirectStandardOutput $dispatcherOut -RedirectStandardError $dispatcherErr -WindowStyle Hidden
+    $lossReadyDeadline = [DateTime]::UtcNow.AddSeconds(35)
+    $lossObserved = $false
+    do {
+        $lostState = Get-JobState $lostJob.id
+        if ($lostState.status -in @('failed','cancelled','completed') -or $lostDispatcherProcess.HasExited) {
+            throw "Dispatcher-loss control ended before a real active form response"
+        }
+        $lostEventsBefore = @(Get-Activity $lostJob.id)
+        if (@($lostEventsBefore | Where-Object kind -eq 'form_submitted').Count -ge 1 -and $lostState.status -eq 'running') {
+            $lossObserved = $true
+            break
+        }
+        Start-Sleep -Milliseconds 150
+    } while ([DateTime]::UtcNow -lt $lossReadyDeadline)
+    Check $lossObserved "dispatcher loss test observes a real persisted form response"
+    $lostProcesses = & docker.exe top $lostContainer -eo pid,comm
+    Check ($LASTEXITCODE -eq 0 -and (($lostProcesses -join "`n") -match '(?im)^\s*\d+\s+(chrome|chromium)(\S*)\s*$')) "dispatcher-loss job has live Chromium before interruption"
+    Stop-Process -Id $lostDispatcherProcess.Id -Force
+    Wait-Process -Id $lostDispatcherProcess.Id -Timeout 10
+    Check ($lostDispatcherProcess.HasExited) "dispatcher process was forcibly interrupted"
+    $orphanPresent = & docker.exe ps -a --filter "name=^/$lostContainer$" --format '{{.ID}}'
+    Check ($LASTEXITCODE -eq 0 -and ($orphanPresent -join '').Trim()) "forced dispatcher loss leaves the exact browser container orphaned"
+    Check ((Get-JobState $lostJob.id).status -eq 'running') "lost dispatcher leaves job running until lease expiry"
+    Docker @compose exec -T db psql -v ON_ERROR_STOP=1 -U qaforge -d qaforge -c "UPDATE fixture_jobs SET lease_until=clock_timestamp()-interval '1 second' WHERE id='$($lostJob.id)';" | Out-Null
+    $expiredLost = Get-JobState $lostJob.id
+    Check ($expiredLost.status -eq 'failed' -and $expiredLost.failure_code -eq 'lease_expired') "real interrupted job fails closed on lease expiry"
+    Check ((Get-JobState $successorJob.id).status -eq 'queued') "successor waits while the orphan is unreconciled"
+    & ./scripts/Invoke-M1Worker.ps1 -Project $project -ArtifactRoot $root -WorkerImage $workerImage -WarningAction Stop
+    $remainingLost = & docker.exe ps -a --filter "name=^/$lostContainer$" --format '{{.ID}}'
+    Check ($LASTEXITCODE -eq 0 -and -not ($remainingLost -join '').Trim()) "recovery verifies removal of the real orphan container"
+    $recoveredLost = Get-JobState $lostJob.id
+    Check ($recoveredLost.status -eq 'failed' -and $recoveredLost.failure_code -eq 'lease_expired_recovered') "interrupted job is quarantined and not retried"
+    $lostEventsAfter = @(Get-Activity $lostJob.id)
+    Check ($lostEventsAfter.Count -eq $lostEventsBefore.Count -and @($lostEventsAfter | Where-Object kind -eq 'form_submitted').Count -ge 1) "recovery preserves persisted activity"
+    Expect-Http "$base/runs/$($lostJob.id)" 404 $headers
+    Docker @compose exec -T api python -m qaforge.m1_jobs recover $lostJob.id --verified-container-removed | Out-Null
+    Check ($true) "lease recovery acknowledgement is idempotent"
+    $successorState = Get-JobState $successorJob.id
+    Check ($successorState.status -eq 'completed' -and $null -eq $successorState.replay_result) "queue continues with one successor execution"
+    $successorForms = Invoke-RestMethod -Uri "$base/runs/$($successorJob.id)/forms" -Headers $headers -TimeoutSec 10
+    Check (@($successorForms.suite.cases).Count -eq 6 -and @($successorForms.suite.cases | Where-Object classification -ne 'passed').Count -eq 0) "successor has six passing real form cases without duplication"
+    $lostEventStates = @(Invoke-RestMethod -Uri "$base/jobs/$($lostJob.id)/events" -Headers $headers -TimeoutSec 10).items
+    Check (($lostEventStates.status -join ',') -eq 'queued,running,failed,failed') "dispatcher loss and verified cleanup are durably audited"
+    $containers = @($containers | Where-Object { $_ -ne $lostContainer })
+     Docker run --rm --init --network "$($project)_storage" --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m -e QAFORGE_API_TOKEN -e QAFORGE_UI_TEST_URL=http://api:8000 $workerImage python -m pytest -q -p no:cacheprovider backend/tests/forms_dashboard_acceptance.py
     Check $true "real form dashboard acceptance passed"
     Write-Host "M1 acceptance: $checks checks passed. Reports retained at $root"
 }
 finally {
     if ($null -ne $liveDispatcher) { Stop-Job -Job $liveDispatcher -ErrorAction SilentlyContinue; Remove-Job -Job $liveDispatcher -Force -ErrorAction SilentlyContinue }
+    if ($null -ne $lostDispatcherProcess -and -not $lostDispatcherProcess.HasExited) { Stop-Process -Id $lostDispatcherProcess.Id -Force -ErrorAction SilentlyContinue }
     foreach ($container in $containers) { & docker.exe rm -f $container | Out-Null }
     # This project has a unique random name; never delete existing QAForge volumes.
     & docker.exe @compose down -v

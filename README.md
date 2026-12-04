@@ -76,6 +76,8 @@ Defective mode contains a seeded HTTP 404 and JavaScript initialization error. E
 | Form-specific Playwright regression export | Validated (179-check gate, full log) |
 | Focused form replay | Validated (197-check gate) |
 | Form-specific PNG evidence | Validated (202-check gate) |
+| Live browser cancellation | Validated (226-check gate; maintainer-reported) |
+| Interrupted-dispatcher recovery | Validated (241-check local gate) |
 | Professional product UI/UX redesign | Light layout and pipeline reviewed positively; integral acceptance pending |
 | Authorized external targets, scheduled regression, integrations | Planned |
 
@@ -119,9 +121,11 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1.ps1
 
 If 18081 is occupied, append `-Port 18082` (or another free port) to the PowerShell invocation. Avoid simultaneous heavy jobs if the host is resource constrained.
 
-The script builds images, reruns the 38 M0 tests, creates a disposable Compose project, checks real fixture execution, persistence, authentication, job lifecycle, evidence integrity and UI behavior, then removes only its own test containers and volume. Local exported reports remain under `artifacts/`.
+The script builds images, runs the regression/acceptance suites, creates a disposable Compose project, and checks real fixture execution, persistence, authentication, job lifecycle, evidence integrity, UI behavior, active-browser cancellation and forced dispatcher-loss recovery. It removes only its own test containers and volume; local exported reports remain under `artifacts/`.
 
-Latest reported M1 gate: **202 checks passed** (maintainer summary; exact checkout and timings not supplied). The last detailed log was 179 checks at `95ad46e`. See the [M1 acceptance audit](docs/M1_ACCEPTANCE_AUDIT.md) for technical gaps and the mandatory product UI review. No release candidate yet.
+On restart after dispatcher loss, the trusted host dispatcher reconciles expired fixture leases before claiming new work. It removes and verifies only the exact orphan container associated with each expired job, records cleanup idempotently and continues the queue. Interrupted jobs remain failed with a recovered failure code and are never automatically retried because their side effects may be unknown.
+
+Latest local M1 gate: **241 checks passed** on 2026-12-04, including a forcibly interrupted dispatcher with live Chromium, verified orphan cleanup, no duplicate retry and queue continuation. See [M1 validation](docs/M1_VALIDATION.md), [progress evidence](docs/PROGRESS.md) and the [M1 acceptance audit](docs/M1_ACCEPTANCE_AUDIT.md) for remaining technical/product gaps. No release candidate yet.
 
 The standalone M0 gate is also available:
 

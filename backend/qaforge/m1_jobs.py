@@ -319,24 +319,42 @@ def validate_form_replay(report: dict, plan: dict, mode: str) -> dict:
 
 
 def recover(job_id: UUID):
-    """Manual acknowledgement after operator independently verifies container removal."""
+    """Manual/host reconciliation after independently verifying container removal."""
     with store.connect() as conn:
         _lock(conn)
         _expire(conn)
         row = conn.execute(
             """UPDATE fixture_jobs SET failure_code='lease_expired_recovered',
                updated_at=clock_timestamp()
-               WHERE id=%s AND failure_code='lease_expired' RETURNING id""", (job_id,)
+               WHERE id=%s AND status='failed' AND failure_code='lease_expired' RETURNING id""", (job_id,)
         ).fetchone()
-        if not row:
-            raise Conflict("No expired lease to recover")
-        _event(conn, job_id, "failed", "operator_verified_cleanup")
+        if row:
+            _event(conn, job_id, "failed", "dispatcher_loss_cleanup_verified")
+            return {"id": job_id, "recovered": True}
+        existing = conn.execute(
+            "SELECT id FROM fixture_jobs WHERE id=%s AND status='failed' AND failure_code='lease_expired_recovered'",
+            (job_id,),
+        ).fetchone()
+        if existing:
+            return {"id": job_id, "recovered": True, "idempotent": True}
+        raise Conflict("No expired lease to recover")
+
+
+def expired_leases():
+    """List jobs whose lease expired and still require verified orphan cleanup."""
+    with store.connect() as conn:
+        _lock(conn)
+        _expire(conn)
+        return conn.execute(
+            f"SELECT {PUBLIC} FROM fixture_jobs WHERE status='failed' AND failure_code='lease_expired' ORDER BY updated_at,id"
+        ).fetchall()
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     subs = parser.add_subparsers(dest="command", required=True)
     subs.add_parser("claim")
+    subs.add_parser("expired-leases")
     f = subs.add_parser("finish")
     f.add_argument("id", type=UUID)
     f.add_argument("token", type=UUID)
@@ -349,9 +367,10 @@ def main():
     try:
         if args.command == "claim":
             result = claim()
+        elif args.command == "expired-leases":
+            result = expired_leases()
         elif args.command == "recover":
-            recover(args.id)
-            result = {"recovered": True}
+            result = recover(args.id)
         else:
             report = None
             if not args.failed:

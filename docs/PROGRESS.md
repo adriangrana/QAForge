@@ -292,7 +292,24 @@ Run the extended local acceptance script in [M1 validation](M1_VALIDATION.md). M
 - Maintainer reported 'M1 acceptance: 215 checks passed.' for observation minimization; detailed log, timings and checkout not supplied. New expected gate: 226 script checks (215 + 11), with the existing 63 pytest cases and expanded dashboard assertions. No local execution by agent. This measures a controlled active browser after a real form response, not every possible cancellation race or a guarantee of zero actions between a cancel request and the next dispatcher poll. The live cancellation request is API-driven; existing browser tests exercise the Cancel job button separately. Forced dispatcher loss, shutdown EPIPE diagnostics, broader threat/resource tests and engineering gates remain open. No new runtime dependency, network permission, migration, GitHub Actions, merge or release.
 - Next: verify this gate, then exercise dispatcher loss and explicit recovery of an interrupted form job. Preserve the approved light UI direction. No release without integral review.
 
-## Handoff template (append at each functional checkpoint)
+## M1 checkpoint — dispatcher interruption recovery
+
+- User provided the missing evidence for the prior live-browser cancellation gate: `M1 acceptance: 226 checks passed.` The prior cancellation implementation is therefore independently acknowledged as passed, while exact checkout, detailed pytest timings and the measured cancellation file were not supplied in this session.
+- Independent audit found that an unexpected dispatcher loss left a `running` job until lease expiry, then blocked the entire queue behind `lease_expired` until manual per-job cleanup. Recovery is now a host-side reconciliation step executed before claim: it enumerates expired leases, removes and verifies absence of only each exact `qaforge-job-<uuid>` container, durably acknowledges cleanup idempotently and leaves the interrupted job terminal as `lease_expired_recovered`; it never retries the job or its potentially mutating actions.
+- The real acceptance control forcibly terminates a PowerShell dispatcher while the test-only paused worker has a live Chromium process and persisted `form_submitted` activity. It verifies orphan presence, `running` to `failed/lease_expired`, verified container removal, unchanged persisted activity, no successful report, idempotent recovery, durable event history and one clean successor form run.
+- Local command: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1.ps1`. Result on 2026-12-04: `M1 acceptance: 241 checks passed.` Explicit pytest suites: 28 passed in 11.39s; HTTP 7 passed in 11.95s; isolated 6 passed in 10.72s; export 4 passed in 22.67s; form policy 5 passed in 0.33s; dashboard 8 passed in 8.71s; form dashboard 1 passed in 5.61s. The one-second budget case still emits the known Playwright Node EPIPE diagnostic during forced supervisor teardown, but is classified `budget_exhausted` with no success report and the queue continues. No M1/M2 release claim.
+- Evidence level I on a disposable isolated fixture project. Scope: one foreground dispatcher, exact Docker-container orphan cleanup and no blind retry. Recovery cannot prove the target-side effects of an interrupted external mutable operation; M2 must retain reset/review semantics and must not rely on this fixture-only reconciliation.
+
+## Handoff — 2026-12-04 dispatcher recovery
+
+- Milestone/status: M1, dispatcher-loss recovery implemented and locally validated; M1 remains open.
+- Workflow delivered: restart dispatcher, reconcile verified orphan containers, retain interrupted execution as failed, continue queued work.
+- Files/modules changed: `backend/qaforge/m1_jobs.py`, `scripts/Invoke-M1Worker.ps1`, `scripts/Test-M1.ps1`.
+- Security/residuals: no retry of mutable jobs, exact container-name cleanup, lease-gated DB acknowledgement; EPIPE shutdown diagnostic and production external recovery remain open.
+- Working tree/push: local branch `feature/m1-dispatcher-recovery`; no push, merge, release or external-target execution.
+- Next smallest step: investigate Playwright shutdown EPIPE without suppressing the diagnostic or weakening deadline behavior.
+
+# Handoff template (append at each functional checkpoint)
 
 - Date, local commit, milestone and status:
 - User workflow delivered:

@@ -12,6 +12,32 @@ $base = "http://127.0.0.1:$($env:QAFORGE_API_PORT)/api/v1"
 $headers = @{ Authorization = "Bearer $($env:QAFORGE_API_TOKEN)" }
 if (-not $env:QAFORGE_API_PORT -or -not $env:QAFORGE_API_TOKEN) { throw "Configure local API environment" }
 
+function Reconcile-ExpiredLeases {
+    $rawExpired = & docker.exe @compose exec -T api python -m qaforge.m1_jobs expired-leases
+    if ($LASTEXITCODE -ne 0) { throw "Expired lease inspection failed" }
+    if (-not ($rawExpired -join '').Trim() -or (($rawExpired -join '').Trim() -eq '[]')) { return }
+    $expired = @($rawExpired | ConvertFrom-Json)
+    foreach ($lost in $expired) {
+        $lostId = ([guid]$lost.id).ToString()
+        $orphan = "qaforge-job-$lostId"
+        $present = & docker.exe ps -a --filter "name=^/$orphan$" --format '{{.ID}}'
+        if ($LASTEXITCODE -ne 0) { throw "Cannot inspect expired job container $orphan" }
+        if (($present -join '').Trim()) {
+            & docker.exe rm -f $orphan | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "Cannot remove expired job container $orphan" }
+        }
+        $remaining = & docker.exe ps -a --filter "name=^/$orphan$" --format '{{.ID}}'
+        if ($LASTEXITCODE -ne 0 -or ($remaining -join '').Trim()) {
+            throw "Expired job container removal is not verified: $orphan"
+        }
+        & docker.exe @compose exec -T api python -m qaforge.m1_jobs recover $lostId --verified-container-removed | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "Expired lease reconciliation was rejected for $lostId" }
+        Write-Host "Recovered dispatcher loss for $lostId; interrupted job remains failed and will not retry."
+    }
+}
+
+Reconcile-ExpiredLeases
+
 $raw = & docker.exe @compose exec -T api python -m qaforge.m1_jobs claim
 if ($LASTEXITCODE -ne 0) { throw "Claim failed" }
 $job = $raw | ConvertFrom-Json
