@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import math
 import tempfile
 import time
 from collections import deque
@@ -37,7 +38,8 @@ def guard_request(route, report, max_requests):
 
 def run_http_demo(*, defective=True, max_actions=60, max_states=10,
                   max_requests=100, seconds=45, cancel_file=None,
-                  executable=None, allow_unsandboxed_fixture=False, evidence_dir=None, replay_path=None, activity_sink=None, forms=False, form_replay=None):
+                  executable=None, allow_unsandboxed_fixture=False, evidence_dir=None, replay_path=None, activity_sink=None, forms=False, form_replay=None,
+                  deadline_monotonic=None):
     if not (1 <= max_actions <= 100 and 1 <= max_states <= 50 and
             1 <= max_requests <= 1000 and 0 < seconds <= 300):
         raise ValueError("Invalid fixture budget")
@@ -52,7 +54,11 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
     if form_replay is not None and (not forms or replay_path is not None
             or form_replay not in {case["id"] for case in generate_cases(FIELDS)}):
         raise ValueError("Invalid form replay")
+    if deadline_monotonic is not None and not math.isfinite(deadline_monotonic):
+        raise ValueError("Invalid absolute deadline")
     deadline = time.monotonic() + seconds
+    if deadline_monotonic is not None:
+        deadline = min(deadline, deadline_monotonic)
     report = {"fixture": "http-demo-v1", "defective": defective,
               "sandbox_requested": not allow_unsandboxed_fixture,
               "status": "completed", "actions": 0,
@@ -73,10 +79,10 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
     dialog_pending = False
 
     def check():
-        if cancel_file is not None and cancel_file.exists():
-            raise StopRun("cancelled")
         if time.monotonic() >= deadline:
             raise StopRun("budget_exhausted")
+        if cancel_file is not None and cancel_file.exists():
+            raise StopRun("cancelled")
 
     def step():
         check()
@@ -188,7 +194,9 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
         with fixture(defective=defective, max_requests=max_requests, forms=forms) as (proxy, audit):
             try:
                 with sync_playwright() as pw:
+                    check()
                     browser = pw.chromium.launch(headless=True, executable_path=executable,
+                        timeout=max(1, min(30000, int((deadline-time.monotonic())*1000))),
                         chromium_sandbox=not allow_unsandboxed_fixture,
                         proxy={"server": proxy, "bypass": "<-loopback>"})
                     try:
@@ -288,6 +296,7 @@ def run_http_demo(*, defective=True, max_actions=60, max_states=10,
                         browser.close()
             finally:
                 report["transport_audit"] = dict(audit)
+        check()
     except StopRun as exc:
         report["status"] = str(exc)
     except KeyboardInterrupt:
@@ -318,11 +327,13 @@ def main():
     parser.add_argument("--max-requests", type=int, default=100)
     parser.add_argument("--seconds", type=float, default=45)
     parser.add_argument("--cancel-file", type=Path)
+    parser.add_argument("--deadline-monotonic", type=float, help=argparse.SUPPRESS)
     args = parser.parse_args()
     result = run_http_demo(defective=not args.clean, executable=args.chromium_executable,
                            allow_unsandboxed_fixture=args.allow_unsandboxed_fixture,
                            max_actions=args.max_actions, max_states=args.max_states,
                            max_requests=args.max_requests, seconds=args.seconds, cancel_file=args.cancel_file,
+                           deadline_monotonic=args.deadline_monotonic,
                            evidence_dir=args.evidence_dir or args.output.parent, replay_path=args.replay_step,
                            activity_sink=stdout_event if args.activity else None, forms=args.forms, form_replay=args.form_replay)
     args.output.parent.mkdir(parents=True, exist_ok=True)
