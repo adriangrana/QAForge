@@ -4,7 +4,7 @@
 
 QAForge is a local-first autonomous QA platform that explores web applications, observes their state, detects reproducible technical defects and preserves evidence using deterministic algorithms. It requires no AI provider, model API keys or token billing at runtime.
 
-> **Development status — M1 in progress.** M0 passed 38 local Docker tests. The initial M1 dashboard, durable job lifecycle and persistence passed 55 local acceptance checks, including real browser UI acceptance (maintainer-reported). The latest screenshot storage and graph rendering increment passed manual visual review; its automated acceptance remains pending. Only the controlled demo is supported; external targets remain disabled. No release yet.
+> **Development status — M1 in progress.** M0 passed 38 local Docker tests. The M1 dashboard, durable lifecycle, persistence, authenticated PNG previews and graph increment passed the local acceptance gate (59 checks, maintainer confirmation; latest detailed log not supplied). Individual TypeScript regression export is implemented and awaiting validation. Only the controlled demo is supported; external targets remain disabled. No release yet.
 
 ## Quick start
 
@@ -35,7 +35,9 @@ Or from PowerShell:
 2. Enter the operator token printed by the launcher.
 3. Select **Defective** or **Clean**, then select **Start job**.
 4. Watch the queued → running → completed lifecycle and inspect the saved report.
-5. Expand **Reproduction path and evidence**. New runs should show authenticated PNG previews after evidence ingestion; select graph nodes to filter their transitions (latest increment, automated validation pending).
+5. Expand **Reproduction path and evidence**. New runs should show authenticated PNG previews after evidence ingestion; select graph nodes to filter their transitions.
+
+6. For a confirmed defect, select **Export Playwright test** to download its generated `.spec.ts` source (latest increment, validation pending). These fixture-only tests require the local fixture proxy and Playwright Test harness; they are not yet a general external-site export.
 
 Keep the launcher terminal open: it runs the trusted host dispatcher. Stop with Ctrl+C. The local database volume and generated credentials survive normal stops. The token is held only in browser memory; reconnect after refreshing.
 
@@ -61,9 +63,10 @@ Defective mode contains a seeded HTTP 404 and JavaScript initialization error. E
 | PostgreSQL persistence, token-authenticated REST API | Validated |
 | Durable job queue, exclusive claims, cancellation and lease recovery | Validated |
 | React dashboard, start/cancel, saved results and persisted event replay | Validated |
-| PostgreSQL PNG storage and previews | Manual visual review passed; automated validation pending |
-| Interactive directed state graph and node selection | Graph rendering visually reviewed; interaction acceptance pending |
-| Project/scope management, form generation, individual replay/export | Planned |
+| PostgreSQL PNG storage and previews | Validated (maintainer-reported) |
+| Interactive directed state graph and node selection | Validated (maintainer-reported) |
+| Individual Playwright TypeScript regression export | Implemented; validation pending |
+| Project/scope management, form generation, individual replay from UI | Planned |
 | Authorized external targets, scheduled regression, integrations | Planned |
 
 ## Implemented architecture
@@ -108,7 +111,7 @@ If 18081 is occupied, append `-Port 18082` (or another free port) to the PowerSh
 
 The script builds images, reruns the 38 M0 tests, creates a disposable Compose project, checks real fixture execution, persistence, authentication, job lifecycle, evidence integrity and UI behavior, then removes only its own test containers and volume. Local exported reports remain under `artifacts/`.
 
-Latest recorded successful M1 gate: **55 checks** (including one UI pytest test in 4.27 seconds). Current increment expects **59 script checks** and two tests in the explicit dashboard/evidence suite; this is an expectation, not a passing result. See [M1 validation](docs/M1_VALIDATION.md).
+Latest confirmed M1 gate: **59 checks** (maintainer reported all passed; exact output/timing not supplied). Current increment expects **60 script checks**, three explicit dashboard/API pytest tests and two isolated export pytest tests; these are expectations, not passing results. See [M1 validation](docs/M1_VALIDATION.md).
 
 The standalone M0 gate is also available:
 
