@@ -6,6 +6,8 @@ $project = "qaforge-m1-test-" + ([guid]::NewGuid().ToString("N").Substring(0,8))
 $compose = @('compose','-f','compose.m1.yaml','-p',$project)
 $workerImage = "qaforge-m0:$project"
 $imageBuilt = $false
+$exportImage = "qaforge-export:$project"
+$exportBuilt = $false
 $oldPassword = $env:QAFORGE_DB_PASSWORD
 $oldToken = $env:QAFORGE_API_TOKEN
 $oldPort = $env:QAFORGE_API_PORT
@@ -193,12 +195,17 @@ try {
     # only on the test project's internal Compose network.
     Docker run --rm --init --network "$($project)_storage" --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m -e QAFORGE_API_TOKEN -e QAFORGE_UI_TEST_URL=http://api:8000 $workerImage python -m pytest -q -p no:cacheprovider backend/tests/dashboard_acceptance.py
     Check $true "real browser dashboard acceptance passed"
+    Docker build -f infra/Dockerfile.m0 --target export-tests -t $exportImage .
+    $exportBuilt = $true
+    Docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m $exportImage python -m pytest -q -p no:cacheprovider backend/tests/export_acceptance.py
+    Check $true "generated TypeScript regressions distinguish defective and clean fixtures"
     Write-Host "M1 acceptance: $checks checks passed. Reports retained at $root"
 }
 finally {
     foreach ($container in $containers) { & docker.exe rm -f $container | Out-Null }
     # This project has a unique random name; never delete existing QAForge volumes.
     & docker.exe @compose down -v
+    if ($exportBuilt) { & docker.exe image rm $exportImage | Out-Null }
     if ($imageBuilt) { & docker.exe image rm $workerImage | Out-Null }
     $env:QAFORGE_DB_PASSWORD = $oldPassword
     $env:QAFORGE_API_TOKEN = $oldToken
