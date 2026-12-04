@@ -153,13 +153,15 @@ def test_semantic_action_budget_and_legacy_graph(tmp_path):
         validate_worker_frontier(limited, completed=True)
 
 
-@pytest.mark.parametrize("alteration", ["submit", "duplicate"])
+@pytest.mark.parametrize("alteration", ["submit", "duplicate", "inline-handler"])
 def test_unapproved_semantic_control_is_not_clicked(monkeypatch, alteration):
     from qaforge import http_fixture
 
     original = http_fixture.DIALOG_HTML
     invalid = (original.replace('type="button"', 'type="submit"')
                if alteration == "submit" else original + '<button id="fixture-open-details">Duplicate</button>')
+    if alteration == "inline-handler":
+        invalid = original.replace('type="button"', 'type="button" onclick="void(0)"')
     monkeypatch.setattr(http_fixture, "DIALOG_HTML", invalid)
     events = []
     result = run_http_demo(defective=False, activity_sink=events.append,
@@ -188,3 +190,30 @@ def test_rate_exhaustion_is_not_a_confirmed_application_defect(monkeypatch, tmp_
     assert events[-1]["status"] == "budget_exhausted"
     assert not any(e["kind"] == "finding_confirmed" or e.get("status") == "completed" for e in events)
     assert not any(e.get("http_status") == 429 for e in events)
+
+
+@pytest.mark.parametrize("attribute", ['target="_blank"', 'onclick="void(0)"', 'download'])
+def test_unapproved_link_attributes_are_not_clicked(monkeypatch, attribute):
+    from qaforge import http_fixture
+
+    original = http_fixture.PAGES["/"]
+    monkeypatch.setitem(http_fixture.PAGES, "/", original.replace(
+        'href="/broken"', 'href="/broken" ' + attribute))
+    events = []
+    result = run_http_demo(defective=False, activity_sink=events.append)
+    assert result["status"] == "failed", result
+    assert {"source": "action", "reason": "unapproved link omitted"} in result["denials"]
+    assert not any(e["kind"] == "navigation_started" and e["url"].endswith("/broken") for e in events)
+    assert not result["findings"]
+
+
+def test_unapproved_form_attributes_are_rejected_before_fill_or_submit(monkeypatch):
+    from qaforge import http_fixture
+
+    monkeypatch.setattr(http_fixture, "FORM_HTML",
+                        http_fixture.FORM_HTML.replace('id="fixture-form"', 'id="fixture-form" target="_blank"'))
+    events = []
+    result = run_http_demo(defective=False, forms=True, activity_sink=events.append)
+    assert result["status"] == "failed", result
+    assert result["transport_audit"]["form_posts"] == 0
+    assert not any(e["kind"] in {"form_case_started", "form_submitted"} for e in events)
