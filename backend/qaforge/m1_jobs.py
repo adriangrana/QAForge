@@ -11,11 +11,12 @@ from psycopg.types.json import Jsonb
 
 from . import m1_store as store
 from .regression_export import replay_plan
-from .budgets import normalize
+from .budgets import normalize, DEFAULTS
+from .project_policy import DEFAULT_PROJECT, SCOPE_VERSION
 
 LEASE_SECONDS = 120
 LOCK = 716392
-PUBLIC = "id, mode, status, created_at, updated_at, failure_code, source_run_id, source_state_id, replay_result, max_actions, max_states, max_requests, seconds"
+PUBLIC = "id, mode, status, created_at, updated_at, failure_code, source_run_id, source_state_id, replay_result, max_actions, max_states, max_requests, seconds, project_id"
 
 
 class Conflict(ValueError):
@@ -59,27 +60,34 @@ def _expire(conn):
         _transition(conn, row["id"], "failed", "lease_expired", "lease_expired")
 
 
-def enqueue(key: UUID, mode: str, *, source_run_id: UUID | None = None, source_state_id: str | None = None, budget=None):
+def enqueue(key: UUID, mode: str, *, source_run_id: UUID | None = None, source_state_id: str | None = None, budget=None, project_id: UUID | None = None):
     if mode not in {"clean", "defective"}:
         raise ValueError("Invalid fixture mode")
-    budget = normalize(budget)
     with store.connect() as conn:
         _lock(conn)
         _expire(conn)
         plan = None
         if source_run_id is not None:
-            source = conn.execute("SELECT report FROM fixture_runs WHERE id=%s", (source_run_id,)).fetchone()
+            source = conn.execute("SELECT report,project_id FROM fixture_runs WHERE id=%s", (source_run_id,)).fetchone()
             if source is None or source_state_id is None:
                 raise ValueError("Source finding not found")
+            if project_id is not None and project_id != source["project_id"]:
+                raise ValueError("Source finding belongs to another project")
+            project_id = source["project_id"]
             plan = replay_plan(source["report"]["worker"], source_state_id)
         elif source_state_id is not None:
             raise ValueError("Source run required")
+        project_id = project_id or DEFAULT_PROJECT
+        project = conn.execute("SELECT * FROM fixture_projects WHERE id=%s", (project_id,)).fetchone()
+        if not project or project["scope_version"] != SCOPE_VERSION:
+            raise ValueError("Project not found or unsupported scope")
+        budget = normalize({**{k: project[k] for k in DEFAULTS}, **(budget or {})})
         existing = conn.execute(
             f"SELECT {PUBLIC} FROM fixture_jobs WHERE idempotency_key=%s", (key,)
         ).fetchone()
         if existing:
             if (existing["mode"] != mode or existing["source_run_id"] != source_run_id
-                    or existing["source_state_id"] != source_state_id
+                    or existing["source_state_id"] != source_state_id or existing["project_id"] != project_id
                     or any(existing[k] != v for k,v in budget.items())):
                 raise Conflict("Idempotency key already used with different configuration")
             return existing
@@ -88,10 +96,10 @@ def enqueue(key: UUID, mode: str, *, source_run_id: UUID | None = None, source_s
             raise Conflict("Queue full")
         row = conn.execute(
             f"""INSERT INTO fixture_jobs (id,idempotency_key,mode,status,source_run_id,source_state_id,replay_plan,
-                max_actions,max_states,max_requests,seconds)
-                VALUES (%s,%s,%s,'queued',%s,%s,%s,%s,%s,%s,%s) RETURNING {PUBLIC}""",
+                max_actions,max_states,max_requests,seconds,project_id)
+                VALUES (%s,%s,%s,'queued',%s,%s,%s,%s,%s,%s,%s,%s) RETURNING {PUBLIC}""",
             (uuid4(), key, mode, source_run_id, source_state_id, Jsonb(plan) if plan is not None else None,
-             budget["max_actions"], budget["max_states"], budget["max_requests"], budget["seconds"]),
+             budget["max_actions"], budget["max_states"], budget["max_requests"], budget["seconds"], project_id),
         ).fetchone()
         _event(conn, row["id"], "queued", "operator_requested")
         return row
@@ -106,13 +114,13 @@ def get(job_id: UUID):
         ).fetchone()
 
 
-def list_jobs(limit: int):
+def list_jobs(limit: int, project_id: UUID | None = None):
     with store.connect() as conn:
         _lock(conn)
         _expire(conn)
         return conn.execute(
-            f"SELECT {PUBLIC} FROM fixture_jobs ORDER BY created_at DESC,id DESC LIMIT %s",
-            (limit,),
+            f"SELECT {PUBLIC} FROM fixture_jobs WHERE (%s::uuid IS NULL OR project_id=%s) ORDER BY created_at DESC,id DESC LIMIT %s",
+            (project_id, project_id, limit),
         ).fetchall()
 
 
@@ -155,7 +163,7 @@ def claim():
         ).fetchone():
             return None
         job = conn.execute(
-            "SELECT id,mode,replay_plan,max_actions,max_states,max_requests,seconds FROM fixture_jobs WHERE status='queued' ORDER BY created_at,id LIMIT 1"
+            "SELECT id,mode,replay_plan,max_actions,max_states,max_requests,seconds,project_id FROM fixture_jobs WHERE status='queued' ORDER BY created_at,id LIMIT 1"
         ).fetchone()
         if not job:
             return None
@@ -177,7 +185,7 @@ def finish(job_id: UUID, token: UUID, report: dict | None, *, stopped: bool):
         _lock(conn)
         _expire(conn)
         row = conn.execute(
-            "SELECT status,mode,lease_token,replay_plan,max_actions,max_states,max_requests,seconds FROM fixture_jobs WHERE id=%s", (job_id,)
+            "SELECT status,mode,lease_token,replay_plan,max_actions,max_states,max_requests,seconds,project_id FROM fixture_jobs WHERE id=%s", (job_id,)
         ).fetchone()
         if not row or row["lease_token"] != token or row["status"] not in {"running","cancelling"}:
             raise Conflict("Stale or unknown lease")
@@ -213,7 +221,7 @@ def finish(job_id: UUID, token: UUID, report: dict | None, *, stopped: bool):
             return _transition(conn, job_id, "completed", "replay_committed")
         if store.validate_report(report) != (row["mode"] == "defective"):
             raise ValueError("Worker fixture mode mismatch")
-        store.insert_report(conn, job_id, report)
+        store.insert_report(conn, job_id, report, project_id=row["project_id"])
         return _transition(conn, job_id, "completed", "report_committed")
 
 
