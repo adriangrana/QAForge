@@ -87,7 +87,10 @@ def test_worker_import_independent_of_cwd_and_parent_pythonpath(tmp_path, monkey
     monkeypatch.delenv("PYTHONPATH", raising=False)
     package_root = Path(supervisor.__file__).resolve().parents[1]
 
-    def probe(argv, *, seconds, cancel_file, env):
+    def probe(argv, *, seconds, cancel_file, env, deadline, cooperative_stop):
+        assert float(argv[argv.index("--deadline-monotonic")+1]) == deadline
+        assert Path(argv[argv.index("--cancel-file")+1]) == cooperative_stop
+        assert not cooperative_stop.exists()
         assert argv[:3] == [sys.executable, "-m", "qaforge.http_demo"]
         assert env["PYTHONPATH"] == str(package_root)
         result = supervise(
@@ -105,3 +108,51 @@ def test_worker_import_independent_of_cwd_and_parent_pythonpath(tmp_path, monkey
     assert result["supervisor"]["status"] == "invalid_worker_report"
     assert result["worker"] is None
     assert "PYTHONPATH" not in os.environ
+
+
+@pytest.mark.parametrize("cancel", [False, True])
+def test_cooperative_stop_preserves_terminal_outcome(tmp_path, cancel):
+    stop = tmp_path / "private-stop"
+    ready = tmp_path / "ready"
+    closed = tmp_path / "closed"
+    external = tmp_path / "external"
+    code = (
+        "import time; from pathlib import Path; "
+        f"Path({str(ready)!r}).touch(); "
+        f"flag=Path({str(stop)!r}); "
+        "exec('while not flag.exists():\\n time.sleep(0.01)'); "
+        f"Path({str(closed)!r}).touch()"
+    )
+    timer = threading.Timer(0.5, external.touch)
+    if cancel:
+        timer.start()
+    try:
+        result = supervise(command(code), seconds=1, cancel_file=external if cancel else None,
+                           cooperative_stop=stop)
+    finally:
+        if cancel:
+            timer.cancel()
+            timer.join()
+    assert ready.exists() and stop.exists() and closed.exists()
+    assert result.status == ("cancelled" if cancel else "budget_exhausted")
+    assert result.returncode == 0
+    assert result.elapsed_seconds < 1.6
+
+
+def test_cooperative_stop_does_not_extend_unresponsive_worker_grace(tmp_path):
+    stop = tmp_path / "stop"
+    ready = tmp_path / "ready"
+    code = (f"import signal,time; from pathlib import Path; signal.signal(signal.SIGTERM,signal.SIG_IGN); "
+            f"Path({str(ready)!r}).touch(); time.sleep(30)")
+    result = supervise(command(code), seconds=1, grace=0.5, cooperative_stop=stop)
+    assert ready.exists() and stop.exists()
+    assert (result.status, result.returncode) == ("budget_exhausted", -9)
+    assert result.elapsed_seconds < 1.8
+
+
+def test_expired_absolute_deadline_does_not_launch_worker(tmp_path):
+    marker = tmp_path / "started"
+    result = supervise(command(f"from pathlib import Path; Path({str(marker)!r}).touch()"),
+                       seconds=3, deadline=time.monotonic()-1)
+    assert (result.status, result.returncode) == ("budget_exhausted", None)
+    assert not marker.exists()
