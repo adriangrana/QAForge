@@ -4,7 +4,7 @@
 
 QAForge is an autonomous QA automation platform designed to explore web applications, generate and execute tests, detect and reproduce bugs, and continuously monitor regressions using deterministic algorithms, without relying on LLMs or external AI services.
 
-> **Status: design phase.** The architecture and implementation roadmap are documented. The runtime, dashboard and test engine are not yet implemented. See [development progress](docs/PROGRESS.md).
+> **Status: partial M0 prototype.** A bounded offline browser fixture is implemented and tested; real HTTP navigation and full M0 acceptance remain pending. No dashboard yet. See [development progress](docs/PROGRESS.md).
 
 ## Vision
 
@@ -74,7 +74,7 @@ Dependency versions will be verified and pinned during implementation. Start wit
 
 | Milestone | Deliverable | Status |
 | --- | --- | --- |
-| M0 | Autonomous CLI run against controlled demo | Planned |
+| M0 | Autonomous CLI run against controlled demo | In progress |
 | M1 | Local dashboard, generation, replay, durable results | Planned |
 | M2 | Authorized staging targets and regression engine | Planned |
 | M3 | Scheduled QA, visual/accessibility testing, integrations | Planned |
@@ -94,7 +94,16 @@ Each milestone has executable acceptance criteria, not just component checklists
 
 ## Development
 
-Implementation has not begun. There are no installation commands or working releases to advertise yet. Contributors and coding agents should read AGENTS.md, then implement the current milestone in PROGRESS.md and run the acceptance checks. Use only controlled fixtures or explicitly authorized targets under enforced policy.
+The offline fixture prototype can be run locally in a Python virtual environment. From Bash/Git Bash at the repository root:
+
+```bash
+python -m pip install -r backend/requirements.txt
+python -m playwright install chromium
+PYTHONPATH=backend python -m qaforge.demo --output artifacts/defective.json
+python -m pytest -q
+```
+
+See [M0 validation and limitations](docs/M0_VALIDATION.md) for the clean control, PowerShell instructions and prior test evidence. This prototype accepts no arbitrary target URLs. Contributors should read AGENTS.md and complete M0 acceptance before advancing.
 
 ## License
 
