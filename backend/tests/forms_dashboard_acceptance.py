@@ -62,6 +62,43 @@ def test_forms_dashboard():
             with pytest.raises(HTTPError) as denied_export:
                 urlopen(base+"/api/v1/runs/"+defective["id"]+"/forms/at-min/regression", timeout=10)
             assert denied_export.value.code == 401
+            from uuid import uuid4
+
+            def post(path, body, key=None, authenticated=True):
+                h = {"Content-Type": "application/json", "Idempotency-Key": key or str(uuid4())}
+                if authenticated:
+                    h.update(headers)
+                with urlopen(Request(base+"/api/v1"+path, headers=h, data=json.dumps(body).encode(),
+                                     method="POST"), timeout=10) as r:
+                    return json.load(r)
+
+            replay_jobs = [j for j in jobs if j["source_state_id"] == "form:at-min"
+                           and j["status"] == "completed"]
+            assert len(replay_jobs) == 2
+            for j in replay_jobs:
+                page.locator('[data-job-id="'+j["id"]+'"]').click()
+                expected = "reproduced" if j["mode"] == "defective" else "not_observed"
+                expect(page.get_by_test_id("replay-outcome")).to_have_text(expected)
+                expect(page.get_by_test_id("form-replay-case")).to_contain_text("Expected HTTP 200")
+                expect(page.get_by_test_id("form-replay-case")).to_contain_text("Original HTTP 500")
+            route = "/runs/"+defective["id"]+"/forms/at-min/replay"
+            for path, body, auth, code in [
+                (route, {"mode":"clean"}, False, 401),
+                (route, {"mode":"clean","url":"https://outside.invalid"}, True, 422),
+                (route, {"mode":"clean","project_id":"00000000-0000-4000-8000-000000000001"}, True, 404),
+                ("/runs/"+clean["id"]+"/forms/at-min/replay", {"mode":"clean"}, True, 404),
+                ("/runs/"+defective["id"]+"/forms/conflict/replay", {"mode":"clean"}, True, 404),
+                ("/runs/"+defective["id"]+"/findings/form:at-min/replay", {"mode":"clean"}, True, 404),
+            ]:
+                with pytest.raises(HTTPError) as rejected:
+                    post(path, body, authenticated=auth)
+                assert rejected.value.code == code
+            page.locator('[data-job-id="'+defective["id"]+'"]').click()
+            page.get_by_label("Replay form fixture", exact=True).select_option("clean")
+            page.get_by_role("button", name="Replay form finding", exact=True).click()
+            expect(page.get_by_test_id("job-status")).to_have_text("queued")
+            page.get_by_role("button", name="Cancel job", exact=True).click()
+            expect(page.get_by_test_id("job-status")).to_have_text("cancelled")
             assert not errors, errors
             context.close()
         finally:
