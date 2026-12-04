@@ -1,5 +1,7 @@
 """Deterministic TypeScript regression export for the controlled HTTP fixture."""
 import json
+
+from .export_policy import NAVIGATION_POLICY
 import re
 
 from .http_fixture import ORIGIN, PAGES, allowed
@@ -57,7 +59,7 @@ def export_regression(worker: dict, state_id: str) -> str:
     )
     template = """// QAForge generated regression — fixed synthetic fixture only.
 // Run with the repository's isolated export harness; no arbitrary target URLs.
-import { test, expect } from '@playwright/test';
+import { test, expect, type Request } from '@playwright/test';
 
 __CONSTANTS__
 const proxy = process.env.QAFORGE_FIXTURE_PROXY ?? '';
@@ -73,33 +75,34 @@ test.use({
 test('QAForge regression: __ORACLE__', async ({ page, context }) => {
   test.setTimeout(15000);
   page.setDefaultTimeout(5000);
-  let requests = 0;
-  await context.route('**/*', route => {
-    requests++;
-    return requests <= 30 && route.request().method() === 'GET'
-      && allowed.has(route.request().url()) ? route.continue() : route.abort();
-  });
-  await context.routeWebSocket('**/*', ws => ws.close());
-  const errors: string[] = [];
-  page.on('pageerror', error => errors.push(error.message));
+  const requestLimit = 30;
+  const allowedRequest = (r: Request) => r.method() === 'GET' && allowed.has(r.url());
+__NAVIGATION_POLICY__
+  arm(origin + '/');
   const root = await page.goto(origin + '/', { waitUntil: 'load' });
+  verify(origin + '/');
   expect(root?.status(), 'QAForge fixture root').toBe(200);
   let status = root!.status();
   for (const target of path) {
     const href = new URL(target).pathname;
     const link = page.locator('a[href="' + href + '"]');
     await expect(link).toHaveCount(1);
+    if (!await link.evaluate(a => a.tagName === 'A' && a.attributes.length === 1 && a.hasAttribute('href')))
+      throw new Error('QAForge policy: unapproved navigation control');
+    if (errors.length) throw new Error('QAForge policy: unexpected intermediate page error');
+    arm(target);
     errors.length = 0;
     const [response] = await Promise.all([
       page.waitForResponse(r => r.url() === target && r.request().isNavigationRequest()),
       link.click(),
     ]);
     await page.waitForLoadState('load');
-    expect(page.url()).toBe(target);
+    verify(target);
     status = response.status();
   }
+  verifySurface();
   expect(status, 'QAForge healthy oracle: HTTP status').toBe(200);
   expect(errors, 'QAForge healthy oracle: no uncaught page errors').toEqual([]);
 });
 """
-    return template.replace("__CONSTANTS__", constants).replace("__ORACLE__", oracle[2])
+    return template.replace("__CONSTANTS__", constants).replace("__ORACLE__", oracle[2]).replace("__NAVIGATION_POLICY__", NAVIGATION_POLICY)
