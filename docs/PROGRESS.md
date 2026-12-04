@@ -2,7 +2,7 @@
 
 ## Current baseline — 2026-12-04
 
-Status: **M1 persistence, lifecycle and initial dashboard validated; authenticated PNG and graph gate passed as reported; TypeScript regression export passed; focused replay implemented, validation pending.** M0 functional acceptance (38 tests, maintainer-reported) reviewed and approved to proceed. No release or merge.
+Status: **M1 persistence, lifecycle and initial dashboard validated; authenticated PNG and graph gate passed as reported; TypeScript regression export passed; focused replay passed 94 checks; dispatcher evidence warning fix pending revalidation.** M0 functional acceptance (38 tests, maintainer-reported) reviewed and approved to proceed. No release or merge.
 
 Existing repository baseline: initial commit `c29ac720d1b996bafc6b45fbf69b5e270865bca7`, README and MIT license. Preserve the license.
 
@@ -18,14 +18,14 @@ Existing repository baseline: initial commit `c29ac720d1b996bafc6b45fbf69b5e2708
 | Milestone | Status | Evidence |
 | --- | --- | --- |
 | M0 CLI autonomous demo | Functional gate passed — reviewed | I |
-| M1 local MVP dashboard | Persistence/API, lifecycle and initial dashboard passed; PNG/graph and export gates passed; focused replay pending | I |
+| M1 local MVP dashboard | Persistence/API, lifecycle and initial dashboard passed; PNG/graph and export gates passed; focused replay passed; warning fix pending | I |
 | M2 staging / regression | Not started | D |
 | M3 continuous testing / integrations | Not started | D |
 | M4 production readiness | Not started | D |
 
 ### Next action
 
-Run the extended local acceptance script in [M1 validation](M1_VALIDATION.md). Maintainer supplied the 60-check export acceptance summary. Validate the focused replay increment (94 expected script checks, four dashboard/API and two isolated export pytest tests). Keep external targets disabled; do not run GitHub Actions.
+Run the extended local acceptance script in [M1 validation](M1_VALIDATION.md). Maintainer supplied the 94-check focused replay pass with four evidence-import warnings. Rerun after the dispatcher correction (98 expected checks, including four warning-free replay assertions). Keep external targets disabled; do not run GitHub Actions.
 
 ### Open design decisions / limits
 
@@ -176,6 +176,13 @@ Run the extended local acceptance script in [M1 validation](M1_VALIDATION.md). M
 - UI Replay finding queues a focused job, displays both observations and outcome. Not observed is not a general fix claim. Added real UI queue/cancel and API scope controls plus four actual isolated replay jobs (two defect paths x two modes), idempotency, exact path/action count, source digest preservation and persistence after service recreation.
 - Expected gate: 94 script checks (60 existing + 28 for four replay jobs + 6 persistence/source checks), four dashboard/API pytest tests and two export pytest tests. Existing 38 M0 regression/acceptance tests retained. New gate not executed by agent; no GitHub Actions. No new dependencies. Restart local launcher after pulling updated code so API/dispatcher/worker agree on migration and replay protocol.
 - Remaining: full M1 acceptance, project/scope model, deterministic form generator and third oracle, live action events, budget controls, retention and scheduler hardening.
+
+## M1 checkpoint — focused replay functional pass; dispatcher warning correction
+
+- Maintainer local output: 94 script checks passed. Export acceptance: two pytest tests passed in 7.95s. Four actual focused replays completed (HTTP 404 and JavaScript initialization error, each against defective and clean modes), returning reproduced and not_observed respectively. Each used four navigation actions and two observations, retained the recorded path and event sequence/cursor, preserved the source report digest and run count, and survived service recreation. No independent execution by agent.
+- All four replay completions incorrectly attempted PNG import, yielding "Evidence import rejected or database unavailable" and a dispatcher warning. Focused replay has no full fixture_runs row or PNG bundle by design. Functional outcome persistence passed but this integration defect must be corrected before closing the increment.
+- Dispatcher now guards evidence import by completed full-run status, absence of replay plan and absence of source run ID. Full exploration evidence import remains unchanged. Added CmdletBinding and strict WarningAction Stop on each of the four replay acceptance invocations, with an explicit check after each warning-free invocation. A repeated warning now fails the acceptance gate. Expected total 98 checks; correction has not yet been executed locally.
+- Next: maintainer pulls and reruns Test-M1.ps1. Require 98 checks passed and no replay PNG-import warning. Then continue M1. No GitHub Actions, merge, or external targets. No new dependencies.
 
 ## Handoff template (append at each functional checkpoint)
 
