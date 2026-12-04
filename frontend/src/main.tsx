@@ -5,7 +5,8 @@ import "./style.css";
 
 type Status = "queued"|"running"|"cancelling"|"completed"|"cancelled"|"failed";
 type Mode = "clean"|"defective";
-type Job = {id:string; mode:Mode; status:Status; created_at:string; updated_at:string; failure_code:string|null};
+type ReplayResult = {outcome:string;path:string[];observations:{http_status:number;signals:string[]}[];actions:number;expected:string[]};
+type Job = {source_run_id:string|null;source_state_id:string|null;replay_result:ReplayResult|null;id:string; mode:Mode; status:Status; created_at:string; updated_at:string; failure_code:string|null};
 type Run = {id:string; defective:boolean; state_count:number; finding_count:number};
 type Event = {sequence:number; status:Status; reason:string; occurred_at:string};
 type Graph = {states:{id:string; heading:string; url:string; status:number}[]; transitions:{from:string;to:string;kind:string}[]};
@@ -102,7 +103,24 @@ function RegressionDownload({token,id,stateId}:{token:string;id:string;stateId:s
   }
   return <div><button disabled={busy} onClick={download}>{busy?"Exporting...":"Export Playwright test"}</button><p className="muted">Generated regression for the isolated fixture. Export does not mean this individual test has passed.</p>{error&&<p role="alert" className="error">{error}</p>}</div>
 }
-function Results({token,id}:{token:string;id:string}) {
+function ReplayFinding({token,id,stateId,onQueued}:{token:string;id:string;stateId:string;onQueued:(id:string)=>void}) {
+  const [mode,setMode]=useState<Mode>("defective"),[busy,setBusy]=useState(false),[error,setError]=useState("");
+  const pending=useRef<{key:string;mode:Mode}|null>(null);
+  async function replay(){
+    if(!pending.current)pending.current={key:newKey(),mode};
+    const intent=pending.current;setBusy(true);setError("");
+    try{
+      const job=await api<Job>(token,"/runs/"+id+"/findings/"+stateId+"/replay",{method:"POST",headers:{"Content-Type":"application/json","Idempotency-Key":intent.key},body:JSON.stringify({mode:intent.mode})});
+      pending.current=null;onQueued(job.id);
+    }catch(e){if(e instanceof ApiError&&e.status>=400&&e.status<500)pending.current=null;setError(errorText(e))}
+    finally{setBusy(false)}
+  }
+  return <div className="controls"><label>Replay fixture <select aria-label="Replay fixture" value={mode} disabled={busy||pending.current!==null} onChange={e=>setMode(e.target.value as Mode)}><option value="defective">Defective</option><option value="clean">Clean</option></select></label><button disabled={busy} onClick={replay}>{pending.current?"Retry replay":"Replay finding"}</button>{error&&<p role="alert" className="error">{error}</p>}</div>
+}
+function ReplayOutcome({result}:{result:ReplayResult}) {
+  return <section className="panel"><h2>Focused replay result</h2><p data-testid="replay-outcome"><Badge status={result.outcome}/></p><p>{result.actions} navigation actions · 2 fresh contexts</p><p>Original signal: {result.expected.join(" · ")}</p><ol>{result.observations.map((o,i)=><li key={i}>HTTP {o.http_status} · {o.signals.join(" · ")||"No errors observed"}</li>)}</ol><p className="muted">Not observed means the original defect was absent in this fixture replay, not proof of a general fix.</p></section>
+}
+function Results({token,id,onQueued}:{token:string;id:string;onQueued:(id:string)=>void}) {
   const [graph,setGraph]=useState<Graph|null>(null),[findings,setFindings]=useState<Finding[]|null>(null),[error,setError]=useState(""),[retry,setRetry]=useState(0);
   useEffect(()=>{
     const c=new AbortController();setError("");
@@ -117,13 +135,13 @@ function Results({token,id}:{token:string;id:string}) {
     <div className="metrics"><div><span>Discovered states</span><strong data-testid="state-count">{graph.states.length}</strong></div><div><span>Verified transitions</span><strong>{graph.transitions.length}</strong></div><div><span>Confirmed findings</span><strong data-testid="finding-count">{findings.filter(f=>f.classification==="confirmed").length}</strong></div></div>
     <section className="panel"><h2>Findings</h2>{!findings.length&&<p className="muted">No findings in this run.</p>}
       {findings.map((f,i)=><article className="finding" key={f.state_id+i}><Badge status={f.classification}/><h3>{f.actual.join(" · ")}</h3><p className="mono">{f.url}</p><p>Matching replays: {f.replay_details.filter(r=>r.matches).length}/{f.replay_details.length}</p>
-        {f.classification==="confirmed"&&<RegressionDownload token={token} id={id} stateId={f.state_id}/>}
+        {f.classification==="confirmed"&&<><RegressionDownload token={token} id={id} stateId={f.state_id}/><ReplayFinding token={token} id={id} stateId={f.state_id} onQueued={onQueued}/></>}
         <details><summary>Reproduction path and evidence</summary><ol>{f.path.map((p,n)=><li className="mono" key={n}>{p}</li>)}</ol>{f.evidence.map(e=><div className="evidence" key={e.sha256}><EvidencePreview token={token} id={id} digest={e.sha256}/><b>PNG · {e.bytes} bytes</b><p className="mono">{e.file}</p><p className="mono">SHA-256: {e.sha256}</p></div>)}<small>Local files are also retained by the dispatcher.</small></details>
       </article>)}</section>
     <StateGraph graph={graph} findings={findings}/>
   </>
 }
-function JobDetail({token,id,refresh}:{token:string;id:string;refresh:()=>void}) {
+function JobDetail({token,id,refresh,onQueued}:{token:string;id:string;refresh:()=>void;onQueued:(id:string)=>void}) {
   const [job,setJob]=useState<Job|null>(null),[events,setEvents]=useState<Event[]>([]),[error,setError]=useState(""),[actionError,setActionError]=useState(""),[busy,setBusy]=useState(false);
   useEffect(()=>{
     const c=new AbortController();let timer:ReturnType<typeof setTimeout>;let cursor=0;
@@ -139,11 +157,11 @@ function JobDetail({token,id,refresh}:{token:string;id:string;refresh:()=>void})
     void poll();return()=>{c.abort();clearTimeout(timer)};
   },[token,id]);
   async function cancel(){setBusy(true);setActionError("");try{await api<Job>(token,"/jobs/"+id+"/cancel",{method:"POST"});refresh()}catch(e){setActionError(errorText(e))}finally{setBusy(false)}}
-  return <><section className="panel"><div className="section-head"><div><p className="eyebrow">SELECTED JOB</p><h2>{job?job.mode+" fixture":"Loading job..."}</h2><p className="mono muted">{id}</p></div>{job&&<span data-testid="job-status"><Badge status={job.status}/></span>}</div>
+  return <><section className="panel"><div className="section-head"><div><p className="eyebrow">SELECTED JOB</p><h2>{job?job.mode+(job.source_run_id?" replay":" fixture"):"Loading job..."}</h2><p className="mono muted">{id}</p></div>{job&&<span data-testid="job-status"><Badge status={job.status}/></span>}</div>
     {job&&<><p className="muted">Updated {date(job.updated_at)}</p>{job.failure_code&&<p className="error">{job.failure_code}</p>}{job.status==="queued"&&<p className="notice">Waiting for the local host dispatcher.</p>}{(job.status==="queued"||job.status==="running")&&<button className="danger" disabled={busy} onClick={cancel}>Cancel job</button>}</>}
     {(error||actionError)&&<p role="alert" className="error">{error||actionError}</p>}</section>
     <section className="panel"><h2>Event timeline</h2>{!events.length&&<p className="muted">Waiting for events...</p>}<ol className="timeline" data-testid="events">{events.map(e=><li key={e.sequence}><b>#{e.sequence} · {e.status}</b><span>{e.reason}</span><small>{date(e.occurred_at)}</small></li>)}</ol></section>
-    {job?.status==="completed"&&<Results token={token} id={id}/>}</>
+    {job?.source_run_id&&<p className="muted">Source run: {job.source_run_id}</p>}{job?.status==="completed"&&(job.source_run_id?(job.replay_result&&<ReplayOutcome result={job.replay_result}/>):<Results token={token} id={id} onQueued={onQueued}/>)}</>
 }
 function Dashboard({token,logout}:{token:string;logout:()=>void}){
   const [jobs,setJobs]=useState<Job[]>([]),[runs,setRuns]=useState<Run[]>([]),[selected,setSelected]=useState<{id:string;kind:"job"|"run"}|null>(null),[mode,setMode]=useState<Mode>("defective"),[error,setError]=useState(""),[actionError,setActionError]=useState(""),[busy,setBusy]=useState(false),[version,setVersion]=useState(0),[loaded,setLoaded]=useState(false);
@@ -158,6 +176,7 @@ function Dashboard({token,logout}:{token:string;logout:()=>void}){
     if(!c.signal.aborted)timer=setTimeout(poll,1500)}
     void poll();return()=>{c.abort();clearTimeout(timer)};
   },[token,version]);
+  function selectQueued(id:string){setSelected({id,kind:"job"});setVersion(n=>n+1)}
   async function start(){
     if(busy)return;
     if(!pending.current)pending.current={key:newKey(),mode};
@@ -170,9 +189,9 @@ function Dashboard({token,logout}:{token:string;logout:()=>void}){
     <section className="panel create"><div><h2>New fixture job</h2><p className="muted">Queue a bounded run with the local dispatcher.</p></div><div className="controls"><label htmlFor="mode">Fixture mode</label><select id="mode" value={mode} disabled={busy||pending.current!==null} onChange={e=>setMode(e.target.value as Mode)}><option value="defective">Defective</option><option value="clean">Clean</option></select><button className="primary" onClick={start} disabled={busy}>{busy?"Submitting...":pending.current?"Retry job":"Start job"}</button></div>{actionError&&<p role="alert" className="error">{actionError}</p>}</section>
     {error&&<p role="alert" className="error">{error} · Retrying</p>}
     <div className="workspace"><aside><section className="panel"><h2>Jobs</h2><p className="muted">Latest {jobs.length} jobs</p>{!loaded?<p>Loading...</p>:!jobs.length&&<p className="muted">No jobs yet.</p>}
-      {jobs.map(j=><button className={"run-item "+(selected?.id===j.id&&selected.kind==="job"?"selected":"")} data-job-id={j.id} key={j.id} onClick={()=>setSelected({id:j.id,kind:"job"})}><span><b>{j.mode} · {short(j.id)}</b><small>{date(j.created_at)}</small></span><Badge status={j.status}/></button>)}</section>
+      {jobs.map(j=><button className={"run-item "+(selected?.id===j.id&&selected.kind==="job"?"selected":"")} data-job-id={j.id} key={j.id} onClick={()=>setSelected({id:j.id,kind:"job"})}><span><b>{j.mode}{j.source_run_id?" replay":""} · {short(j.id)}</b><small>{date(j.created_at)}</small></span><Badge status={j.status}/></button>)}</section>
       <section className="panel"><h2>Saved reports</h2>{loaded&&!runs.length&&<p className="muted">No saved reports.</p>}{runs.map(r=><button className={"run-item "+(selected?.id===r.id&&selected.kind==="run"?"selected":"")} key={r.id} onClick={()=>setSelected({id:r.id,kind:"run"})}><span><b>{r.defective?"Defective":"Clean"} · {short(r.id)}</b><small>{r.state_count} states · {r.finding_count} findings</small></span></button>)}</section></aside>
-      <div className="detail">{selected?selected.kind==="job"?<JobDetail key={selected.id} token={token} id={selected.id} refresh={()=>setVersion(n=>n+1)}/>:<Results key={selected.id} token={token} id={selected.id}/>:<section className="panel muted">Select a job or saved report.</section>}</div></div>
+      <div className="detail">{selected?selected.kind==="job"?<JobDetail key={selected.id} token={token} id={selected.id} refresh={()=>setVersion(n=>n+1)} onQueued={selectQueued}/>:<Results key={selected.id} token={token} id={selected.id} onQueued={selectQueued}/>:<section className="panel muted">Select a job or saved report.</section>}</div></div>
   </main></>
 }
 function App(){const [token,setToken]=useState("");return token?<Dashboard token={token} logout={()=>setToken("")}/>:<Login connect={setToken}/>}
