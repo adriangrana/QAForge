@@ -16,7 +16,7 @@ const defaultProjectId="00000000-0000-4000-8000-000000000001";
 type Job = Budget & {project_id:string;source_run_id:string|null;source_state_id:string|null;replay_result:ReplayResult|null;id:string; mode:Mode; status:Status; created_at:string; updated_at:string; failure_code:string|null};
 type Run = {project_id:string;id:string; defective:boolean; state_count:number; finding_count:number;form_finding_count:number};
 type Event = {sequence:number; status:Status; reason:string; occurred_at:string};
-type Graph = {states:{id:string; heading:string; url:string; status:number}[]; transitions:{from:string;to:string;kind:string}[]};
+type Graph = {states:{id:string; heading:string; url:string; status:number;semantic?:{kind:string;id:string;open:boolean}}[]; transitions:{from:string;to:string;kind:string;action?:{kind:string;control_id:string;dialog_id:string}}[]};
 type Finding = {state_id:string;url:string;classification:string;actual:string[];path:string[];replay_details:{matches:boolean}[];evidence:{file:string;sha256:string;bytes:number}[]};
 type Items<T> = {items:T[]};
 class ApiError extends Error {
@@ -77,11 +77,15 @@ function StateGraph({graph,findings}:{graph:Graph;findings:Finding[]}) {
   const [selected,setSelected]=useState<string|null>(null);
   const states=graph.states;
   const active=states.find(s=>s.id===selected);
-  const positions=new Map(states.map((s,i)=>[s.id,{x:i===0?300:100+(i-1)*200,y:i===0?60:230}]));
+  const baseStates=states.filter(s=>!s.semantic);
+  const semanticStates=states.filter(s=>s.semantic);
+  const positions=new Map(baseStates.map((s,i)=>[s.id,{x:i===0?300:100+(i-1)*200,y:i===0?60:230}]));
+  semanticStates.forEach((s,i)=>{const parent=graph.transitions.find(t=>t.to===s.id&&t.kind==="verified_semantic_click");const p=parent?positions.get(parent.from):undefined;positions.set(s.id,{x:p?.x??300,y:380+i*100})});
+  const graphHeight=semanticStates.length?450+(semanticStates.length-1)*100:300;
   const defects=new Set(findings.filter(f=>f.classification==="confirmed").map(f=>f.state_id));
   const neighbors=active?graph.transitions.filter(t=>t.from===active.id||t.to===active.id):graph.transitions;
-  return <section className="panel"><div className="section-head"><div><h2>State graph</h2><p className="muted">Observed states and verified clicks. Select a node to inspect its connections.</p></div><button onClick={()=>setSelected(null)}>Reset selection</button></div>
-    <svg viewBox="0 0 600 300" className="graph-svg" role="group" aria-label="Observed navigation graph">
+  return <section className="panel"><div className="section-head"><div><h2>State graph</h2><p className="muted">Observed navigation and in-page states. Select a node to inspect verified transitions.</p></div><button onClick={()=>setSelected(null)}>Reset selection</button></div>
+    <svg viewBox={"0 0 600 "+graphHeight} className={"graph-svg"+(semanticStates.length?" semantic-graph":"")} role="group" aria-label="Observed navigation graph">
       <defs><marker id="state-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10z" className="edge-arrow"/></marker></defs>
       {graph.transitions.map((e,i)=>{
         const a=positions.get(e.from),b=positions.get(e.to);if(!a||!b)return null;
@@ -89,14 +93,14 @@ function StateGraph({graph,findings}:{graph:Graph;findings:Finding[]}) {
         const ux=dx/len,uy=dy/len,nx=-uy,ny=ux;
         const offset=graph.transitions.some(t=>t.from===e.to&&t.to===e.from)?12:0;
         const inset=(Math.min(76/Math.max(Math.abs(ux),0.001),30/Math.max(Math.abs(uy),0.001)))+7;
-        return <line key={i} x1={a.x+ux*inset+nx*offset} y1={a.y+uy*inset+ny*offset} x2={b.x-ux*inset+nx*offset} y2={b.y-uy*inset+ny*offset} markerEnd="url(#state-arrow)" className={"graph-edge "+(selected&&!neighbors.includes(e)?"dim":"")}/>;
+        return <line key={i} x1={a.x+ux*inset+nx*offset} y1={a.y+uy*inset+ny*offset} x2={b.x-ux*inset+nx*offset} y2={b.y-uy*inset+ny*offset} markerEnd="url(#state-arrow)" className={"graph-edge "+(e.kind==="verified_semantic_click"?"semantic-edge ":"")+(selected&&!neighbors.includes(e)?"dim":"")}/>;
       })}
-      {states.map(s=>{const p=positions.get(s.id)!;return <g key={s.id} role="button" tabIndex={0} aria-label={"Inspect "+s.heading} aria-pressed={selected===s.id} onClick={()=>setSelected(s.id)} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();setSelected(s.id)}}} className={"graph-node "+(defects.has(s.id)?"defect ":"")+(selected===s.id?"active":"")}>
-        <rect x={p.x-76} y={p.y-30} width={152} height={60} rx={10}/><text x={p.x} y={p.y-5} textAnchor="middle">{s.heading}</text><text x={p.x} y={p.y+15} textAnchor="middle" className="graph-sub">{defects.has(s.id)?"Confirmed defect":"HTTP "+s.status}</text>
+      {states.map(s=>{const p=positions.get(s.id)!;return <g key={s.id} role="button" tabIndex={0} aria-label={"Inspect "+s.heading} aria-pressed={selected===s.id} onClick={()=>setSelected(s.id)} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();setSelected(s.id)}}} className={"graph-node "+(s.semantic?"semantic-node ":"")+(defects.has(s.id)?"defect ":"")+(selected===s.id?"active":"")}>
+        <rect x={p.x-76} y={p.y-30} width={152} height={60} rx={10}/><text x={p.x} y={p.y-5} textAnchor="middle">{s.heading}</text><text x={p.x} y={p.y+15} textAnchor="middle" className="graph-sub">{s.semantic?"Dialog · same URL":defects.has(s.id)?"Confirmed defect":"HTTP "+s.status}</text>
       </g>})}
     </svg>
-    {active&&<div className="node selected-node" data-testid="selected-state"><b>{active.heading} · HTTP {active.status}</b><small>{active.url}</small><p>{neighbors.length} connected transitions · {findings.filter(f=>f.state_id===active.id).length} findings</p></div>}
-    <div className="table-scroll"><table><thead><tr><th>From</th><th>To</th><th>Action</th></tr></thead><tbody>{neighbors.map((e,i)=><tr key={i}><td>{states.find(s=>s.id===e.from)?.heading}</td><td>{states.find(s=>s.id===e.to)?.heading}</td><td>{e.kind}</td></tr>)}</tbody></table></div>
+    {active&&<div className="node selected-node" data-testid="selected-state"><b>{active.heading} · {active.semantic?"In-page state":"HTTP "+active.status}</b><small>{active.url}</small>{active.semantic&&<p data-testid="semantic-state-detail">Dialog open · Same URL · No navigation request. Source document HTTP {active.status}.</p>}<p>{neighbors.length} connected transitions · {findings.filter(f=>f.state_id===active.id).length} findings</p></div>}
+    <div className="table-scroll"><table><thead><tr><th>From</th><th>To</th><th>Action</th></tr></thead><tbody>{neighbors.map((e,i)=><tr key={i}><td>{states.find(s=>s.id===e.from)?.heading}</td><td>{states.find(s=>s.id===e.to)?.heading}</td><td>{e.kind==="verified_semantic_click"?"Open dialog (same URL)":e.kind}</td></tr>)}</tbody></table></div>
   </section>
 }
 function RegressionDownload({token,id,stateId,formCase=false}:{token:string;id:string;stateId:string;formCase?:boolean}) {
