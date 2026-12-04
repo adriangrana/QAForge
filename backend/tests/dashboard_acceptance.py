@@ -41,6 +41,13 @@ def test_dashboard():
             expect(page.get_by_test_id("state-count")).to_have_text("4")
             expect(page.get_by_test_id("finding-count")).to_have_text("2")
             expect(page.get_by_test_id("events")).to_contain_text("report_committed")
+            feed = page.get_by_test_id("robot-activity")
+            expect(feed).to_contain_text("Navigation verified")
+            expect(feed).to_contain_text("State discovered")
+            expect(feed).to_contain_text("Finding confirmed")
+            expect(feed).to_contain_text("Browser run finished")
+            expect(feed).to_contain_text("HTTP 404")
+
             for summary in page.get_by_text("Reproduction path and evidence", exact=True).all():
                 summary.click()
             images = page.get_by_test_id("evidence-image")
@@ -179,3 +186,42 @@ def test_replay_request_scope():
         with pytest.raises(HTTPError) as rejected:
             urlopen(Request(url, data=json.dumps(body).encode(), headers=h, method="POST"), timeout=10)
         assert rejected.value.code == expected
+
+
+def test_activity_api():
+    from uuid import uuid4
+    from qaforge.activity import validate
+
+    base = os.environ["QAFORGE_UI_TEST_URL"]
+    assert base == "http://api:8000"
+    headers = {"Authorization": "Bearer " + os.environ["QAFORGE_API_TOKEN"]}
+
+    def get(path):
+        with urlopen(Request(base + "/api/v1" + path, headers=headers), timeout=10) as response:
+            return json.load(response)
+
+    jobs = get("/jobs")["items"]
+    job = next(j for j in jobs if j["status"] == "completed" and j["mode"] == "defective" and j["source_run_id"] is None)
+    path = "/jobs/" + job["id"] + "/activity"
+    activity = get(path)["items"]
+    while len(activity) % 100 == 0 and activity:
+        batch = get(path + "?after=" + str(activity[-1]["sequence"]))["items"]
+        if not batch:
+            break
+        activity.extend(batch)
+    assert activity
+    assert [e["sequence"] for e in activity] == list(range(1, len(activity) + 1))
+    for event in activity:
+        validate({k: v for k, v in event.items() if k != "received_at"})
+    assert activity[-1]["kind"] == "run_finished"
+    assert get(path + "?after=" + str(activity[-1]["sequence"]))["items"] == []
+    with pytest.raises(HTTPError) as denied:
+        urlopen(base + "/api/v1" + path, timeout=10)
+    assert denied.value.code == 401
+    with pytest.raises(HTTPError) as missing:
+        get("/jobs/" + str(uuid4()) + "/activity")
+    assert missing.value.code == 404
+    invalid = {k: v for k, v in activity[0].items() if k != "received_at"}
+    invalid["url"] = "http://outside.invalid/"
+    with pytest.raises(ValueError):
+        validate(invalid)
