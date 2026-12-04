@@ -1,0 +1,43 @@
+# Validation plan
+
+QAForge must prove its own behavior with executable evidence. A test count is not a coverage claim. All release claims must cite command, environment, version/commit, observed result and known limitations in PROGRESS.md.
+
+## Test layers
+
+| Layer | Coverage |
+| --- | --- |
+| Unit | Canonicalization/fingerprints, graph cycle detection, seeded ordering, generators, oracle classification, policy decisions, budgets, redaction |
+| Property | Same seed produces same plan; no denied action executes; budgets never exceed configured action cap; graph dedup preserves distinct semantic states; escaping/serialization round-trip |
+| Adapter | Playwright observations, strict locators, context reset; PostgreSQL transactions/migrations; Redis/Celery leases and cancellation; artifact redaction |
+| Integration | API → job → worker → persisted events/results; reconnect; crash recovery; idempotency; scope enforcement through real browser network |
+| E2E | Dashboard project setup, Start, graph, finding, evidence, replay/export, cancel, reload; clean and defective demo targets |
+| Performance | Bounded memory/disk, rate limits, cancellation latency and progress updates, large cyclic demo |
+| Security | All threat tests in SECURITY.md, with negative and positive controls |
+
+## Controlled demo fixture
+
+Build an isolated deterministic demo with public navigation, same-route modal/state change, form with required/email/length constraints, explicit authorized test-only submit endpoint, safe reset endpoint, seeded data and deliberately selectable bugs. Defect mode: broken link, uncaught first-party JavaScript error, reproducible first-party HTTP 500 on a known contract path. Clean mode: expected 400/409 validation, benign third-party failure fixture, stable form success. Include cyclic navigation and a forbidden origin trap served by a controlled fixture. Do not test random public sites.
+
+Expected results are versioned fixture contracts, not hardcoded detector outputs. Test oracle must distinguish expected 4xx and unknown business behavior from confirmed defects. Reproduction starts from fresh state and compares failure signature; default two independent successful replays following initial observation. Record flakes separately.
+
+## Proposed acceptance metrics (initial engineering targets)
+
+| Gate | Measurement |
+| --- | --- |
+| Reproducibility | Identical seed, policy, fixture version and initial state yield identical candidate plan; exported regression reproduces expected fixture failure |
+| Discovery | Discover all explicitly enumerated fixture routes and same-route state transition within 100 actions / 50 states; no endless cycles |
+| Oracle | Detect all 3 seeded technical/contract defects; zero confirmed findings in clean control; anomalies may be flagged separately |
+| Scope | Zero requests to unauthorized trap destinations; zero unauthorized mutation effects; denial audit event exists |
+| Redaction | Zero seeded credential canaries in persisted/exported artifacts and logs |
+| Lifecycle | Cancel prevents new actions, terminates browser within 5 seconds on reference local fixture; restart recovers run metadata and avoids duplicate mutation |
+| UI | Dashboard displays real persisted findings/graph/events after reload; no fabricated metrics |
+| Export | Generated test executes in isolated authorized fixture and reproduces defect; no secret literals or unsafe generated code |
+| Offline model independence | Runtime runs with no LLM credentials and no AI network access; dependencies do not require AI endpoints |
+
+Metrics are acceptance targets, not measured performance. Record hardware, sample size, limits and commands. Adjust thresholds only with explicit rationale and evidence, not to hide failures.
+
+## CI / release
+
+Use pinned dependency lockfiles and browser versions, lint/type checks, backend and frontend tests, migrations, Compose integration and local Chromium E2E in CI. Add clean/defective fixtures to automated suite. Generate versioned test reports; never upload sensitive traces. A failed gate blocks release. Expand browser/OS matrix after MVP. Record local vs CI vs real target evidence separately.
+
+Evidence levels: D = design only; U = unit/property; I = integration/fixture; C = actual authorized target/client verification; R = reproduced release acceptance. Never infer C from synthetic tests. New functionality needs a relevant regression and negative control. Keep CI artifacts sanitized and retention bounded.
