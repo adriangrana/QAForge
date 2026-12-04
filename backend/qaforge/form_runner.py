@@ -10,7 +10,7 @@ def permit_submission(request, authorized, posts):
             and decode_payload(request.post_data_buffer, request.headers.get("content-type")) == authorized)
 
 
-def run_forms(browser, report, max_requests, step, check, emit):
+def run_forms(browser, report, max_requests, step, check, emit, replay_case=None):
     """Discover the fixed schema in the real DOM, then execute generated cases."""
     page_url, submit_url = ORIGIN + FORM_PAGE, ORIGIN + FORM_ROUTE
 
@@ -96,6 +96,18 @@ def run_forms(browser, report, max_requests, step, check, emit):
             return selected, response.status
         finally:
             context.close()
+
+    if replay_case is not None:
+        plan = generate_cases(FIELDS)
+        index = next((i for i, case in enumerate(plan) if case["id"] == replay_case), None)
+        if index is None:
+            raise ValueError("Unknown form replay case")
+        result = {"id": replay_case, "observations": []}
+        report["form_replay"] = result
+        for attempt in (1, 2):
+            _, status = execute(index, plan[index], attempt)
+            result["observations"].append(status)
+        return
 
     suite = {"contract": FORM_SCOPE, "cases": []}
     report["form_suite"] = suite
