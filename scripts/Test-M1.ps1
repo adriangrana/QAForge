@@ -99,6 +99,81 @@ try {
         $detail = Invoke-RestMethod -Uri "$base/runs/$id" -Headers $headers -TimeoutSec 10
         Check ($detail.id -eq $id -and $detail.report.worker.status -eq 'completed') "$mode result still available after recreation"
     }
+    # Durable job lifecycle and actual isolated host dispatch.
+    function Start-JobRequest([string]$mode, [string]$key) {
+        $h = @{Authorization=$headers.Authorization; 'Idempotency-Key'=$key}
+        Invoke-RestMethod -Method Post -Uri "$base/jobs" -Headers $h -ContentType 'application/json' -Body (@{mode=$mode} | ConvertTo-Json -Compress) -TimeoutSec 10
+    }
+    function Get-JobState([string]$id) {
+        Invoke-RestMethod -Uri "$base/jobs/$id" -Headers $headers -TimeoutSec 10
+    }
+    function Check-Events([string]$id, [string]$expected) {
+        $events = Invoke-RestMethod -Uri "$base/jobs/$id/events" -Headers $headers -TimeoutSec 10
+        Check (($events.items.status -join ',') -eq $expected) "durable event order: $expected"
+        for ($i=0; $i -lt @($events.items).Count; $i++) {
+            if ($events.items[$i].sequence -ne ($i+1)) { throw "Non-contiguous event sequence" }
+        }
+        $tail = Invoke-RestMethod -Uri "$base/jobs/$id/events?after=1" -Headers $headers -TimeoutSec 10
+        Check (@($tail.items).Count -eq (@($events.items).Count-1)) "event replay cursor honored"
+    }
+    $key = [guid]::NewGuid().ToString()
+    $job = Start-JobRequest 'defective' $key
+    Check ($job.status -eq 'queued') "job queued via API"
+    $duplicate = Start-JobRequest 'defective' $key
+    Check ($duplicate.id -eq $job.id) "job creation idempotent"
+    $conflict = 200
+    try { Start-JobRequest 'clean' $key | Out-Null }
+    catch {
+        if (-not $_.Exception.Response) { throw }
+        $conflict = [int]$_.Exception.Response.StatusCode
+    }
+    Check ($conflict -eq 409) "conflicting job key rejected"
+    & ./scripts/Invoke-M1Worker.ps1 -Project $project -ArtifactRoot $root
+    $finished = Get-JobState $job.id
+    Check ($finished.status -eq 'completed') "queued job dispatched to real isolated browser and committed"
+    $detail = Invoke-RestMethod -Uri "$base/runs/$($job.id)" -Headers $headers -TimeoutSec 10
+    Check (@($detail.report.worker.findings).Count -eq 2) "job report committed under same UUID"
+    Check-Events $job.id 'queued,running,completed'
+    $queued = Start-JobRequest 'clean' ([guid]::NewGuid().ToString())
+    $cancelled = Invoke-RestMethod -Method Post -Uri "$base/jobs/$($queued.id)/cancel" -Headers $headers -TimeoutSec 10
+    Check ($cancelled.status -eq 'cancelled') "queued job cancelled without browser"
+    Check-Events $queued.id 'queued,cancelled'
+
+    # Claim/cancellation transaction control: no browser is launched in this case.
+    $running = Start-JobRequest 'clean' ([guid]::NewGuid().ToString())
+    $claim = (Docker @compose exec -T api python -m qaforge.m1_jobs claim) | ConvertFrom-Json
+    Check ($claim.id -eq $running.id) "worker claimed queued job"
+    $second = Docker @compose exec -T api python -m qaforge.m1_jobs claim
+    Check (($second -join '') -eq 'null') "second worker cannot claim active job"
+    $cancelling = Invoke-RestMethod -Method Post -Uri "$base/jobs/$($running.id)/cancel" -Headers $headers -TimeoutSec 10
+    Check ($cancelling.status -eq 'cancelling') "claimed job enters cancelling"
+    Docker @compose exec -T api python -m qaforge.m1_jobs finish $claim.id $claim.lease_token --stopped --failed | Out-Null
+    Check ((Get-JobState $running.id).status -eq 'cancelled') "worker acknowledged cancellation"
+    Check-Events $running.id 'queued,running,cancelling,cancelled'
+
+    $lost = Start-JobRequest 'clean' ([guid]::NewGuid().ToString())
+    $claim = (Docker @compose exec -T api python -m qaforge.m1_jobs claim) | ConvertFrom-Json
+    Check ($claim.id -eq $lost.id) "lease recovery control claimed"
+    $waiting = Start-JobRequest 'clean' ([guid]::NewGuid().ToString())
+    # Force expiration deterministically in the disposable test database only.
+    Docker @compose exec -T db psql -v ON_ERROR_STOP=1 -U qaforge -d qaforge -c "UPDATE fixture_jobs SET lease_until=clock_timestamp()-interval '1 second' WHERE id='$($lost.id)';" | Out-Null
+    $expired = Get-JobState $lost.id
+    Check ($expired.status -eq 'failed' -and $expired.failure_code -eq 'lease_expired') "expired lease fails closed"
+    $blocked = Docker @compose exec -T api python -m qaforge.m1_jobs claim
+    Check (($blocked -join '') -eq 'null') "expired lease blocks subsequent dispatch"
+    & docker.exe @compose exec -T api python -m qaforge.m1_jobs finish $claim.id $claim.lease_token --stopped --failed
+    Check ($LASTEXITCODE -eq 2) "expired lease completion rejected"
+    # No container was created for this synthetic lease control.
+    Docker @compose exec -T api python -m qaforge.m1_jobs recover $lost.id --verified-container-removed | Out-Null
+    & ./scripts/Invoke-M1Worker.ps1 -Project $project -ArtifactRoot $root
+    Check ((Get-JobState $waiting.id).status -eq 'completed') "dispatch resumes after verified recovery"
+    Check-Events $lost.id 'queued,running,failed,failed'
+    Check-Events $waiting.id 'queued,running,completed'
+
+    Docker @compose down
+    Docker @compose up -d --wait
+    Check ((Get-JobState $job.id).status -eq 'completed') "job state survived service recreation"
+    Check-Events $job.id 'queued,running,completed'
     Write-Host "M1 acceptance: $checks checks passed. Reports retained at $root"
 }
 finally {
