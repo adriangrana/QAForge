@@ -1,10 +1,12 @@
 """Explicit real-browser gate: python -m pytest -q backend/tests/http_browser_acceptance.py"""
 import hashlib
+import json
 import os
 
 import pytest
 
 from qaforge.http_demo import run_http_demo
+from qaforge.supervisor import run_supervised
 
 
 @pytest.mark.parametrize("defective", [True, False])
@@ -64,3 +66,21 @@ def test_incomplete_reproduction_has_no_evidence(tmp_path):
     assert finding["evidence_omission"] == "reproduction incomplete"
     assert not list(tmp_path.iterdir())
 
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX supervisor required")
+def test_supervised_evidence_survives_worker_exit(tmp_path):
+    output = tmp_path / "report.json"
+    result = run_supervised(output=output)
+    assert result["supervisor"]["status"] == "completed", result
+    assert json.loads(output.read_text()) == result
+    findings = result["worker"]["findings"]
+    assert len(findings) == 2
+    for finding in findings:
+        assert finding["classification"] == "confirmed"
+        assert finding["evidence_omission"] is None
+        assert len(finding["evidence"]) == 1
+        evidence = finding["evidence"][0]
+        artifact = output.parent / evidence["file"]
+        assert artifact.is_file()
+        assert hashlib.sha256(artifact.read_bytes()).hexdigest() == evidence["sha256"]
