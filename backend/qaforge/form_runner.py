@@ -8,6 +8,7 @@ from playwright.sync_api import Error as PlaywrightError
 from .form_contract import (FORM_SCOPE, FORM_PAGE, FORM_ROUTE, FIELDS,
                             generate_cases, decode_payload, classification)
 from .http_fixture import ORIGIN, allowed
+from .observation_policy import page_error, approved_evidence_document
 
 
 def permit_submission(request, authorized, posts):
@@ -46,7 +47,7 @@ def run_forms(browser, report, max_requests, step, check, emit, replay_case=None
             context.route_web_socket("**/*", lambda ws: ws.close())
             page = context.new_page()
             errors = []
-            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.on("pageerror", lambda e: errors.append(page_error(e)))
             timeout = step()
             emit("navigation_started", url=page_url)
             response = page.goto(page_url, wait_until="load", timeout=timeout)
@@ -106,7 +107,8 @@ def run_forms(browser, report, max_requests, step, check, emit, replay_case=None
             image = None
             if capture_status is not None and response.status == capture_status:
                 try:
-                    image = page.screenshot(timeout=min(1000, timeout), animations="disabled")
+                    if approved_evidence_document(page, response.status):
+                        image = page.screenshot(timeout=min(1000, timeout), animations="disabled")
                 except PlaywrightError:
                     pass
                 check()
