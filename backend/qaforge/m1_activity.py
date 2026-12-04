@@ -29,7 +29,7 @@ def ingest(job_id, token, items):
         prior = [r["payload"] for r in existing]
         for index, event in enumerate(items, 1):
             validate(event)
-            if event["kind"] in FORM_KINDS and (row["scope_version"] != FORM_SCOPE or row["replay_plan"] is not None):
+            if event["kind"] in FORM_KINDS and (row["scope_version"] != FORM_SCOPE or (row["replay_plan"] is not None and row["replay_plan"].get("kind") != "form")):
                 raise ValueError("Form activity outside approved scope")
             if event['actions'] > row['max_actions']:
                 raise ValueError('Activity exceeds job action budget')
