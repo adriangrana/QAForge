@@ -212,7 +212,8 @@ try {
             Check ($replay.status -eq 'queued' -and $replay.source_run_id -eq $job.id -and $replay.source_state_id -eq $finding.state_id) "$mode focused replay queued with source"
             $duplicate = Invoke-RestMethod -Method Post -Uri $route -Headers $h -ContentType 'application/json' -Body $body -TimeoutSec 10
             Check ($duplicate.id -eq $replay.id) "focused replay idempotency"
-            & ./scripts/Invoke-M1Worker.ps1 -Project $project -ArtifactRoot $root -WorkerImage $workerImage
+            & ./scripts/Invoke-M1Worker.ps1 -Project $project -ArtifactRoot $root -WorkerImage $workerImage -WarningAction Stop
+            Check $true "focused replay dispatcher emitted no warnings"
             $result = Get-JobState $replay.id
             $expected = if ($mode -eq 'defective') { 'reproduced' } else { 'not_observed' }
             Check ($result.status -eq 'completed' -and $result.replay_result.outcome -eq $expected) "focused replay: $expected"
