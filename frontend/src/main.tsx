@@ -5,7 +5,7 @@ import "./style.css";
 
 type Status = "queued"|"running"|"cancelling"|"completed"|"cancelled"|"failed";
 type Mode = "clean"|"defective";
-type ReplayResult = {outcome:string;path:string[];observations:{http_status:number;signals:string[]}[];actions:number;expected:string[]};
+type ReplayResult = {kind?:"navigation";outcome:string;path:string[];observations:{http_status:number;signals:string[]}[];actions:number;expected:string[]} | {kind:"form";outcome:string;case_id:string;observations:number[];actions:number;expected_status:number;original_status:number};
 type Budget = {max_actions:number;max_states:number;max_requests:number;seconds:number};
 const budgetDefaults:Budget={max_actions:60,max_states:10,max_requests:100,seconds:45};
 type FormSuite = {contract:string;cases:{id:string;expected:number;observed:number;replays:number[];classification:string}[]};
@@ -108,21 +108,22 @@ function RegressionDownload({token,id,stateId,formCase=false}:{token:string;id:s
   }
   return <div><button disabled={busy} onClick={download}>{busy?"Exporting...":formCase?"Export form Playwright test":"Export Playwright test"}</button><p className="muted">Generated regression for the isolated fixture. Export does not mean this individual test has passed.</p>{error&&<p role="alert" className="error">{error}</p>}</div>
 }
-function ReplayFinding({token,id,stateId,onQueued}:{token:string;id:string;stateId:string;onQueued:(id:string)=>void}) {
+function ReplayFinding({token,id,stateId,onQueued,formCase=false}:{token:string;id:string;stateId:string;onQueued:(id:string)=>void;formCase?:boolean}) {
   const [mode,setMode]=useState<Mode>("defective"),[busy,setBusy]=useState(false),[error,setError]=useState("");
   const pending=useRef<{key:string;mode:Mode}|null>(null);
   async function replay(){
     if(!pending.current)pending.current={key:newKey(),mode};
     const intent=pending.current;setBusy(true);setError("");
     try{
-      const job=await api<Job>(token,"/runs/"+id+"/findings/"+stateId+"/replay",{method:"POST",headers:{"Content-Type":"application/json","Idempotency-Key":intent.key},body:JSON.stringify({mode:intent.mode})});
+      const job=await api<Job>(token,"/runs/"+id+(formCase?"/forms/":"/findings/")+encodeURIComponent(stateId)+"/replay",{method:"POST",headers:{"Content-Type":"application/json","Idempotency-Key":intent.key},body:JSON.stringify({mode:intent.mode})});
       pending.current=null;onQueued(job.id);
     }catch(e){if(e instanceof ApiError&&e.status>=400&&e.status<500)pending.current=null;setError(errorText(e))}
     finally{setBusy(false)}
   }
-  return <div className="controls"><label>Replay fixture <select aria-label="Replay fixture" value={mode} disabled={busy||pending.current!==null} onChange={e=>setMode(e.target.value as Mode)}><option value="defective">Defective</option><option value="clean">Clean</option></select></label><button disabled={busy} onClick={replay}>{pending.current?"Retry replay":"Replay finding"}</button>{error&&<p role="alert" className="error">{error}</p>}</div>
+  return <div className="controls"><label>Replay fixture <select aria-label={formCase?"Replay form fixture":"Replay fixture"} value={mode} disabled={busy||pending.current!==null} onChange={e=>setMode(e.target.value as Mode)}><option value="defective">Defective</option><option value="clean">Clean</option></select></label><button disabled={busy} onClick={replay}>{pending.current?"Retry replay":formCase?"Replay form finding":"Replay finding"}</button>{error&&<p role="alert" className="error">{error}</p>}</div>
 }
 function ReplayOutcome({result}:{result:ReplayResult}) {
+  if(result.kind==="form")return <section className="panel"><h2>Focused form replay result</h2><p data-testid="replay-outcome"><Badge status={result.outcome}/></p><p>{result.actions} browser actions · 2 fresh contexts</p><p data-testid="form-replay-case">Case: {result.case_id} · Expected HTTP {result.expected_status} · Original HTTP {result.original_status}</p><ol>{result.observations.map((s,i)=><li key={i}>HTTP {s}</li>)}</ol><p className="muted">Not observed means the original contract violation was absent in this synthetic replay, not proof of a general fix.</p></section>;
   return <section className="panel"><h2>Focused replay result</h2><p data-testid="replay-outcome"><Badge status={result.outcome}/></p><p>{result.actions} navigation actions · 2 fresh contexts</p><p>Original signal: {result.expected.join(" · ")}</p><ol>{result.observations.map((o,i)=><li key={i}>HTTP {o.http_status} · {o.signals.join(" · ")||"No errors observed"}</li>)}</ol><p className="muted">Not observed means the original defect was absent in this fixture replay, not proof of a general fix.</p></section>
 }
 function Results({token,id,onQueued}:{token:string;id:string;onQueued:(id:string)=>void}) {
@@ -143,7 +144,7 @@ function Results({token,id,onQueued}:{token:string;id:string;onQueued:(id:string
         {f.classification==="confirmed"&&<><RegressionDownload token={token} id={id} stateId={f.state_id}/><ReplayFinding token={token} id={id} stateId={f.state_id} onQueued={onQueued}/></>}
         <details><summary>Reproduction path and evidence</summary><ol>{f.path.map((p,n)=><li className="mono" key={n}>{p}</li>)}</ol>{f.evidence.map(e=><div className="evidence" key={e.sha256}><EvidencePreview token={token} id={id} digest={e.sha256}/><b>PNG · {e.bytes} bytes</b><p className="mono">{e.file}</p><p className="mono">SHA-256: {e.sha256}</p></div>)}<small>Local files are also retained by the dispatcher.</small></details>
       </article>)}</section>
-    {forms&&<section className="panel" data-testid="form-suite"><h2>Generated form tests</h2><p className="muted">Contract {forms.contract} · fresh contexts · synthetic values only</p><p data-testid="form-summary">{forms.cases.length} cases · {forms.cases.filter(c=>c.classification==="passed").length} passed · {forms.cases.filter(c=>c.classification==="confirmed").length} confirmed defects · {forms.cases.filter(c=>c.classification==="diverged").length} diverged</p><div className="table-scroll"><table><thead><tr><th>Case</th><th>Expected HTTP</th><th>Observed HTTP</th><th>Replays</th><th>Result</th></tr></thead><tbody>{forms.cases.map(c=><tr key={c.id}><td>{c.id}</td><td>{c.expected}</td><td>{c.observed}</td><td>{c.replays.join(" / ")||"—"}</td><td><Badge status={c.classification}/>{c.classification==="confirmed"&&<RegressionDownload token={token} id={id} stateId={c.id} formCase/>}</td></tr>)}</tbody></table></div><p className="muted">Expected 400/409 responses are successful validation cases. The form contract finding uses recorded HTTP observations; confirmed form cases can export a regression test. Individual replay and PNG evidence remain navigation-only.</p></section>}
+    {forms&&<section className="panel" data-testid="form-suite"><h2>Generated form tests</h2><p className="muted">Contract {forms.contract} · fresh contexts · synthetic values only</p><p data-testid="form-summary">{forms.cases.length} cases · {forms.cases.filter(c=>c.classification==="passed").length} passed · {forms.cases.filter(c=>c.classification==="confirmed").length} confirmed defects · {forms.cases.filter(c=>c.classification==="diverged").length} diverged</p><div className="table-scroll"><table><thead><tr><th>Case</th><th>Expected HTTP</th><th>Observed HTTP</th><th>Replays</th><th>Result</th></tr></thead><tbody>{forms.cases.map(c=><tr key={c.id}><td>{c.id}</td><td>{c.expected}</td><td>{c.observed}</td><td>{c.replays.join(" / ")||"—"}</td><td><Badge status={c.classification}/>{c.classification==="confirmed"&&<><RegressionDownload token={token} id={id} stateId={c.id} formCase/><ReplayFinding token={token} id={id} stateId={c.id} onQueued={onQueued} formCase/></>}</td></tr>)}</tbody></table></div><p className="muted">Expected 400/409 responses are successful validation cases. The form contract finding uses recorded HTTP observations; confirmed form cases can export a regression test or replay the selected case. PNG evidence remains navigation-only.</p></section>}
     <StateGraph graph={graph} findings={findings}/>
   </>
 }
