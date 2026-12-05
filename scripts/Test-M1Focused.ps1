@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)]
-    [ValidateSet('Fingerprint','Regression','Navigation','Isolation','Observation','Cyclic','Resources','FormPolicy','Exports','Backup','Dashboard','Environments','TargetPolicy','UIProbe','Targets','TargetReadiness','GatewayBridge','TargetPipeline','TargetEgress')]
+    [ValidateSet('Fingerprint','Regression','Navigation','Isolation','Observation','Cyclic','Resources','FormPolicy','Exports','Backup','Dashboard','Environments','TargetPolicy','UIProbe','Targets','TargetReadiness','GatewayBridge','TargetPipeline','TargetEgress','TargetFirewall')]
     [string]$Suite,
     [ValidateRange(1024,65535)][int]$Port = 18082,
     [switch]$ColdBuild
@@ -46,7 +46,7 @@ try {
         $validationEvidence = New-QAForgeValidationEvidence -Suite $Suite -ColdBuild ([bool]$ColdBuild)
         $buildFlags = @('--platform','linux/amd64')
         if ($ColdBuild) { $buildFlags += '--no-cache' }
-        $target = if ($Suite -eq 'Exports') { 'export-tests' } else { 'runtime' }
+        $target = if ($Suite -eq 'Exports') { 'export-tests' } elseif ($Suite -eq 'TargetFirewall') { 'firewall-tests' } else { 'runtime' }
         Docker build @buildFlags -f infra/Dockerfile.m0 --target $target -t $workerImage .
         $imageBuilt = $true
         if ($Suite -notin @('Backup','Dashboard','Environments','Targets','TargetReadiness','TargetPipeline')) {
@@ -63,6 +63,7 @@ try {
                 'UIProbe' { $testArgs += @('backend/tests/test_ui_probe.py','backend/tests/ui_probe_acceptance.py') }
                 'GatewayBridge' { $testArgs += @('backend/tests/test_target_bridge.py','backend/tests/target_bridge_acceptance.py') }
                 'TargetEgress' { $testArgs += @('backend/tests/test_target_egress.py','backend/tests/test_target_bound_gateway.py') }
+                'TargetFirewall' { $testArgs += 'backend/tests/test_target_firewall.py' }
                 'Regression' { }
                 default { throw 'Unknown focused engine suite' }
             }
@@ -74,6 +75,9 @@ try {
             } elseif ($Suite -eq 'TargetEgress') {
                 Docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 256m --add-host resolver.example.com.:1.1.1.1 --add-host resolver-denied.example.com.:127.0.0.1 $workerImage python -m pytest -q -p no:cacheprovider backend/tests/target_egress_acceptance.py | Tee-Object -FilePath (Join-Path $root 'native-resolver.log')
                 Check $true "native IPv4 resolver accepts only reviewed disposable hosts records with no external network"
+            } elseif ($Suite -eq 'TargetFirewall') {
+                . ./scripts/TargetFirewallAcceptance.ps1
+                Invoke-QAForgeTargetFirewallAcceptance -Project $project -Root $root -WorkerImage $workerImage
             }
         } else {
             & ./scripts/Test-M1Fingerprint.ps1

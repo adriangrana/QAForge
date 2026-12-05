@@ -29,4 +29,11 @@ USER qaforge
 FROM engine AS live-cancel-tests
 COPY --chown=qaforge:qaforge backend/tests/live_cancel_hook.py /app/backend/sitecustomize.py
 
+# Kernel firewall acceptance tooling only. The runtime has no nft installation.
+FROM engine AS firewall-tests
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends nftables \
+    && rm -rf /var/lib/apt/lists/*
+USER qaforge
+
 FROM engine AS runtime
