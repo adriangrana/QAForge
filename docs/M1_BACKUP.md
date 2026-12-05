@@ -86,3 +86,6 @@ Owner provided complete Windows/Docker Desktop logs at detached worktree revisio
 
 
 Schema 12 on feature/m2-durable-admission adds target_read_sessions as tenth table, manifests qaforge-m2-backup-v4 and qaforge-m2-backup-verification-v4. Verifier continues to accept 9/10/11. Migration/restore controls updated, actual acceptance pending. Do not start schema-12 runtime against persistent workspace until disposable gate and fresh verified backup; never downgrade a migrated volume.
+
+
+Owner schema-12 disposable restore acceptance passed at a622d2a: 27 checks, 220 pytest, all ten table fingerprints matched, session ledger retained after restart. New static pipeline does not change schema. Persistent backup and upgrade still require explicit owner evidence; do not downgrade a migrated volume.

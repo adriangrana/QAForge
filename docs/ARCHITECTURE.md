@@ -246,3 +246,6 @@ Inactive static bridge design: browser process in network-none worker -> bounded
 
 
 Schema 12 prototype: trusted control plane SessionIntent -> target_read_sessions (one session per exact approval, database deadline, persisted attempts, terminal state) -> atomic reserve -> validated resolution/pinned HTTPS -> liveness before dial and before release. Not connected to browser or job API. Browser remains network-none; actual trusted broker egress, durable session-to-process binding and deadline enforcement remain open. No raw target response stored by ledger.
+
+
+Inactive controlled static pipeline: fresh DB claim -> monotonic supervised broker -> atomic read reservation -> pinned verified TLS HTML -> Unix-socket document -> OS-isolated Chromium -> deterministic BFS over discovered exact approved anchor paths -> minimized typed observations and observed-link edges. No raw target response persistence, external report importer or SPA semantics. Test TLS address mapping confined to fixture harness. Reference-host integrated gate pending; schema remains 12.

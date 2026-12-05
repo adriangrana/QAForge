@@ -73,3 +73,6 @@ Owner screenshot of schema-10 Projects showed all create forms permanently visib
 
 
 M2.3 durable session prototype: bind a session to a single approved policy identity; constrain request count/duration to target and environment, use database clock, serialize committed attempts, preserve consumed budget across retries/restarts, never automatically renew or refund, deny expired/revoked/cancelled or wrong-scope requests. Keep result bodies out of the ledger. One session per approval is provisional; repeated-run quota and proposal lifecycle require product review. No external runs enabled by this record alone.
+
+
+Static read prototype: require fresh durable claim for supervised broker; no restart of existing claim; close after child exits or deadline. Accept only strictly supported verified UTF-8 HTML responses. Discover and follow exact approved anchor routes in deterministic bounded BFS; do not infer route coverage or confirmed defects from status alone. Mark incomplete/unavailable observations and link truncation. No raw HTML, link text, cookies or headers persisted in result. Actual production integration remains gated.

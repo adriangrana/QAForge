@@ -352,3 +352,6 @@ Owner reported GatewayBridge successful rerun following Windows argv correction 
 
 
 Latest development branch feature/m2-durable-admission: schema-12 trusted admission ledger and committed reservation-to-pinned-transport composition. 60 new unit controls passed; PostgreSQL/migration/backup acceptance pending (TargetReadiness expects 27 checks / 220 pytest). Schema-11 branch unchanged; external runs disabled. See docs/PROGRESS.md.
+
+
+Latest M2.3: schema-12 owner TargetReadiness passed (27 checks / 220 pytest). New supervised static TLS pipeline and deterministic BFS explorer: 44 local pytest passed; TargetPipeline Docker gate (4 checks / 45 pytest expected) pending. No new schema/UI or external execution activation. See PROGRESS.md.

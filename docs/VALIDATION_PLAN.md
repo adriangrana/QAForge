@@ -75,3 +75,6 @@ Owner reported GatewayBridge successful rerun following Windows argv correction 
 
 
 Schema-12 durable admission development branch: 60 local pytest cases observed (38 session + 22 composition, 0.08s). Extended TargetReadiness expects 27 script checks and 220 pytest (218 policy/model + 2 Chromium), plus real DB concurrency, migration v9->10->11->12, ten-table archive/restore with nonempty session ledger and restart fingerprint. These new reference checks are pending. No new release or persistent upgrade acceptance.
+
+
+Owner schema-12 TargetReadiness at a622d2a passed 27 checks / 220 pytest in 99.15s, actual PostgreSQL and ten-table restoration validated. New TargetPipeline expected 4 script checks / 45 pytest; 44 local pytest observed in 1.24s including real loopback TLS+IPC and real supervised deadline, with synthetic ledger. New actual PostgreSQL + sandboxed Chromium + separate broker integration not yet executed. Reference-host focused command in existing detached validation worktree; no need to rerun old TargetReadiness or migrate persistent DB. Full regression pending.

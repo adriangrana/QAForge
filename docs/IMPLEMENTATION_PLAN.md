@@ -144,3 +144,6 @@ M2.3: schema-11 persistent config focused acceptance passed at 015ad95/864e7d5. 
 
 
 M2.3 durable admission: feature/m2-durable-admission implements schema-12 trusted one-session-per-approval ledger and reservation/transport composition. 60 pure controls passed. Reference TargetReadiness (27 checks / 220 pytest expected) pending; no external execution. Next independently restricted broker/upstream transport, integrated deadline/cancellation and authorized static exploration.
+
+
+M2.3 durable admission owner TargetReadiness passed 27 checks / 220 pytest at a622d2a. Next static pipeline and deterministic explorer implemented with 44 locally passing tests; TargetPipeline expected 4 checks / 45 pytest on separate disposable host. Next after acceptance: production restricted resolver/egress, live-run lifecycle, explicit authorized static target, and then richer dynamic app testing. External execution still disabled.
