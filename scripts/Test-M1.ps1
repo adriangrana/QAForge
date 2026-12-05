@@ -678,8 +678,8 @@ try {
     $lostEventStates = @(Invoke-RestMethod -Uri "$base/jobs/$($lostJob.id)/events" -Headers $headers -TimeoutSec 10).items
     Check (($lostEventStates.status -join ',') -eq 'queued,running,failed,failed') "dispatcher loss and verified cleanup are durably audited"
     $containers = @($containers | Where-Object { $_ -ne $lostContainer -and $_ -ne "qaforge-job-$($successorJob.id)" })
-    Docker run --rm --init --network "$($project)_storage" --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m -e QAFORGE_API_TOKEN -e QAFORGE_UI_TEST_URL=http://api:8000 $workerImage python -m pytest -q -p no:cacheprovider backend/tests/forms_dashboard_acceptance.py
-    Check $true "real form dashboard acceptance passed"
+    Docker run --rm --init --network "$($project)_storage" --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m -e QAFORGE_API_TOKEN -e QAFORGE_UI_TEST_URL=http://api:8000 $workerImage python -m pytest -q -p no:cacheprovider backend/tests/forms_dashboard_acceptance.py backend/tests/workspace_sections_acceptance.py
+    Check $true "real form dashboard and sidebar workspace acceptance passed"
 
     # Retention is tested on a separate duplicate of a fully backed-up run.
     # Only the disposable test database is aged/temporarily altered. The
