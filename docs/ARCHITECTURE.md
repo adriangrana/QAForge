@@ -249,3 +249,6 @@ Schema 12 prototype: trusted control plane SessionIntent -> target_read_sessions
 
 
 Inactive controlled static pipeline: fresh DB claim -> monotonic supervised broker -> atomic read reservation -> pinned verified TLS HTML -> Unix-socket document -> OS-isolated Chromium -> deterministic BFS over discovered exact approved anchor paths -> minimized typed observations and observed-link edges. No raw target response persistence, external report importer or SPA semantics. Test TLS address mapping confined to fixture harness. Reference-host integrated gate pending; schema remains 12.
+
+
+Controlled supervised static pipeline accepted at c90d7c0 (45 pytest, four checks). New inactive read_bound_static -> reviewed immutable IPv4 binding/fingerprint -> durable reservation -> native exact-host resolver -> numeric destination check -> pinned verified HTML TLS -> minimized static document. No active launcher, egress firewall or persistent address provisioning yet; OS isolation must be independent of this application control.

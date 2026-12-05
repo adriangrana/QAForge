@@ -147,3 +147,6 @@ M2.3 durable admission: feature/m2-durable-admission implements schema-12 truste
 
 
 M2.3 durable admission owner TargetReadiness passed 27 checks / 220 pytest at a622d2a. Next static pipeline and deterministic explorer implemented with 44 locally passing tests; TargetPipeline expected 4 checks / 45 pytest on separate disposable host. Next after acceptance: production restricted resolver/egress, live-run lifecycle, explicit authorized static target, and then richer dynamic app testing. External execution still disabled.
+
+
+M2.3 owner TargetPipeline passed at c90d7c0 (4 checks / 45 pytest). Reviewed IPv4 resolver and egress binding implemented; 27 local tests passed, composed and native NSS TargetEgress pending (2 checks / 38 pytest expected). Remaining gate: independent OS egress and trusted provisioning, then external run lifecycle and report ingestion; no public execution enabled.

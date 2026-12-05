@@ -76,3 +76,6 @@ M2.3 durable session prototype: bind a session to a single approved policy ident
 
 
 Static read prototype: require fresh durable claim for supervised broker; no restart of existing claim; close after child exits or deadline. Accept only strictly supported verified UTF-8 HTML responses. Discover and follow exact approved anchor routes in deterministic bounded BFS; do not infer route coverage or confirmed defects from status alone. Mark incomplete/unavailable observations and link truncation. No raw HTML, link text, cookies or headers persisted in result. Actual production integration remains gated.
+
+
+Before external connection, separately review the concrete public IPv4 destination set, bind it to exact target/scope identity, deny DNS drift outside that set and validate numeric destination independently before TLS. Do not equate name-service resolution with permission or a network firewall. IPv6 unsupported in first slice; new address review needed on drift. Trusted provisioning, independent OS restriction and live-run acceptance remain required.

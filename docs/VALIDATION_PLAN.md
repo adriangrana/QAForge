@@ -78,3 +78,6 @@ Schema-12 durable admission development branch: 60 local pytest cases observed (
 
 
 Owner schema-12 TargetReadiness at a622d2a passed 27 checks / 220 pytest in 99.15s, actual PostgreSQL and ten-table restoration validated. New TargetPipeline expected 4 script checks / 45 pytest; 44 local pytest observed in 1.24s including real loopback TLS+IPC and real supervised deadline, with synthetic ledger. New actual PostgreSQL + sandboxed Chromium + separate broker integration not yet executed. Reference-host focused command in existing detached validation worktree; no need to rerun old TargetReadiness or migrate persistent DB. Full regression pending.
+
+
+Owner TargetPipeline accepted at c90d7c0: 4 checks / 45 pytest in 29.45s. New TargetEgress: 27 resolver/binding tests locally passed in 0.07s; 10 gateway composition cases and 1 native NSS control with Docker network none remain unexecuted. Expected 2 checks / 38 pytest, no database or frontend build. Native NSS fixture is local hosts mapping, not live public DNS. No full release acceptance.

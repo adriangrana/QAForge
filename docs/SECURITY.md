@@ -129,3 +129,7 @@ PostgreSQL session identity is bound to the exact approved project/environment/p
 
 ### Supervised static pipeline (inactive)
 A fresh-only session claim, monotonic child deadline and terminal close compose the existing durable ledger with strict verified HTML transport. Reject unsupported Content-Type, charset and status before body read. Controlled loopback TLS only, test-only numeric dial mapping, broker internal network and browser network none with read-only IPC volume. DOM extraction returns only exact approved paths; no raw document data in report. No public DNS, external runtime or production egress. Revocation checks do not undo a dispatched GET or instantly terminate in-flight I/O; supervisor cannot guarantee descendant cleanup or bound browser evaluate. Actual new Docker gate pending.
+
+
+### Reviewed IPv4 destination binding (inactive)
+Native IPv4 OS name resolution on the exact approved absolute hostname; reject all answers if any result is unsafe or outside the independently reviewed address set. Verify separate immutable egress fingerprint and exact session/policy identity, then recheck pinned hostname/IP/path/port/method before strict TLS dial. DNS/NSS results are not automatically approved. This is an application control, not OS-level egress enforcement or proof of ownership. No IPv6, no public execution, no live provisioning. Native NSS Docker control pending; a real broker kernel egress boundary and trusted launch binding remain mandatory.
