@@ -305,3 +305,7 @@ Owner supplied verification JSON from the existing local M1 workspace backup wor
 ## Maintainer local M2 startup confirmation — 2026-12-05
 
 After the verified schema-9 pre-upgrade backup and instructions to start the M2 branch against the existing local workspace, the maintainer confirmed that it works. Owner-reported startup success; no screenshot, post-upgrade schema query, row fingerprints or independent confirmation of every historical record was supplied. The pre-upgrade backup remains the recovery point. Do not start M1 schema-9 code against the upgraded volume. Current M2 environment and recent-insights increments have passed disposable focused and full regression; external execution, integrated UI findings, authentication, saved suites/builds and regression engine remain pending. No merge, release or change in authorization policy.
+
+
+### Current M2.3 development
+Implemented inactive expiring read approvals, serialized request admission and a pinned HTTPS read transport (65 new offline unit controls passed). External execution remains disabled; these components are not wired into the browser/dispatcher or API. No migration or runtime changes; current local workspace need not restart. Focused TargetPolicy now expects 116 pytest cases. See progress and security for limitations and remaining gates.

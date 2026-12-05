@@ -59,3 +59,6 @@ FR-06 and FR-08: independent Findings and State explorer are cross-run workspace
 
 ### UI anomaly candidates (M2 refinement)
 During controlled exploration, a read-only probe may produce bounded objective UI candidates: broken visible images, page horizontal overflow, single-line clipping and obstructed controls. Output must omit arbitrary text, input values and target-specific selectors; retain rule version and observation context. Intentional overlap, ellipsis and modal behavior require negative controls. Confirm only against an approved rule/contract with reproducible observation; otherwise label candidate. Initial static probe exists; run persistence, independent replay, review UI and approved evidence remain pending. M3 adds approved baselines, responsive comparisons and accessibility.
+
+
+External read admission (prototype): explicit trusted approval must bind project, environment, exact scope and request budget to a bounded validity period; missing, revoked, expired or changed approval denies admission. Denied policy must not resolve or dial; failed destination validation consumes the reserved attempt. No redirect, retry, secret propagation or raw response persistence. Safe GET semantics must be explicitly approved. Current components are offline-tested, not an enabled external-run workflow.
