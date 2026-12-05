@@ -20,20 +20,21 @@ function Invoke-M1BackupAcceptance {
     Docker @compose stop api
     $backup = & ./scripts/Backup-M1.ps1 -Project $project -BackupRoot $backupRoot
     $backupManifest = Get-Content -Raw -LiteralPath (Join-Path $backup.folder 'manifest.json') | ConvertFrom-Json
-    Check ($backupManifest.schema -eq 'qaforge-m1-backup-v1' -and $backup.bytes -gt 0 -and
+    Check ($backupManifest.schema -eq 'qaforge-m2-backup-v2' -and $backup.bytes -gt 0 -and
         (Get-Item -LiteralPath $backup.archive).Length -eq $backup.bytes -and
         (Get-FileHash -LiteralPath $backup.archive -Algorithm SHA256).Hash -ieq $backup.sha256) "real PostgreSQL archive created with verified SHA-256"
-    Check (@($backupManifest.tables).Count -eq 7 -and
-        ($backupManifest.tables | Where-Object name -eq 'qaforge_migrations').rows -eq 9 -and
+    Check (@($backupManifest.tables).Count -eq 8 -and
+        ($backupManifest.tables | Where-Object name -eq 'qaforge_migrations').rows -eq 10 -and
+        ($backupManifest.tables | Where-Object name -eq 'fixture_environments').rows -gt 0 -and
         ($backupManifest.tables | Where-Object name -eq 'fixture_runs').rows -gt 0 -and
         ($backupManifest.tables | Where-Object name -eq 'fixture_evidence').rows -ge 3 -and
-        ($backupManifest.tables | Where-Object name -eq 'fixture_job_activity').rows -gt 0) "backup includes migrations, projects, jobs, reports, evidence and activity"
+        ($backupManifest.tables | Where-Object name -eq 'fixture_job_activity').rows -gt 0) "backup includes migrations, projects, environments, jobs, reports, evidence and activity"
     $verifiedBackup = & ./scripts/Test-M1Backup.ps1 -Folder $backup.folder
     Check ($verifiedBackup.verified -and $verifiedBackup.container_removed -and
         $verifiedBackup.archive_sha256 -eq $backup.sha256 -and
-        $verifiedBackup.schema_versions -eq '1,2,3,4,5,6,7,8,9') "archive restores transactionally into fresh isolated PostgreSQL and temporary container is removed"
+        $verifiedBackup.schema_versions -eq '1,2,3,4,5,6,7,8,9,10') "archive restores transactionally into fresh isolated PostgreSQL and temporary container is removed"
     . ./scripts/BackupSupport.ps1
-    Check ((Get-QAForgeFingerprintJson $verifiedBackup.tables) -ceq (Get-QAForgeFingerprintJson $backupManifest.tables)) "all seven restored table fingerprints match including full reports and PNG bytes"
+    Check ((Get-QAForgeFingerprintJson $verifiedBackup.tables) -ceq (Get-QAForgeFingerprintJson $backupManifest.tables)) "all eight restored table fingerprints match including full reports and PNG bytes"
     $damaged = Join-Path $backupRoot 'damaged-control'
     New-Item -ItemType Directory -Path $damaged | Out-Null
     Copy-Item -LiteralPath $backup.archive -Destination (Join-Path $damaged 'database.dump')

@@ -7,9 +7,15 @@ $PSNativeCommandUseErrorActionPreference = $false
 . (Join-Path $PSScriptRoot 'BackupSupport.ps1')
 $root = (Get-Item -LiteralPath $Folder).FullName
 $manifest = Get-Content -Raw -LiteralPath (Join-Path $root 'manifest.json') | ConvertFrom-Json
-if ($manifest.schema -cne 'qaforge-m1-backup-v1' -or $manifest.archive -cne 'database.dump' -or
+$schemaVersion = switch -CaseSensitive ($manifest.schema) {
+    'qaforge-m1-backup-v1' { 9 }
+    'qaforge-m2-backup-v2' { 10 }
+    default { throw 'Invalid backup manifest' }
+}
+if ($manifest.archive -cne 'database.dump' -or
     $manifest.postgres_image_id -cnotmatch '^sha256:[a-f0-9]{64}$' -or $manifest.sha256 -cnotmatch '^[a-f0-9]{64}$' -or
-    @($manifest.tables).Count -ne 7) { throw 'Invalid backup manifest' }
+    @($manifest.tables).Count -ne @(Get-QAForgeFingerprintTables $schemaVersion).Count) { throw 'Invalid backup manifest' }
+$expectedFingerprint = Get-QAForgeFingerprintJson $manifest.tables $schemaVersion
 $archive = Join-Path $root 'database.dump'
 if ((Get-Item -LiteralPath $archive).Length -ne $manifest.bytes -or
     (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ine $manifest.sha256) {
@@ -34,13 +40,13 @@ try {
     if ($empty -cne '0') { throw 'Verification database is not empty' }
     Invoke-QAForgeDocker cp $archive "$($id):/tmp/verify.dump" | Out-Null
     Invoke-QAForgeDocker exec $id pg_restore --exit-on-error --single-transaction --no-owner --no-acl -U qaforge -d qaforge /tmp/verify.dump | Out-Null
-    $restored = @(Get-QAForgeDatabaseFingerprint $id)
-    if ((Get-QAForgeFingerprintJson $restored) -cne (Get-QAForgeFingerprintJson $manifest.tables)) {
+    $restored = @(Get-QAForgeDatabaseFingerprint $id $schemaVersion)
+    if ((Get-QAForgeFingerprintJson $restored $schemaVersion) -cne $expectedFingerprint) {
         throw 'Restored database differs from backup fingerprint'
     }
-    $version = ((Invoke-QAForgeDocker exec $id psql -X -qAt -v ON_ERROR_STOP=1 -U qaforge -d qaforge -c "SELECT string_agg(version::text,',' ORDER BY version) FROM qaforge_migrations;") -join '').Trim()
-    if ($version -cne '1,2,3,4,5,6,7,8,9') { throw 'Unexpected restored M1 schema version' }
-    $result = [ordered]@{schema='qaforge-m1-backup-verification-v1';archive_sha256=$manifest.sha256;schema_versions=$version;tables=$restored;verified=$true}
+    $version = (1..$schemaVersion) -join ','
+    $resultSchema = if ($schemaVersion -eq 9) { 'qaforge-m1-backup-verification-v1' } else { 'qaforge-m2-backup-verification-v2' }
+    $result = [ordered]@{schema=$resultSchema;archive_sha256=$manifest.sha256;schema_versions=$version;tables=$restored;verified=$true}
 }
 finally {
     $env:POSTGRES_PASSWORD = $previousPassword

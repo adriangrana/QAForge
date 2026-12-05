@@ -1,48 +1,44 @@
-# Fast regression for JSON parsing under the actual host PowerShell version.
+# Fast regression for v9 and v10 JSON parsing under the actual host PowerShell version.
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'BackupSupport.ps1')
-$sample = @(Get-QAForgeFingerprintTables | ForEach-Object {
-    [ordered]@{name=$_;rows=0;sha256=('a' * 64)}
-})
-$json = ConvertTo-Json -InputObject $sample -Depth 4 -Compress
-$observed = @(ConvertFrom-QAForgeFingerprintJson $json)
-if ($observed.Count -ne 7) {
-    throw "Fingerprint parser returned $($observed.Count) rows instead of 7"
-}
-$expectedJson = Get-QAForgeFingerprintJson $sample
-$actualJson = Get-QAForgeFingerprintJson $observed
-if ($actualJson -cne $expectedJson) {
-    # All data here is a fixed synthetic test sample, never a real report.
-    Write-Host "Expected synthetic fingerprint: $expectedJson"
-    Write-Host "Actual synthetic fingerprint:   $actualJson"
-    throw 'Fingerprint comparison did not preserve the seven rows'
-}
-$reversed = @($observed[6..0])
-if ((Get-QAForgeFingerprintJson $reversed) -cne $expectedJson) {
-    throw 'Fingerprint comparison depends on input order'
-}
-$observed[0].rows = 1
-if ((Get-QAForgeFingerprintJson $observed) -ceq $expectedJson) {
-    throw 'Fingerprint comparison missed a changed row count'
-}
-$observed[0].rows = 0
-$observed[0].sha256 = 'b' * 64
-if ((Get-QAForgeFingerprintJson $observed) -ceq $expectedJson) {
-    throw 'Fingerprint comparison missed a changed hash'
-}
-function Expect-FingerprintRejection([string]$Json, [string]$Reason) {
+
+function Expect-FingerprintRejection([string]$Json, [string]$Reason, [int]$SchemaVersion) {
     $rejected = $false
-    try { ConvertFrom-QAForgeFingerprintJson $Json | Out-Null }
+    try { ConvertFrom-QAForgeFingerprintJson $Json $SchemaVersion | Out-Null }
     catch {
         if ($_.Exception.Message -cne "Invalid database fingerprint: $Reason") { throw }
         $rejected = $true
     }
     if (-not $rejected) { throw "Fingerprint parser accepted invalid input ($Reason)" }
 }
-Expect-FingerprintRejection 'not-json' 'JSON parsing failed'
-Expect-FingerprintRejection (ConvertTo-Json -InputObject @($sample[0..5]) -Compress) 'expected 7 tables, got 6'
-$duplicate = @($sample[0..5]) + @($sample[0])
-Expect-FingerprintRejection (ConvertTo-Json -InputObject $duplicate -Compress) 'unknown or duplicate table'
-Expect-FingerprintRejection ($json.Replace(('a' * 64), 'bad')) 'malformed SHA-256'
-Expect-FingerprintRejection ($json.Replace('"rows":0', '"rows":-1')) 'invalid row count'
-Write-Host "Fingerprint parser acceptance passed (PowerShell $($PSVersionTable.PSVersion))"
+
+foreach ($version in @(9,10)) {
+    $tables = @(Get-QAForgeFingerprintTables $version)
+    $count = if ($version -eq 9) { 7 } else { 8 }
+    if ($tables.Count -ne $count) { throw 'Incorrect fingerprint table set' }
+    $sample = @($tables | ForEach-Object { [ordered]@{name=$_;rows=0;sha256=('a' * 64)} })
+    $json = ConvertTo-Json -InputObject $sample -Depth 4 -Compress
+    $observed = @(ConvertFrom-QAForgeFingerprintJson $json $version)
+    if ($observed.Count -ne $count) { throw 'Incorrect fingerprint parser row count' }
+    $expectedJson = Get-QAForgeFingerprintJson $sample $version
+    if ((Get-QAForgeFingerprintJson $observed $version) -cne $expectedJson) {
+        throw 'Fingerprint comparison did not preserve all rows'
+    }
+    $reversed = @($observed[($count-1)..0])
+    if ((Get-QAForgeFingerprintJson $reversed $version) -cne $expectedJson) {
+        throw 'Fingerprint comparison depends on input order'
+    }
+    $observed[0].rows = 1
+    if ((Get-QAForgeFingerprintJson $observed $version) -ceq $expectedJson) { throw 'Missed changed row count' }
+    $observed[0].rows = 0
+    $observed[0].sha256 = 'b' * 64
+    if ((Get-QAForgeFingerprintJson $observed $version) -ceq $expectedJson) { throw 'Missed changed hash' }
+    Expect-FingerprintRejection 'not-json' 'JSON parsing failed' $version
+    $missing = @($sample[0..($count-2)])
+    Expect-FingerprintRejection (ConvertTo-Json -InputObject $missing -Compress) "expected $count tables, got $($count-1)" $version
+    $duplicate = $missing + @($sample[0])
+    Expect-FingerprintRejection (ConvertTo-Json -InputObject $duplicate -Compress) 'unknown or duplicate table' $version
+    Expect-FingerprintRejection ($json.Replace(('a' * 64), 'bad')) 'malformed SHA-256' $version
+    Expect-FingerprintRejection ($json.Replace('"rows":0', '"rows":-1')) 'invalid row count' $version
+}
+Write-Host "Fingerprint parser acceptance passed for schema 9 and 10 (PowerShell $($PSVersionTable.PSVersion))"

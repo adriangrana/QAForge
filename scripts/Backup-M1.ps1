@@ -25,7 +25,8 @@ try {
     if ($unsafe -cne '0') { throw 'Backup requires a drained queue and reconciled leases' }
     $image = ((Invoke-QAForgeDocker inspect --format '{{.Image}}' $db) -join '').Trim()
     if ($image -cnotmatch '^sha256:[a-f0-9]{64}$') { throw 'Unexpected database image identity' }
-    $before = @(Get-QAForgeDatabaseFingerprint $db)
+    $schemaVersion = Get-QAForgeDatabaseSchemaVersion $db
+    $before = @(Get-QAForgeDatabaseFingerprint $db $schemaVersion)
     $nonce = [guid]::NewGuid().ToString('N')
     $root = Join-Path ([IO.Path]::GetFullPath($BackupRoot)) "m1-backup-$nonce"
     New-Item -ItemType Directory -Path $root -Force | Out-Null
@@ -34,14 +35,14 @@ try {
     Invoke-QAForgeDocker exec $db pg_dump -U qaforge -d qaforge --format=custom --no-owner --no-acl --file=$remote | Out-Null
     Invoke-QAForgeDocker exec $db pg_restore --list $remote | Out-Null
     Invoke-QAForgeDocker cp "$($db):$remote" $archive | Out-Null
-    $after = @(Get-QAForgeDatabaseFingerprint $db)
-    if ((Get-QAForgeFingerprintJson $before) -cne (Get-QAForgeFingerprintJson $after)) {
+    $after = @(Get-QAForgeDatabaseFingerprint $db $schemaVersion)
+    if ((Get-QAForgeFingerprintJson $before $schemaVersion) -cne (Get-QAForgeFingerprintJson $after $schemaVersion)) {
         throw 'Database changed during backup; no verified manifest produced'
     }
     $size = (Get-Item -LiteralPath $archive).Length
     if ($size -le 0) { throw 'Empty backup archive' }
     $manifest = [ordered]@{
-        schema='qaforge-m1-backup-v1'
+        schema= $(if ($schemaVersion -eq 9) { 'qaforge-m1-backup-v1' } else { 'qaforge-m2-backup-v2' })
         project=$Project
         created_utc=[DateTime]::UtcNow.ToString('o')
         postgres_image_id=$image

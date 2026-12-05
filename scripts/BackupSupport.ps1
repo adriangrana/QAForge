@@ -5,14 +5,26 @@ function Invoke-QAForgeDocker {
     return $result
 }
 
-function Get-QAForgeFingerprintTables {
+function Get-QAForgeFingerprintTables([int]$SchemaVersion = 10) {
     $tables = @('qaforge_migrations','fixture_projects','fixture_runs','fixture_evidence',
                 'fixture_jobs','fixture_job_events','fixture_job_activity')
+    if ($SchemaVersion -eq 10) { $tables += 'fixture_environments' }
+    elseif ($SchemaVersion -ne 9) { throw 'Unsupported fingerprint schema version' }
     return $tables
 }
 
-function ConvertFrom-QAForgeFingerprintJson([string]$Json) {
-    $tables = @(Get-QAForgeFingerprintTables)
+function Get-QAForgeDatabaseSchemaVersion([string]$Container) {
+    if ($Container -cnotmatch '^[a-f0-9]{64}$') { throw 'Expected immutable database container ID' }
+    $version = ((Invoke-QAForgeDocker exec $Container psql -X -qAt -v ON_ERROR_STOP=1 -U qaforge -d qaforge -c "SELECT string_agg(version::text,',' ORDER BY version) FROM qaforge_migrations;") -join '').Trim()
+    switch -CaseSensitive ($version) {
+        '1,2,3,4,5,6,7,8,9' { return 9 }
+        '1,2,3,4,5,6,7,8,9,10' { return 10 }
+        default { throw 'Unexpected database schema version' }
+    }
+}
+
+function ConvertFrom-QAForgeFingerprintJson([string]$Json, [int]$SchemaVersion = 10) {
+    $tables = @(Get-QAForgeFingerprintTables $SchemaVersion)
     try {
         # Windows PowerShell 5.1 emits a JSON array as one pipeline object,
         # whereas PowerShell 7 normally enumerates it. Assign first, then
@@ -41,24 +53,29 @@ function ConvertFrom-QAForgeFingerprintJson([string]$Json) {
     return $items
 }
 
-function Get-QAForgeDatabaseFingerprint([string]$Container) {
+function Get-QAForgeDatabaseFingerprint([string]$Container, [int]$SchemaVersion = 0) {
     if ($Container -cnotmatch '^[a-f0-9]{64}$') { throw 'Expected immutable database container ID' }
     # Fixed trusted table names. Hash each complete row, then the sorted row
     # hashes; include empty tables. No raw report, PNG or lease values printed.
-    $tables = @(Get-QAForgeFingerprintTables)
+    $actualVersion = Get-QAForgeDatabaseSchemaVersion $Container
+    if ($SchemaVersion -eq 0) { $SchemaVersion = $actualVersion }
+    if ($SchemaVersion -ne $actualVersion) { throw 'Database schema differs from requested fingerprint version' }
+    $tables = @(Get-QAForgeFingerprintTables $SchemaVersion)
+    $actualTables = @(Invoke-QAForgeDocker exec $Container psql -X -qAt -v ON_ERROR_STOP=1 -U qaforge -d qaforge -c "SELECT tablename FROM pg_tables WHERE schemaname='public' ORDER BY tablename;")
+    if (($actualTables -join ',') -cne (($tables | Sort-Object) -join ',')) { throw 'Unexpected database table set' }
     $parts = @()
     foreach ($table in $tables) {
         $parts += "SELECT '$table' AS name, count(*) AS rows, encode(sha256(convert_to(coalesce(string_agg(h,'' ORDER BY h),''),'UTF8')),'hex') AS sha256 FROM (SELECT encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') AS h FROM public.$table t) hashes"
     }
     $sql = "SET TIME ZONE 'UTC'; SET bytea_output='hex'; SELECT jsonb_agg(to_jsonb(s) ORDER BY name) FROM ($($parts -join ' UNION ALL ')) s;"
     $raw = Invoke-QAForgeDocker exec $Container psql -X -qAt -v ON_ERROR_STOP=1 -U qaforge -d qaforge -c $sql
-    return (ConvertFrom-QAForgeFingerprintJson ($raw -join ''))
+    return (ConvertFrom-QAForgeFingerprintJson ($raw -join '') $SchemaVersion)
 }
 
-function Get-QAForgeFingerprintJson($Items) {
+function Get-QAForgeFingerprintJson($Items, [int]$SchemaVersion = 10) {
     # Never sort mixed OrderedDictionary / PSCustomObject inputs by an
     # adapted property. Normalize both representations in fixed schema order.
-    $tables = @(Get-QAForgeFingerprintTables)
+    $tables = @(Get-QAForgeFingerprintTables $SchemaVersion)
     $inputRows = @($Items)
     if ($inputRows.Count -ne $tables.Count) {
         throw 'Invalid fingerprint comparison: unexpected table count'
