@@ -63,3 +63,8 @@ Ported the offline dependency inventory and its four passing synthetic unit cont
 
 
 Maintainer visual review: owner shared the running M1 Overview and seven-entry sidebar and stated it looked good. General direction and displayed layout accepted for continuation, not exhaustive product acceptance. M1 branch records this in 0076dc0. Remaining gates unchanged except this limited visual review. M2 offline target-scope and static UI probe evidence is not M1 release evidence.
+
+
+## Maintainer full M1 rerun — 2026-12-05
+
+After the M1 visual direction review and validation provenance instrumentation, maintainer was instructed to switch to feature/m1-dispatcher-recovery, pull, and execute Test-M1.ps1. Maintainer reported `M1 acceptance: 273 checks passed`. This is a new owner-reported full local fixture acceptance result, not a new independent release audit. The exact tested SHA, individual pytest output, validation-evidence.json, backup verification and teardown log were not supplied in this report. M1 branch HEAD observed at recording: 0076dc072266e2db13f9705d9aa7a614f915989e; not independently established as the tested checkout. General Overview/sidebar design review recorded previously. Remaining gates include formal ADR and fixture-contract decisions, backend lint/types, current installed dependency/license/advisory review and independent release acceptance. M2 disposable validation can proceed; no merge, tag, release, persistent schema upgrade or external target execution authorized by this result.
