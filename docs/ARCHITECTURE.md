@@ -240,3 +240,6 @@ The inactive target_deadline primitive supervises one trusted spawn child and re
 
 
 Schema 11 target_read_policies stores immutable configuration and approval lifecycle for project/environment with composite FK. m2_targets is local API persistence; target_configuration provides pure validated representation, target_authorization defines inactive transport policy. Runtime jobs do not reference or consume this table. A future gateway requires explicit durable run/approval binding and independent network boundary; status approved alone is never permission to execute in this increment. Backup manifest v3 includes the ninth table and v9/v10 remain readable.
+
+
+Inactive static bridge design: browser process in network-none worker -> bounded AF_UNIX request -> separate trusted broker -> exact independent scope check -> controlled static document callback. Broker response is status plus UTF-8 HTML; no upstream headers. Fixture-only broker acceptance uses dedicated internal Docker network and socket volume. Actual HTTPS transport, resolver, trusted approval-to-run binding and process deadline/cancellation are not yet integrated. Static JS-disabled rendering is not full exploration of an SPA.
