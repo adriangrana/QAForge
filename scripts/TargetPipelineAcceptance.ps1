@@ -29,14 +29,15 @@ function Invoke-QAForgeTargetPipelineAcceptance {
         $ipcCreated = $true
         Docker volume create $certVol | Out-Null
         $certCreated = $true
-        $ipcMount = "type=volume,source=$ipcVol,target=/ipc"
-        $certMount = "type=volume,source=$certVol,target=/cert"
+        # Disable image-to-volume copy-up, including on later mounts of empty volumes.
+        $ipcMount = "type=volume,source=$ipcVol,target=/ipc,volume-nocopy"
+        $certMount = "type=volume,source=$certVol,target=/cert,volume-nocopy"
         # These unique disposable volumes are the only paths changed by root.
-        Docker run --rm --network none --user 0:0 --cap-drop ALL --cap-add CHOWN --security-opt no-new-privileges --mount $ipcMount --workdir /ipc $WorkerImage python -c 'import os; os.chmod(os.getcwd(), 448); os.chown(os.getcwd(), 10001, 10001)'
-        Docker run --rm --network none --user 0:0 --cap-drop ALL --cap-add CHOWN --security-opt no-new-privileges --mount $certMount --workdir /cert $WorkerImage python -c 'import os; os.chmod(os.getcwd(), 448); os.chown(os.getcwd(), 10001, 10001)'
-        Docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --mount $certMount --workdir /cert $WorkerImage openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=example.com -addext subjectAltName=DNS:example.com -keyout key.pem -out cert.pem
+        Docker run --rm --network none --user 0:0 --cap-drop ALL --cap-add CHOWN --security-opt no-new-privileges --mount $ipcMount $WorkerImage python backend/tests/target_pipeline_material.py init /ipc
+        Docker run --rm --network none --user 0:0 --cap-drop ALL --cap-add CHOWN --security-opt no-new-privileges --mount $certMount $WorkerImage python backend/tests/target_pipeline_material.py init /cert
+        Docker run --rm --network none --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges --mount $certMount $WorkerImage python backend/tests/target_pipeline_material.py certificate /cert
         # Trusted broker alone sees the disposable DB password and ephemeral TLS key.
-        $brokerId = ((Docker create --name $brokerName --init --network $net --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 256m --mount $ipcMount --mount "$certMount,readonly" -e QAFORGE_DB_HOST=db -e QAFORGE_DB_NAME=qaforge -e QAFORGE_DB_USER=qaforge -e QAFORGE_DB_PASSWORD $apiImage python /tmp/target_pipeline_broker.py $pidText $pidText $target.id $sessionId $target.policy_sha256) -join '').Trim()
+        $brokerId = ((Docker create --name $brokerName --init --network $net --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 256m --mount $ipcMount --mount "$certMount,readonly" -e QAFORGE_DB_HOST=db -e QAFORGE_DB_NAME=qaforge -e QAFORGE_DB_USER=qaforge -e QAFORGE_DB_PASSWORD $apiImage python /tmp/target_pipeline_broker.py $pidText $pidText $target.id $sessionId $target.policy_sha256) -join '').Trim()
         if ($brokerId -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid disposable broker identity' }
         Docker cp backend/tests/target_pipeline_broker.py "$($brokerId):/tmp/target_pipeline_broker.py" | Out-Null
         Docker start $brokerId | Out-Null
