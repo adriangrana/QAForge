@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)]
-    [ValidateSet('Fingerprint','Regression','Navigation','Isolation','Observation','Cyclic','Exports','Backup')]
+    [ValidateSet('Fingerprint','Regression','Navigation','Isolation','Observation','Cyclic','Resources','FormPolicy','Exports','Backup')]
     [string]$Suite,
     [ValidateRange(1024,65535)][int]$Port = 18082,
     [switch]$ColdBuild
@@ -53,6 +53,8 @@ try {
                 'Isolation' { $testArgs += 'backend/tests/isolated_acceptance.py' }
                 'Observation' { $testArgs += 'backend/tests/observation_acceptance.py' }
                 'Cyclic' { $testArgs += 'backend/tests/cyclic_acceptance.py' }
+                'Resources' { $testArgs += 'backend/tests/resource_acceptance.py' }
+                'FormPolicy' { $testArgs += 'backend/tests/forms_policy_acceptance.py' }
                 'Exports' { $testArgs += 'backend/tests/export_acceptance.py' }
                 'Regression' { }
                 default { throw 'Unknown focused engine suite' }
