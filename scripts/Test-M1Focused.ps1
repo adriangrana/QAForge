@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)]
-    [ValidateSet('Fingerprint','Regression','Navigation','Isolation','Observation','Cyclic','Resources','FormPolicy','Exports','Backup','Dashboard','Environments','TargetPolicy','UIProbe','Targets','TargetReadiness','GatewayBridge','TargetPipeline')]
+    [ValidateSet('Fingerprint','Regression','Navigation','Isolation','Observation','Cyclic','Resources','FormPolicy','Exports','Backup','Dashboard','Environments','TargetPolicy','UIProbe','Targets','TargetReadiness','GatewayBridge','TargetPipeline','TargetEgress')]
     [string]$Suite,
     [ValidateRange(1024,65535)][int]$Port = 18082,
     [switch]$ColdBuild
@@ -62,6 +62,7 @@ try {
                 'TargetPolicy' { $testArgs += @('backend/tests/test_target_scope.py','backend/tests/test_target_authorization.py','backend/tests/test_target_gateway.py','backend/tests/test_target_transport.py','backend/tests/test_target_tls.py','backend/tests/test_target_deadline.py','backend/tests/test_target_configuration.py','backend/tests/test_target_session.py','backend/tests/test_target_session_read.py') }
                 'UIProbe' { $testArgs += @('backend/tests/test_ui_probe.py','backend/tests/ui_probe_acceptance.py') }
                 'GatewayBridge' { $testArgs += @('backend/tests/test_target_bridge.py','backend/tests/target_bridge_acceptance.py') }
+                'TargetEgress' { $testArgs += @('backend/tests/test_target_egress.py','backend/tests/test_target_bound_gateway.py') }
                 'Regression' { }
                 default { throw 'Unknown focused engine suite' }
             }
@@ -70,6 +71,9 @@ try {
             if ($Suite -eq 'GatewayBridge') {
                 . ./scripts/BridgeAcceptance.ps1
                 Invoke-QAForgeBridgeAcceptance -Project $project -Root $root -WorkerImage $workerImage
+            } elseif ($Suite -eq 'TargetEgress') {
+                Docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 256m --add-host resolver.example.com.:1.1.1.1 --add-host resolver-denied.example.com.:127.0.0.1 $workerImage python -m pytest -q -p no:cacheprovider backend/tests/target_egress_acceptance.py | Tee-Object -FilePath (Join-Path $root 'native-resolver.log')
+                Check $true "native IPv4 resolver accepts only reviewed disposable hosts records with no external network"
             }
         } else {
             & ./scripts/Test-M1Fingerprint.ps1

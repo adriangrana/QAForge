@@ -80,6 +80,8 @@ try {
     Check $true "real static browser local broker process control"
     . ./scripts/BridgeAcceptance.ps1
     Invoke-QAForgeBridgeAcceptance -Project $project -Root $root -WorkerImage $workerImage
+    Docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 256m --add-host resolver.example.com.:1.1.1.1 --add-host resolver-denied.example.com.:127.0.0.1 $workerImage python -m pytest -q -p no:cacheprovider backend/tests/target_egress_acceptance.py
+    Check $true "native resolver accepts only reviewed fixture destinations"
     $cyclicLog = Join-Path $root 'cyclic-acceptance.log'
     Docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m $workerImage python -m pytest -q -rP -p no:cacheprovider backend/tests/cyclic_acceptance.py | Tee-Object -FilePath $cyclicLog
     Check $true "larger cyclic graph discovery, deterministic replay and incomplete frontier acceptance passed"
