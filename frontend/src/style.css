@@ -57,7 +57,7 @@ p { margin: 6px 0 12px; }
 .workspace { display: grid; grid-template-columns: minmax(245px, 310px) minmax(0, 1fr); gap: 20px; align-items: start; }
 .detail, .history { min-width: 0; }
 .history .panel { padding: 16px; }
-.history-list { max-height: 420px; overflow: auto; margin: 8px -5px 0; padding: 3px 5px; }
+.history-list { max-height: min(68vh, 760px); overflow: auto; margin: 8px -5px 0; padding: 3px 5px; }
 .filter-label { display: grid; gap: 5px; margin-top: 12px; }
 .filter-label input, .filter-label select { width: 100%; }
 .run-item { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; background: transparent; border: 1px solid transparent; border-bottom-color: #edf0f5; border-radius: 5px; margin: 3px 0; padding: 11px 8px; }
