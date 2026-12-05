@@ -67,3 +67,8 @@ Owner screenshot of schema-10 Projects showed all create forms permanently visib
 
 
 GatewayBridge focused gate (feature/m2-target-config): 20 IPC tests + one local separate broker process sandboxed Chromium test under network none, one two-container sandboxed Chromium/internal-only broker gate (22 pytest expected, 2 script checks). Local IPC passed 20/20; managed local Chromium blocked the earlier synthetic navigation before interception. Docker reference gate pending. Full development branch expected 290 script checks / 301 pytest. Separate validation worktree only; no persistent schema change.
+
+
+## Maintainer GatewayBridge acceptance — 2026-12-05
+
+Owner reported GatewayBridge successful rerun following Windows argv correction fcfc473: 21 pytest passed in 2.34s, separate-container Chromium acceptance 1 passed in 0.68s, broker reported exactly two approved documents, 2 script checks passed in 11.39s. Artifact folder qaforge-m1-focus-0d63c60c in main checkout. Exact checked-out SHA and validation-evidence.json not included in this excerpt; attribute evidence to owner-reported post-fix run, not independently verified revision or cleanup. This establishes controlled separate-container network-none browser/internal fixture broker communication and direct connection denial, not live upstream transport, durable run binding or external target execution. No new persistent migration evidence. Next: integrate stored authorization into durable per-run admission and bounded trusted transport without activating real targets. No release or merge. No repeat GatewayBridge requested solely for this documentation change.
