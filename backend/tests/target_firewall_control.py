@@ -166,6 +166,7 @@ def main():
         serve()
     elif args == ["hold"]:
         assert_unprivileged()
+        print("Fixture connector namespace ready", flush=True)
         time.sleep(90)
     elif len(args) == 3 and args[0] in ("before", "after"):
         allowed, denied = map(fixture_address, args[1:])
