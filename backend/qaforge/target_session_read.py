@@ -12,10 +12,12 @@ from .target_transport import MAX_BODY_BYTES, ReadResponse, _read_pinned
 
 
 def read_durable(intent: SessionIntent, url: str, *, reserve, still_valid, resolve,
-                 transport=_read_pinned) -> ReadResponse:
+                 transport=_read_pinned, reserved_transport=None) -> ReadResponse:
     """Reserve once, pin once, check liveness before dial and before release.
 
     Each callback is trusted. The ledger must commit before reserve returns.
+    A separate connector can receive the actual committed ordinal through
+    reserved_transport; there is never a fallback to direct transport.
     Failed resolution, transport or liveness consumes the slot. No retries.
     A liveness check cannot undo an already dispatched GET; independent egress,
     cancellation and whole-operation deadlines remain external requirements.
@@ -38,7 +40,9 @@ def read_durable(intent: SessionIntent, url: str, *, reserve, still_valid, resol
         answers = validate_ipv4_answers(resolve(hostname))
         if still_valid(intent, ordinal, url, "GET") is not True:
             raise ValueError("Reservation no longer valid")
-        response = transport(PinnedRequest(hostname, answers[0], path))
+        request = PinnedRequest(hostname, answers[0], path)
+        response = (transport(request) if reserved_transport is None
+                    else reserved_transport(ordinal, request))
         if (type(response) is not ReadResponse or type(response.status) is not int
                 or not 200 <= response.status < 600 or 300 <= response.status < 400
                 or type(response.body) is not bytes or len(response.body) > MAX_BODY_BYTES
