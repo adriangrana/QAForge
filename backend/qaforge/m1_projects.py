@@ -1,6 +1,7 @@
 """Single-operator fixture projects; organizational grouping, not tenant isolation."""
 from . import m1_store as store
 from .budgets import normalize
+from . import m1_environments as environments
 from .project_policy import scope, SCOPE_VERSION
 
 
@@ -25,6 +26,8 @@ def create(project_id, name, budget, scope_version=SCOPE_VERSION):
             if row["name"] != name or row["scope_version"] != scope_version or any(row[k] != v for k,v in budget.items()):
                 raise ProjectConflict("Project key already used with different configuration")
             return present(row)
+        if conn.execute("SELECT 1 FROM fixture_environments WHERE id=%s", (project_id,)).fetchone():
+            raise ProjectConflict("Project key already used by an environment")
         if conn.execute("SELECT 1 FROM fixture_projects WHERE lower(name)=lower(%s)", (name,)).fetchone():
             raise ProjectConflict("Project name already exists")
         if conn.execute("SELECT count(*) AS n FROM fixture_projects").fetchone()["n"] >= 100:
@@ -34,6 +37,7 @@ def create(project_id, name, budget, scope_version=SCOPE_VERSION):
                VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING *""",
             (project_id,name,budget["max_actions"],budget["max_states"],
              budget["max_requests"],budget["seconds"],scope_version)).fetchone()
+        environments.create_default(conn, row)
         return present(row)
 
 

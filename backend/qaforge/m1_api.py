@@ -18,6 +18,7 @@ from . import m1_jobs as jobs
 from . import m1_evidence as evidence
 from . import m1_activity as activity
 from . import m1_projects as projects
+from . import m1_environments as environments
 from .project_policy import SCOPE_VERSION
 from .regression_export import export_regression
 
@@ -69,9 +70,10 @@ def require_run(run_id: UUID) -> dict:
 
 
 @app.get("/api/v1/runs", dependencies=[Depends(authorize)])
-def runs(limit: int = Query(default=50, ge=1, le=100), project_id: UUID | None = None):
-    require_project(project_id)
-    return {"items": store.list_runs(limit, project_id)}
+def runs(limit: int = Query(default=50, ge=1, le=100), project_id: UUID | None = None,
+         environment_id: UUID | None = None):
+    require_environment_filter(project_id, environment_id)
+    return {"items": store.list_runs(limit, project_id, environment_id)}
 
 
 @app.get("/api/v1/runs/{run_id}", dependencies=[Depends(authorize)])
@@ -102,6 +104,7 @@ class BudgetSettings(BaseModel):
 class StartJob(BudgetSettings):
     mode: Literal["clean", "defective"]
     project_id: UUID | None = None
+    environment_id: UUID | None = None
 
 
 class CreateProject(BudgetSettings):
@@ -109,9 +112,23 @@ class CreateProject(BudgetSettings):
     scope_version: Literal["http-demo-v1", "http-demo-form-v1"] = SCOPE_VERSION
 
 
+class CreateEnvironment(BudgetSettings):
+    name: str = Field(strict=True, min_length=1, max_length=80)
+    scope_version: Literal["http-demo-v1", "http-demo-form-v1"] | None = None
+
+
 def require_project(project_id):
     if project_id is not None and projects.get(project_id) is None:
         raise HTTPException(404, detail="Project not found")
+
+
+def require_environment_filter(project_id: UUID | None, environment_id: UUID | None) -> None:
+    require_project(project_id)
+    if environment_id is not None:
+        if project_id is None:
+            raise HTTPException(422, detail="Project required with environment")
+        if environments.get(project_id, environment_id) is None:
+            raise HTTPException(404, detail="Environment not found")
 
 
 @app.get("/api/v1/projects", dependencies=[Depends(authorize)])
@@ -137,11 +154,39 @@ def create_project(body: CreateProject, idempotency_key: UUID = Header(alias="Id
         raise HTTPException(422, detail=str(exc)) from exc
 
 
+@app.get("/api/v1/projects/{project_id}/environments", dependencies=[Depends(authorize)])
+def list_environments(project_id: UUID):
+    require_project(project_id)
+    return {"items": environments.list_environments(project_id)}
+
+
+@app.get("/api/v1/projects/{project_id}/environments/{environment_id}", dependencies=[Depends(authorize)])
+def environment_detail(project_id: UUID, environment_id: UUID):
+    row = environments.get(project_id, environment_id)
+    if row is None:
+        raise HTTPException(404, detail="Environment not found")
+    return row
+
+
+@app.post("/api/v1/projects/{project_id}/environments", status_code=201, dependencies=[Depends(authorize)])
+def create_environment(project_id: UUID, body: CreateEnvironment, idempotency_key: UUID = Header(alias="Idempotency-Key")):
+    require_project(project_id)
+    try:
+        return environments.create(project_id, idempotency_key, body.name,
+                                   body.model_dump(exclude={"name","scope_version"}, exclude_unset=True),
+                                   body.scope_version)
+    except environments.EnvironmentConflict as exc:
+        raise HTTPException(409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(422, detail=str(exc)) from exc
+
+
 @app.post("/api/v1/jobs", status_code=202, dependencies=[Depends(authorize)])
 def start_job(body: StartJob, idempotency_key: UUID = Header(alias="Idempotency-Key")):
     try:
         return jobs.enqueue(idempotency_key, body.mode, project_id=body.project_id,
-                            budget=body.model_dump(exclude={'mode','project_id'}, exclude_unset=True))
+                            environment_id=body.environment_id,
+                            budget=body.model_dump(exclude={'mode','project_id','environment_id'}, exclude_unset=True))
     except jobs.Conflict as exc:
         raise HTTPException(409, detail=str(exc)) from exc
     except ValueError as exc:
@@ -149,9 +194,10 @@ def start_job(body: StartJob, idempotency_key: UUID = Header(alias="Idempotency-
 
 
 @app.get("/api/v1/jobs", dependencies=[Depends(authorize)])
-def list_jobs(limit: int = Query(default=50, ge=1, le=100), project_id: UUID | None = None):
-    require_project(project_id)
-    return {"items": jobs.list_jobs(limit, project_id)}
+def list_jobs(limit: int = Query(default=50, ge=1, le=100), project_id: UUID | None = None,
+              environment_id: UUID | None = None):
+    require_environment_filter(project_id, environment_id)
+    return {"items": jobs.list_jobs(limit, project_id, environment_id)}
 
 
 @app.get("/api/v1/jobs/{job_id}", dependencies=[Depends(authorize)])
@@ -228,8 +274,8 @@ def start_replay(run_id: UUID, state_id: str, body: StartJob,
         raise HTTPException(404, detail="Replayable navigation finding not found")
     try:
         return jobs.enqueue(idempotency_key, body.mode, source_run_id=run_id,
-                            source_state_id=state_id, project_id=body.project_id,
-                            budget=body.model_dump(exclude={'mode','project_id'}, exclude_unset=True))
+                            source_state_id=state_id, project_id=body.project_id, environment_id=body.environment_id,
+                            budget=body.model_dump(exclude={'mode','project_id','environment_id'}, exclude_unset=True))
     except jobs.Conflict as exc:
         raise HTTPException(409, detail=str(exc)) from exc
     except ValueError as exc:
@@ -272,8 +318,8 @@ def start_form_replay(run_id: UUID, case_id: str, body: StartJob,
                       idempotency_key: UUID = Header(alias="Idempotency-Key")):
     try:
         return jobs.enqueue(idempotency_key, body.mode, source_run_id=run_id,
-                            source_state_id="form:" + case_id, project_id=body.project_id,
-                            budget=body.model_dump(exclude={"mode","project_id"}, exclude_unset=True))
+                            source_state_id="form:" + case_id, project_id=body.project_id, environment_id=body.environment_id,
+                            budget=body.model_dump(exclude={"mode","project_id","environment_id"}, exclude_unset=True))
     except jobs.Conflict as exc:
         raise HTTPException(409, detail=str(exc)) from exc
     except ValueError as exc:

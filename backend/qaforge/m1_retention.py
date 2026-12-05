@@ -41,7 +41,7 @@ def inspect_copy(run_id: UUID, report: dict, min_age_days: int):
         row = conn.execute(
             """SELECT r.report, r.report_sha256,
                       (j.updated_at <= clock_timestamp() - (%s * interval '1 day')) AS old_enough
-               FROM fixture_runs r JOIN fixture_jobs j ON j.id=r.id AND j.project_id=r.project_id
+               FROM fixture_runs r JOIN fixture_jobs j ON j.id=r.id AND j.project_id=r.project_id AND j.environment_id=r.environment_id
                WHERE r.id=%s AND j.status='completed' AND j.source_run_id IS NULL
                      AND j.replay_plan IS NULL AND j.lease_token IS NULL""",
             (min_age_days, run_id),

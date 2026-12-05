@@ -38,8 +38,8 @@ def migrate() -> None:
         conn.execute("SELECT pg_advisory_xact_lock(716391)")
         conn.execute("CREATE TABLE IF NOT EXISTS qaforge_migrations (version integer PRIMARY KEY)")
         versions = {r["version"] for r in conn.execute("SELECT version FROM qaforge_migrations")}
-        migrations = {1: "001_runs.sql", 2: "002_jobs.sql", 3: "003_evidence.sql", 4: "004_replays.sql", 5: "005_activity.sql", 6: "006_budgets.sql", 7: "007_projects.sql", 8: "008_forms.sql", 9: "009_frontier.sql"}
-        if versions not in (set(), {1}, {1, 2}, {1, 2, 3}, {1, 2, 3, 4}, {1, 2, 3, 4, 5}, {1, 2, 3, 4, 5, 6}, {1, 2, 3, 4, 5, 6, 7}, {1, 2, 3, 4, 5, 6, 7, 8}, {1, 2, 3, 4, 5, 6, 7, 8, 9}):
+        migrations = {1: "001_runs.sql", 2: "002_jobs.sql", 3: "003_evidence.sql", 4: "004_replays.sql", 5: "005_activity.sql", 6: "006_budgets.sql", 7: "007_projects.sql", 8: "008_forms.sql", 9: "009_frontier.sql", 10: "010_environments.sql"}
+        if len(versions) > len(migrations) or versions != set(range(1, len(versions) + 1)):
             raise RuntimeError("Unsupported database schema version")
         for version, filename in migrations.items():
             if version not in versions:
@@ -88,27 +88,35 @@ def validate_report(report: dict) -> bool:
     return defective
 
 
-def insert_report(conn, run_id: UUID, report: dict, project_id: UUID = DEFAULT_PROJECT) -> None:
+def insert_report(conn, run_id: UUID, report: dict, project_id: UUID = DEFAULT_PROJECT,
+                  environment_id: UUID | None = None) -> None:
     defective = validate_report(report)
-    project = conn.execute("SELECT scope_version FROM fixture_projects WHERE id=%s", (project_id,)).fetchone()
+    environment_id = environment_id or project_id
+    environment = conn.execute(
+        "SELECT scope_version FROM fixture_environments WHERE project_id=%s AND id=%s",
+        (project_id, environment_id),
+    ).fetchone()
+    if environment is None:
+        raise ValueError("Environment not found in project")
     worker = report["worker"]
-    if project and project["scope_version"] == FORM_SCOPE:
+    if environment["scope_version"] == FORM_SCOPE:
         validate_suite(worker.get("form_suite"), worker.get("transport_audit"))
     elif "form_suite" in worker or worker.get("transport_audit", {}).get("form_posts", 0):
-        raise ValueError("Form suite outside approved project scope")
+        raise ValueError("Form suite outside approved environment scope")
     canonical = json.dumps(report, sort_keys=True, separators=(",", ":"), allow_nan=False)
     if len(canonical.encode()) > MAX_REPORT_BYTES:
         raise ValueError("Report too large")
     digest = hashlib.sha256(canonical.encode()).hexdigest()
     conn.execute(
-        """INSERT INTO fixture_runs (id, report_sha256, defective, report, project_id)
-           VALUES (%s, %s, %s, %s, %s) ON CONFLICT (id) DO NOTHING""",
-        (run_id, digest, defective, Jsonb(report), project_id),
+        """INSERT INTO fixture_runs (id, report_sha256, defective, report, project_id, environment_id)
+           VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (id) DO NOTHING""",
+        (run_id, digest, defective, Jsonb(report), project_id, environment_id),
     )
     existing = conn.execute(
-        "SELECT report_sha256,project_id FROM fixture_runs WHERE id = %s", (run_id,)
+        "SELECT report_sha256,project_id,environment_id FROM fixture_runs WHERE id = %s", (run_id,)
     ).fetchone()
-    if existing["report_sha256"] != digest or existing["project_id"] != project_id:
+    if (existing["report_sha256"] != digest or existing["project_id"] != project_id
+            or existing["environment_id"] != environment_id):
         raise ValueError("Run ID already exists with different content")
 
 def import_report(run_id: UUID, report: dict) -> None:
@@ -119,24 +127,25 @@ def import_report(run_id: UUID, report: dict) -> None:
         insert_report(conn, run_id, report)
 
 
-def list_runs(limit: int, project_id: UUID | None = None) -> list[dict]:
+def list_runs(limit: int, project_id: UUID | None = None, environment_id: UUID | None = None) -> list[dict]:
     with connect() as conn:
         return conn.execute(
-            """SELECT id, project_id, imported_at, defective, report_sha256,
+            """SELECT id, project_id, environment_id, imported_at, defective, report_sha256,
                       report->'worker'->>'status' AS status,
                       jsonb_array_length(report->'worker'->'states') AS state_count,
                       jsonb_array_length(report->'worker'->'findings') AS finding_count,
                       COALESCE(jsonb_array_length(jsonb_path_query_array(report, '$.worker.form_suite.cases[*] ? (@.classification == "confirmed")')),0) AS form_finding_count
                FROM fixture_runs WHERE (%s::uuid IS NULL OR project_id=%s)
+                 AND (%s::uuid IS NULL OR environment_id=%s)
                ORDER BY imported_at DESC, id DESC LIMIT %s""",
-            (project_id, project_id, limit),
+            (project_id, project_id, environment_id, environment_id, limit),
         ).fetchall()
 
 
 def get_run(run_id: UUID) -> dict | None:
     with connect() as conn:
         return conn.execute(
-            "SELECT id, project_id, imported_at, defective, report_sha256, report FROM fixture_runs WHERE id = %s",
+            "SELECT id, project_id, environment_id, imported_at, defective, report_sha256, report FROM fixture_runs WHERE id = %s",
             (run_id,),
         ).fetchone()
 
