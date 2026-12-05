@@ -312,3 +312,7 @@ Implemented inactive expiring read approvals, serialized request admission and a
 
 
 Latest M2.3 increment: six real loopback TLS/HTTP tests and thirteen child deadline tests passed locally (84 cumulative new component cases). TargetPolicy now expects 135 cases. External runs still disabled; no schema or running product change. See PROGRESS.md for exact evidence and limitations.
+
+
+### M2.3 target configuration (development branch)
+feature/m2-target-config adds schema-11 persistent HTTPS target drafts, explicit read-policy approval/revocation, and Projects UI; external execution remains disabled. 23 new pure controls passed (107 cumulative local component tests). Actual new frontend/DB/API/Chromium, migration and backup gates pending. Stable feature/m2-environments remains schema 10. Do not upgrade persistent workspace until disposable gates and fresh verified backup. See PROGRESS.md.

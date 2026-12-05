@@ -51,3 +51,6 @@ M2.3 TargetPolicy focused suite now includes 34 approval, 15 request admission a
 
 
 M2.3 TargetPolicy adds six real loopback TLS/HTTP and thirteen real child lifecycle tests. Local execution observed 19 new and 84 cumulative authorization/admission/transport/TLS/deadline cases passed. OpenSSL CLI is a test-only prerequisite; generate temporary key/cert at test time, no committed credentials. Reference-host TargetPolicy expects 135 cases; full regression expects 287 checks / 255 pytest cases; not executed after this increment. Real external egress, DNS, authorization storage, integrated whole-run deadline and browser boundary gates remain open.
+
+
+M2.3 persistent configuration: 23 pure model controls passed locally; new Targets suite covers real authenticated PostgreSQL/API/Chromium draft/approval/revocation, environment limits, idempotency, explicit confirmation, stale digest, cross-scope denial, no jobs/no external browser requests and responsive layout. Migration and backup controls extended through schema 11 with nonempty policy table. Expected TargetPolicy 158 cases, Targets 4 checks/1 pytest, full 288 checks/279 pytest; reference host not yet executed.

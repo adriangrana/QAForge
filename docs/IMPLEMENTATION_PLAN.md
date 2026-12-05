@@ -130,3 +130,6 @@ M2.3 refinement: approval contract, serialized request reservation and inactive 
 
 
 M2.3 follow-up: six real loopback TLS/HTTP controls and thirteen bounded child lifecycle controls passed locally; no external routing or runtime integration. Next: durable trusted authorization and per-environment target configuration, separate gateway network enforcement and whole-run execution binding; do not expose an external-run option until integration gates pass.
+
+
+M2.3 persistent configuration: schema-11 development isolated on feature/m2-target-config. Projects supports saving a scoped draft, explicit approval and revocation. Model tests passed; API/Chromium, migration and backup acceptance pending. Gateway/worker independent egress, durable execution binding, DNS and whole-run deadline remain blocking. No external runtime activation.

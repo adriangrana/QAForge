@@ -62,3 +62,6 @@ During controlled exploration, a read-only probe may produce bounded objective U
 
 
 External read admission (prototype): explicit trusted approval must bind project, environment, exact scope and request budget to a bounded validity period; missing, revoked, expired or changed approval denies admission. Denied policy must not resolve or dial; failed destination validation consumes the reserved attempt. No redirect, retry, secret propagation or raw response persistence. Safe GET semantics must be explicitly approved. Current components are offline-tested, not an enabled external-run workflow.
+
+
+M2.3 configuration slice: an authenticated local operator may save a draft with exact HTTPS origin, GET path allowlist, environment-narrowed request budget and 1–168 hour validity. Explicit scope acknowledgment grants a recorded approval only. Revoke at any time; changed configuration/expired or revoked approval needs new proposal. Display status, expiration and disabled external execution; all histories retained up to 20 proposals per environment, no in-place renewal. External jobs must remain rejected until separate safety acceptance.

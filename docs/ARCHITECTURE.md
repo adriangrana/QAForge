@@ -237,3 +237,6 @@ M2.3 independent component sequence (inactive): ReadPolicy -> trusted ReadApprov
 
 
 The inactive target_deadline primitive supervises one trusted spawn child and returns a fixed outcome only; it is deliberately not yet wired to target_transport.read. Real loopback TLS fixtures test the existing transport using a test-only mapped socket, with actual TLS verification. Future separate gateway must own durable approval/session binding, egress and complete deadlines, and deliver bounded minimized responses through a typed interface; no general-purpose child command exposed.
+
+
+Schema 11 target_read_policies stores immutable configuration and approval lifecycle for project/environment with composite FK. m2_targets is local API persistence; target_configuration provides pure validated representation, target_authorization defines inactive transport policy. Runtime jobs do not reference or consume this table. A future gateway requires explicit durable run/approval binding and independent network boundary; status approved alone is never permission to execute in this increment. Backup manifest v3 includes the ninth table and v9/v10 remain readable.
