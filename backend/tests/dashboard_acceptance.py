@@ -120,7 +120,7 @@ def test_dashboard():
                 page.get_by_role("link", name="Download PNG").first.click()
             png_file = png_download.value.path()
             assert png_file.read_bytes().startswith(bytes.fromhex("89504e470d0a1a0a"))
-            page.get_by_role("button", name="State explorer", exact=True).click()
+            page.get_by_role("navigation", name="Run details").get_by_role("button", name="State explorer", exact=True).click()
             page.get_by_role("button", name="Inspect Product details", exact=True).click()
             expect(page.get_by_test_id("semantic-state-detail")).to_contain_text("Dialog open · Same URL · No navigation request")
             page.get_by_role("button", name="Inspect Resource").click()
