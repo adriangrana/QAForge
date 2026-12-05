@@ -6,8 +6,29 @@ $sample = @(Get-QAForgeFingerprintTables | ForEach-Object {
 })
 $json = ConvertTo-Json -InputObject $sample -Depth 4 -Compress
 $observed = @(ConvertFrom-QAForgeFingerprintJson $json)
-if ($observed.Count -ne 7 -or (Get-QAForgeFingerprintJson $observed) -cne (Get-QAForgeFingerprintJson $sample)) {
-    throw 'Fingerprint parser did not preserve the seven rows'
+if ($observed.Count -ne 7) {
+    throw "Fingerprint parser returned $($observed.Count) rows instead of 7"
+}
+$expectedJson = Get-QAForgeFingerprintJson $sample
+$actualJson = Get-QAForgeFingerprintJson $observed
+if ($actualJson -cne $expectedJson) {
+    # All data here is a fixed synthetic test sample, never a real report.
+    Write-Host "Expected synthetic fingerprint: $expectedJson"
+    Write-Host "Actual synthetic fingerprint:   $actualJson"
+    throw 'Fingerprint comparison did not preserve the seven rows'
+}
+$reversed = @($observed[6..0])
+if ((Get-QAForgeFingerprintJson $reversed) -cne $expectedJson) {
+    throw 'Fingerprint comparison depends on input order'
+}
+$observed[0].rows = 1
+if ((Get-QAForgeFingerprintJson $observed) -ceq $expectedJson) {
+    throw 'Fingerprint comparison missed a changed row count'
+}
+$observed[0].rows = 0
+$observed[0].sha256 = 'b' * 64
+if ((Get-QAForgeFingerprintJson $observed) -ceq $expectedJson) {
+    throw 'Fingerprint comparison missed a changed hash'
 }
 function Expect-FingerprintRejection([string]$Json, [string]$Reason) {
     $rejected = $false
@@ -18,7 +39,7 @@ function Expect-FingerprintRejection([string]$Json, [string]$Reason) {
     }
     if (-not $rejected) { throw "Fingerprint parser accepted invalid input ($Reason)" }
 }
-Expect-FingerprintRejection '[' 'JSON parsing failed'
+Expect-FingerprintRejection 'not-json' 'JSON parsing failed'
 Expect-FingerprintRejection (ConvertTo-Json -InputObject @($sample[0..5]) -Compress) 'expected 7 tables, got 6'
 $duplicate = @($sample[0..5]) + @($sample[0])
 Expect-FingerprintRejection (ConvertTo-Json -InputObject $duplicate -Compress) 'unknown or duplicate table'
