@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)]
-    [ValidateSet('Fingerprint','Regression','Navigation','Isolation','Observation','Cyclic','Resources','FormPolicy','Exports','Backup','Dashboard')]
+    [ValidateSet('Fingerprint','Regression','Navigation','Isolation','Observation','Cyclic','Resources','FormPolicy','Exports','Backup','Dashboard','Environments')]
     [string]$Suite,
     [ValidateRange(1024,65535)][int]$Port = 18082,
     [switch]$ColdBuild
@@ -49,7 +49,7 @@ try {
         $target = if ($Suite -eq 'Exports') { 'export-tests' } else { 'runtime' }
         Docker build @buildFlags -f infra/Dockerfile.m0 --target $target -t $workerImage .
         $imageBuilt = $true
-        if ($Suite -notin @('Backup','Dashboard')) {
+        if ($Suite -notin @('Backup','Dashboard','Environments')) {
             $testArgs = @('-q','-rP','-p','no:cacheprovider')
             switch ($Suite) {
                 'Navigation' { $testArgs += 'backend/tests/http_browser_acceptance.py' }
@@ -91,6 +91,9 @@ try {
             if ($Suite -eq 'Backup') {
                 . ./scripts/BackupAcceptance.ps1
                 Invoke-M1BackupAcceptance -Project $project -Root $root -RunId $jobId -Base $base -Headers $headers
+            } elseif ($Suite -eq 'Environments') {
+                . ./scripts/EnvironmentAcceptance.ps1
+                Invoke-QAForgeEnvironmentAcceptance -Project $project -Root $root -WorkerImage $workerImage -Base $base -Headers $headers -FormProjectId $formProject.id -SourceRunId $jobId -RegisterJob { param($id) $script:jobIds += $id }
             } else {
                 $h = @{Authorization=$headers.Authorization; 'Idempotency-Key'=[guid]::NewGuid().ToString()}
                 $body = @{mode='clean';project_id=$formProject.id} | ConvertTo-Json -Compress

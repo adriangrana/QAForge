@@ -682,6 +682,8 @@ try {
     $containers = @($containers | Where-Object { $_ -ne $lostContainer -and $_ -ne "qaforge-job-$($successorJob.id)" })
     Docker run --rm --init --network "$($project)_storage" --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m -e QAFORGE_API_TOKEN -e QAFORGE_UI_TEST_URL=http://api:8000 $workerImage python -m pytest -q -p no:cacheprovider backend/tests/forms_dashboard_acceptance.py backend/tests/workspace_sections_acceptance.py
     Check $true "real form dashboard and sidebar workspace acceptance passed"
+    . ./scripts/EnvironmentAcceptance.ps1
+    Invoke-QAForgeEnvironmentAcceptance -Project $project -Root $root -WorkerImage $workerImage -Base $base -Headers $headers -FormProjectId $formProject.id -SourceRunId $formSourceId -RegisterJob { param($id) $script:containers += "qaforge-job-$id" }
 
     # Retention is tested on a separate duplicate of a fully backed-up run.
     # Only the disposable test database is aged/temporarily altered. The
@@ -750,7 +752,7 @@ try {
         db=(Get-QAForgeValidationServiceImage -Compose $compose -Service db)
     }
     Save-QAForgeValidationEvidence -Evidence $validationEvidence -Root $root -Checks $checks -Images $validationImages
-    Write-Host "M1 acceptance: $checks checks passed. Reports retained at $root"
+    Write-Host "M2 environment regression (includes M1): $checks checks passed. Reports retained at $root"
 }
 finally {
     if ($null -ne $liveDispatcher) { Stop-Job -Job $liveDispatcher -ErrorAction SilentlyContinue; Remove-Job -Job $liveDispatcher -Force -ErrorAction SilentlyContinue }

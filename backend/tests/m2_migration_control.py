@@ -1,0 +1,94 @@
+"""Trusted acceptance-only v9->v10 upgrade of a disposable separate database."""
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+from uuid import UUID
+
+from psycopg import errors, sql
+from psycopg.types.json import Jsonb
+from qaforge import m1_store as store
+from qaforge.project_policy import DEFAULT_PROJECT
+
+
+def rows(conn, table, column, value, strip_environment=False):
+    # Table/column names come only from the fixed control list below.
+    query = sql.SQL("SELECT to_jsonb(t){} AS row FROM {} t WHERE {}=%s").format(
+        sql.SQL(" - 'environment_id'") if strip_environment else sql.SQL(""),
+        sql.Identifier(table), sql.Identifier(column),
+    )
+    return [item["row"] for item in conn.execute(query, (value,)).fetchall()]
+
+
+def main():
+    source_id = UUID(sys.argv[1])
+    assert os.environ["QAFORGE_DB_NAME"] == "qaforge"
+    tables = [
+        ("fixture_projects", "id"),
+        ("fixture_runs", "id"),
+        ("fixture_evidence", "run_id"),
+        ("fixture_jobs", "id"),
+        ("fixture_job_events", "job_id"),
+        ("fixture_job_activity", "job_id"),
+    ]
+    with store.connect() as conn:
+        run = conn.execute("SELECT project_id,environment_id FROM fixture_runs WHERE id=%s", (source_id,)).fetchone()
+        assert run and run["project_id"] != DEFAULT_PROJECT and run["environment_id"] == run["project_id"]
+        project_id = run["project_id"]
+        original = {}
+        for table, column in tables:
+            original[table] = rows(conn, table, column, project_id if table == "fixture_projects" else source_id,
+                                   table in {"fixture_jobs", "fixture_runs"})
+        assert len(original["fixture_runs"]) == len(original["fixture_jobs"]) == 1
+        assert original["fixture_jobs"][0]["status"] == "completed"
+        assert original["fixture_jobs"][0]["source_run_id"] is None
+        assert len(original["fixture_evidence"]) == 3 and original["fixture_job_events"] and original["fixture_job_activity"]
+
+    os.environ["QAFORGE_DB_NAME"] = "qaforge_migration_control"
+    migrations = sorted((Path(store.__file__).parent / "migrations").glob("*.sql"))
+    assert [int(p.name[:3]) for p in migrations] == list(range(1, 11))
+    with store.connect() as conn:
+        assert conn.execute("SELECT count(*) AS n FROM pg_tables WHERE schemaname='public'").fetchone()["n"] == 0
+        conn.execute("CREATE TABLE qaforge_migrations (version integer PRIMARY KEY)")
+        for version, path in enumerate(migrations[:9], 1):
+            conn.execute(path.read_text())
+            conn.execute("INSERT INTO qaforge_migrations VALUES (%s)", (version,))
+        for table, _ in tables:
+            statement = sql.SQL("INSERT INTO {} SELECT (jsonb_populate_record(NULL::{}, %s)).*").format(
+                sql.Identifier(table), sql.Identifier(table),
+            )
+            for row in original[table]:
+                conn.execute(statement, (Jsonb(row),))
+
+    store.migrate()
+    store.migrate()  # idempotent
+    with store.connect() as conn:
+        for table, column in tables:
+            current = rows(conn, table, column, project_id if table == "fixture_projects" else source_id,
+                           table in {"fixture_jobs", "fixture_runs"})
+            # Stable comparison for tables without an imposed order.
+            import json
+            canonical = lambda items: sorted(json.dumps(item, sort_keys=True) for item in items)
+            assert canonical(current) == canonical(original[table]), table
+        for table in ("fixture_jobs", "fixture_runs"):
+            assert conn.execute(sql.SQL("SELECT environment_id FROM {} WHERE id=%s").format(sql.Identifier(table)),
+                                (source_id,)).fetchone()["environment_id"] == project_id
+        envs = conn.execute("SELECT * FROM fixture_environments ORDER BY id").fetchall()
+        assert len(envs) == 2 and all(e["id"] == e["project_id"] and e["is_default"] for e in envs)
+        assert next(e for e in envs if e["id"] == project_id)["scope_version"] == "http-demo-form-v1"
+        assert {r["version"] for r in conn.execute("SELECT version FROM qaforge_migrations")} == set(range(1, 11))
+    for table in ("fixture_jobs", "fixture_runs"):
+        try:
+            with store.connect() as conn:
+                conn.execute(sql.SQL("UPDATE {} SET environment_id=%s WHERE id=%s").format(sql.Identifier(table)),
+                             (DEFAULT_PROJECT, source_id))
+        except errors.ForeignKeyViolation:
+            pass
+        else:
+            raise AssertionError("cross-project environment foreign key not enforced")
+    print("Schema 9 -> 10 migration control passed")
+
+
+if __name__ == "__main__":
+    main()
