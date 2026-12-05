@@ -1,0 +1,102 @@
+"""Trusted PostgreSQL session ledger. No public API, job queue or socket access."""
+from dataclasses import asdict
+
+from . import m1_store as store
+from .target_session import SessionDenied, SessionIntent, can_admit, start_deadline
+
+CLOSE_REASONS = {"completed", "failed", "cancelled"}
+
+
+def _now(conn):
+    return conn.execute("SELECT clock_timestamp() AS now").fetchone()["now"]
+
+
+def _lock(conn, intent):
+    if type(intent) is not SessionIntent:
+        raise SessionDenied("Invalid session intent")
+    # Same lock order as approval/revocation: environment, then target, then session.
+    env = conn.execute(
+        """SELECT id,project_id,max_requests,seconds FROM fixture_environments
+           WHERE project_id=%s AND id=%s FOR UPDATE""",
+        (intent.project_id, intent.environment_id)).fetchone()
+    if env is None:
+        raise SessionDenied("Session environment missing")
+    target = conn.execute(
+        """SELECT * FROM target_read_policies
+           WHERE id=%s AND project_id=%s AND environment_id=%s AND policy_sha256=%s FOR UPDATE""",
+        (intent.target_id, intent.project_id, intent.environment_id, intent.policy_sha256)).fetchone()
+    if target is None:
+        raise SessionDenied("Session approval missing")
+    row = conn.execute("SELECT * FROM target_read_sessions WHERE target_id=%s FOR UPDATE",
+                       (intent.target_id,)).fetchone()
+    if row is not None and any(row[key] != value for key, value in asdict(intent).items()):
+        raise SessionDenied("Approval already bound to another session or intent")
+    return env, target, row
+
+
+def open_session(intent: SessionIntent) -> dict:
+    """One durable session per approval. Retrying never renews time or budget."""
+    with store.connect() as conn:
+        # Serialize new session IDs across different target rows.
+        conn.execute("SELECT pg_advisory_xact_lock(716395)")
+        env, target, row = _lock(conn, intent)
+        if row is not None:
+            return row
+        if conn.execute("SELECT id FROM target_read_sessions WHERE id=%s", (intent.id,)).fetchone():
+            raise SessionDenied("Session ID already used")
+        now = _now(conn)
+        deadline = start_deadline(intent, target, env, now)
+        return conn.execute(
+            """INSERT INTO target_read_sessions
+               (id,project_id,environment_id,target_id,policy_sha256,max_requests,seconds,created_at,deadline_at)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *""",
+            (intent.id, intent.project_id, intent.environment_id, intent.target_id,
+             intent.policy_sha256, intent.max_requests, intent.seconds, now, deadline)).fetchone()
+
+
+def reserve(intent: SessionIntent, url: str, method: str) -> int:
+    """Commit a fresh attempt before any resolver/dial. No refund on failure.
+
+    The returned ordinal is accounting evidence, not a transferable capability.
+    The trusted caller must not retry a dial using an existing ordinal.
+    """
+    with store.connect() as conn:
+        env, target, row = _lock(conn, intent)
+        if row is None or not can_admit(intent, target, env, row, url, method, now=_now(conn)):
+            raise SessionDenied("Session request denied")
+        result = conn.execute(
+            """UPDATE target_read_sessions SET requests_used=requests_used+1
+               WHERE id=%s RETURNING requests_used""", (intent.id,)).fetchone()
+        return result["requests_used"]
+
+
+def still_valid(intent: SessionIntent, ordinal: int, url: str, method: str) -> bool:
+    """Liveness recheck after resolution; not a new reservation or permission token."""
+    try:
+        with store.connect() as conn:
+            env, target, row = _lock(conn, intent)
+            if row is None or type(ordinal) is not int or not 1 <= ordinal <= row["requests_used"]:
+                return False
+            # The last reserved slot remains eligible for this liveness check.
+            return can_admit(intent, target, env, {**row, "requests_used": ordinal-1},
+                             url, method, now=_now(conn))
+    except SessionDenied:
+        return False
+
+
+def close(intent: SessionIntent, reason: str) -> dict:
+    """Terminal marker; never renew or reclaim consumed attempts."""
+    if type(reason) is not str or reason not in CLOSE_REASONS:
+        raise SessionDenied("Invalid close reason")
+    with store.connect() as conn:
+        _, _, row = _lock(conn, intent)
+        if row is None:
+            raise SessionDenied("Session missing")
+        if row["closed_at"] is not None:
+            if row["close_reason"] != reason:
+                raise SessionDenied("Session already closed")
+            return row
+        now = max(_now(conn), row["created_at"])
+        return conn.execute(
+            "UPDATE target_read_sessions SET closed_at=%s,close_reason=%s WHERE id=%s RETURNING *",
+            (now, reason, intent.id)).fetchone()
