@@ -69,5 +69,9 @@ function Invoke-M1BackupAcceptance {
     Docker @compose up -d --wait
     $afterBackup = Invoke-RestMethod -Uri "$base/runs/$retentionId" -Headers $headers -TimeoutSec 10
     $savedTarget = @((Invoke-RestMethod -Uri $targetBase -Headers $headers -TimeoutSec 10).items | Where-Object id -eq $target.id)
-    Check ($afterBackup.report_sha256 -eq $originalDetail.report_sha256 -and (Invoke-RestMethod -Uri "$base/jobs/$retentionId" -Headers $headers -TimeoutSec 10).status -eq 'completed' -and $savedTarget.Count -eq 1 -and $savedTarget[0].policy_sha256 -eq $target.policy_sha256 -and $savedTarget[0].expires_at -eq $target.expires_at -and -not $savedTarget[0].execution_enabled) "source API restarts with original completed report, job and target policy intact"
+    $afterRestartDb = ((Docker @compose ps --status running -q db) -join '').Trim()
+    $savedSessionFingerprint = @(Get-QAForgeDatabaseFingerprint $afterRestartDb) | Where-Object name -eq 'target_read_sessions'
+    $expectedSessionFingerprint = $backupManifest.tables | Where-Object name -eq 'target_read_sessions'
+    if ($savedSessionFingerprint.sha256 -cne $expectedSessionFingerprint.sha256 -or $savedSessionFingerprint.rows -ne $expectedSessionFingerprint.rows) { throw 'Session ledger changed on restart' }
+    Check ($afterBackup.report_sha256 -eq $originalDetail.report_sha256 -and (Invoke-RestMethod -Uri "$base/jobs/$retentionId" -Headers $headers -TimeoutSec 10).status -eq 'completed' -and $savedTarget.Count -eq 1 -and $savedTarget[0].policy_sha256 -eq $target.policy_sha256 -and $savedTarget[0].expires_at -eq $target.expires_at -and $savedTarget[0].status -eq 'revoked' -and -not $savedTarget[0].execution_enabled) "source API restarts with original completed report, job and target policy intact"
 }

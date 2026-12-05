@@ -62,6 +62,11 @@ def read(admission: ReadAdmission, url: str) -> ReadResponse:
     if type(admission) is not ReadAdmission:
         raise TransportDenied("Invalid admission session")
     request = admission.reserve(url, "GET")
+    return _read_pinned(request)
+
+
+def _read_pinned(request: PinnedRequest) -> ReadResponse:
+    """Private transport primitive; caller must reserve and validate the attempt."""
     connection = None
     try:
         connection = _PinnedHTTPSConnection(request)

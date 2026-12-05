@@ -12,6 +12,9 @@ from uuid import UUID, uuid4
 from qaforge import m1_store as store, m2_targets as targets, m2_target_sessions as sessions
 from qaforge.project_policy import DEFAULT_PROJECT
 from qaforge.target_session import SessionDenied, SessionIntent
+from qaforge.target_gateway import AdmissionDenied, PinnedRequest
+from qaforge.target_session_read import read_durable
+from qaforge.target_transport import ReadResponse
 
 ORIGIN = "https://example.com"
 
@@ -79,9 +82,28 @@ def main():
     denied(lambda: sessions.open_session(draft))
     cancellable = fresh()
     sessions.open_session(cancellable)
-    assert sessions.reserve(cancellable, ORIGIN + "/catalog", "GET") == 1
+    # Compose the real durable ledger with a synthetic resolver/transport.
+    # No public address is contacted and no raw response is persisted.
+    dials = []
+    def fixture_read(request):
+        dials.append(request)
+        return ReadResponse(200, b"<h1>fixture</h1>")
+    def read_with(answers):
+        return read_durable(cancellable, ORIGIN + "/catalog", reserve=sessions.reserve,
+                            still_valid=sessions.still_valid, resolve=lambda _: answers,
+                            transport=fixture_read)
+    try:
+        read_with(("127.0.0.1",))
+    except AdmissionDenied:
+        pass
+    else:
+        raise AssertionError("Unsafe DNS answer accepted")
+    assert sessions.open_session(cancellable)["requests_used"] == 1 and not dials
+    assert read_with(("1.1.1.1",)) == ReadResponse(200, b"<h1>fixture</h1>")
+    assert dials == [PinnedRequest("example.com", "1.1.1.1", "/catalog")]
+    assert sessions.open_session(cancellable)["requests_used"] == 2
     sessions.close(cancellable, "cancelled")
-    assert not sessions.still_valid(cancellable, 1, ORIGIN + "/catalog", "GET")
+    assert not sessions.still_valid(cancellable, 2, ORIGIN + "/catalog", "GET")
     denied(lambda: sessions.reserve(cancellable, ORIGIN + "/catalog", "GET"))
     expiring = fresh(1)
     sessions.open_session(expiring)
