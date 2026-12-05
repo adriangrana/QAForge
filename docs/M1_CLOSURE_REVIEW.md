@@ -42,3 +42,7 @@ Added real Chromium workspace_sections_acceptance.py (one test: seven destinatio
 ```bash
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite Dashboard
 ```
+
+## Focused dashboard acceptance — owner report, 2026-12-05
+
+Owner reported `M1 focused Dashboard: 5 checks passed in 41,96 seconds. NOT full acceptance.` Chromium workspace acceptance: 1 passed in 2.44s. Host fingerprint parser passed (PowerShell 5.1.26100.10068), disposable synthetic form scope verified, defective and clean jobs completed with evidence bundles verified and stored, and Compose containers, networks and test database volume were removed. Both images built using cached layers. Retained artifacts: `artifacts/qaforge-m1-focus-0aaf763d`; defective run `70479ead-6825-4a84-85f4-9da310b0717b`; clean run `034bf4b3-2d7d-44c2-ae49-8607934c6bee`. Exact tested SHA was not printed in the supplied log; git pull reported already up to date. This is owner-reported focused fixture evidence, not visual product approval, cold-build verification or full milestone acceptance. The focused Dashboard gate is satisfied on the reported checkout. Remaining closure decisions and gates above still apply.
