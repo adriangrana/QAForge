@@ -90,7 +90,7 @@ try {
             $formProject = Invoke-RestMethod -Method Post -Uri "$base/projects" -Headers $h -ContentType 'application/json' -Body '{"name":"Focused backup fixture","scope_version":"http-demo-form-v1"}' -TimeoutSec 10
             Check ($formProject.scope.version -eq 'http-demo-form-v1' -and -not $formProject.scope.external_targets) "focused fixture project uses synthetic form scope"
             if ($Suite -eq 'TargetPipeline') {
-                Docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m $workerImage python -m pytest -q -p no:cacheprovider backend/tests/test_target_static_gateway.py backend/tests/test_target_static_transport.py backend/tests/test_target_pipeline.py | Tee-Object -FilePath (Join-Path $root 'pipeline-unit.log')
+                Docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m $workerImage python -m pytest -q -p no:cacheprovider backend/tests/test_target_static_gateway.py backend/tests/test_target_static_transport.py backend/tests/test_target_pipeline.py backend/tests/test_target_static_explorer.py | Tee-Object -FilePath (Join-Path $root 'pipeline-unit.log')
                 Check $true "static gateway, real local TLS and supervised deadline controls"
                 . ./scripts/TargetPipelineAcceptance.ps1
                 Invoke-QAForgeTargetPipelineAcceptance -Project $project -Root $root -WorkerImage $workerImage -Base $base -Headers $headers -ProjectId $formProject.id

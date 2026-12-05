@@ -23,7 +23,7 @@ from qaforge.target_static_gateway import read_static, supervise_session
 ORIGIN = "https://example.com"
 SCOPE = ProposedReadScope(ORIGIN, ("/", "/catalog"))
 IPC_PATH = "/ipc/bridge.sock"
-HOME = b'<h1>Home</h1><a href="/catalog">Catalog</a><script>document.body.innerText="BAD"</script><img src="https://other.example.com/secret">'
+HOME = b'<h1>Home</h1><a href="/catalog">Catalog</a><a href="https://example.com/catalog">Duplicate</a><a href="/outside">Outside</a><a href="https://other.example.com/">Other</a><a href="/catalog?x=1">Query</a><a href="/a/../catalog">Normalized</a><script>document.body.innerText="BAD"</script><img src="https://other.example.com/secret">'
 CATALOG = b'<h1>Missing catalog</h1><a href="/outside">Outside</a>'
 
 
