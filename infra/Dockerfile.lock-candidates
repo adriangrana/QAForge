@@ -1,0 +1,31 @@
+# Dependency-resolution tool only. Never used as a runtime image.
+ARG PYTHON_BASE
+ARG NODE_BASE
+FROM ${PYTHON_BASE} AS python-locks
+ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_CACHE_DIR=1 PIP_INDEX_URL=https://pypi.org/simple
+WORKDIR /work
+COPY scripts/build_lock_candidate.py ./
+COPY backend/requirements-linux-py313.lock backend/requirements-m1.txt ./
+RUN python build_lock_candidate.py requirements-linux-py313.lock /locks/backend/requirements-linux-py313-hashes.lock \
+    && python build_lock_candidate.py requirements-m1.txt /locks/backend/requirements-m1-linux-py313.lock
+
+FROM ${NODE_BASE} AS node-locks
+WORKDIR /frontend
+COPY frontend/package.json frontend/tsconfig.json frontend/index.html ./
+COPY frontend/src src
+RUN npm install --package-lock-only --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org \
+    && npm ci --no-audit --no-fund --registry=https://registry.npmjs.org \
+    && npm run build \
+    && mkdir -p /locks/frontend \
+    && cp package-lock.json /locks/frontend/package-lock.json
+WORKDIR /export
+COPY infra/export-dependencies/package.json ./
+RUN npm install --package-lock-only --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org \
+    && npm ci --no-audit --no-fund --registry=https://registry.npmjs.org \
+    && ./node_modules/.bin/playwright --version \
+    && mkdir -p /locks/infra/export-dependencies \
+    && cp package-lock.json /locks/infra/export-dependencies/package-lock.json
+
+FROM scratch AS candidates
+COPY --from=python-locks /locks/ /
+COPY --from=node-locks /locks/ /
