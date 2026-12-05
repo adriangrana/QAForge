@@ -187,10 +187,13 @@ function JsonReportDownload({token,run}:{token:string;run:Run}) {
   async function download(){
     const controller=new AbortController();request.current=controller;setBusy(true);setError("");
     try {
-      const result=await api<{id:string;project_id:string;report_sha256:string;report:unknown}>(token,"/runs/"+encodeURIComponent(run.id),{signal:controller.signal});
+      const response=await fetch("/api/v1/runs/"+encodeURIComponent(run.id),{headers:{Authorization:"Bearer "+token},cache:"no-store",signal:controller.signal});
+      if(!response.ok)throw new ApiError(response.status);
+      const blob=await response.blob();
+      const result=JSON.parse(await blob.text()) as {id:string;project_id:string};
       if(controller.signal.aborted)return;
       if(result.id!==run.id||result.project_id!==run.project_id)throw new Error("Report identity mismatch");
-      const url=URL.createObjectURL(new Blob([JSON.stringify(result,null,2)+"\n"],{type:"application/json"}));
+      const url=URL.createObjectURL(blob);
       const link=document.createElement("a");link.href=url;link.download="qaforge-"+run.id+".json";document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
     }catch(e){if(!controller.signal.aborted)setError(errorText(e))}
     finally{if(!controller.signal.aborted)setBusy(false)}
@@ -259,9 +262,10 @@ function Dashboard({token,logout}:{token:string;logout:()=>void}){
   const [reportView,setReportView]=useState<"findings"|"graph">("findings");
   const [projects,setProjects]=useState<Project[]>([]),[projectId,setProjectId]=useState(defaultProjectId),[projectName,setProjectName]=useState(""),[newScope,setNewScope]=useState("http-demo-v1"),[creating,setCreating]=useState(false),[projectError,setProjectError]=useState("");
   const projectPending=useRef<{key:string;name:string;budget:Budget;scope:string}|null>(null);
+  const currentProject=useRef(projectId);
   const project=projects.find(p=>p.id===projectId);
   function defaults(p:Project|undefined):Budget{return p?{max_actions:p.max_actions,max_states:p.max_states,max_requests:p.max_requests,seconds:p.seconds}:{...budgetDefaults}}
-  function switchProject(p:Project){if(p.id===projectId)return;setProjectId(p.id);setBudget(defaults(p));setSelected(null);setJobs([]);setRuns([]);setLoaded(false);setQuery("");setStatusFilter("all");setReportView("findings")}
+  function switchProject(p:Project){if(p.id===projectId)return;currentProject.current=p.id;setProjectId(p.id);setBudget(defaults(p));setSelected(null);setJobs([]);setRuns([]);setLoaded(false);setQuery("");setStatusFilter("all");setReportView("findings")}
   const validBudget=Object.entries(budget).every(([key,v])=>Number.isInteger(v)&&v>=1&&v<=budgetDefaults[key as keyof Budget]);
   const pending=useRef<{key:string;mode:Mode;budget:Budget;projectId:string}|null>(null);
   useEffect(()=>{
@@ -281,7 +285,7 @@ function Dashboard({token,logout}:{token:string;logout:()=>void}){
     const intent=projectPending.current;setCreating(true);setProjectError("");
     try{const p=await api<Project>(token,"/projects",{method:"POST",headers:{"Content-Type":"application/json","Idempotency-Key":intent.key},body:JSON.stringify({name:intent.name,scope_version:intent.scope,...intent.budget})});projectPending.current=null;setProjectName("");setProjects(prev=>[...prev.filter(x=>x.id!==p.id),p]);switchProject(p);setPage("runs");setVersion(n=>n+1)}catch(e){if(e instanceof ApiError&&e.status>=400&&e.status<500)projectPending.current=null;setProjectError(errorText(e))}finally{setCreating(false)}
   }
-  function selectQueued(id:string){setSelected({id,kind:"job"});setPage("runs");setVersion(n=>n+1)}
+  function selectQueued(id:string){if(currentProject.current!==projectId)return;setSelected({id,kind:"job"});setPage("runs");setVersion(n=>n+1)}
   async function start(){
     if(busy||creating||!project||(!validBudget&&!pending.current))return;
     if(!pending.current)pending.current={key:newKey(),mode,budget:{...budget},projectId};
