@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)]
-    [ValidateSet('Fingerprint','Regression','Navigation','Isolation','Observation','Cyclic','Resources','FormPolicy','Exports','Backup','Dashboard','Environments','TargetPolicy','UIProbe','Targets','TargetReadiness')]
+    [ValidateSet('Fingerprint','Regression','Navigation','Isolation','Observation','Cyclic','Resources','FormPolicy','Exports','Backup','Dashboard','Environments','TargetPolicy','UIProbe','Targets','TargetReadiness','GatewayBridge')]
     [string]$Suite,
     [ValidateRange(1024,65535)][int]$Port = 18082,
     [switch]$ColdBuild
@@ -61,11 +61,16 @@ try {
                 'Exports' { $testArgs += 'backend/tests/export_acceptance.py' }
                 'TargetPolicy' { $testArgs += @('backend/tests/test_target_scope.py','backend/tests/test_target_authorization.py','backend/tests/test_target_gateway.py','backend/tests/test_target_transport.py','backend/tests/test_target_tls.py','backend/tests/test_target_deadline.py','backend/tests/test_target_configuration.py') }
                 'UIProbe' { $testArgs += @('backend/tests/test_ui_probe.py','backend/tests/ui_probe_acceptance.py') }
+                'GatewayBridge' { $testArgs += @('backend/tests/test_target_bridge.py','backend/tests/target_bridge_acceptance.py') }
                 'Regression' { }
                 default { throw 'Unknown focused engine suite' }
             }
             Docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m $workerImage python -m pytest @testArgs | Tee-Object -FilePath (Join-Path $root 'focused-pytest.log')
             Check $true "$Suite pytest suite completed"
+            if ($Suite -eq 'GatewayBridge') {
+                . ./scripts/BridgeAcceptance.ps1
+                Invoke-QAForgeBridgeAcceptance -Project $project -Root $root -WorkerImage $workerImage
+            }
         } else {
             & ./scripts/Test-M1Fingerprint.ps1
             Check $true "host fingerprint parser"

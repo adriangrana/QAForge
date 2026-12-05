@@ -76,6 +76,10 @@ try {
     Check $true "real browser synthetic secret canaries and output minimization passed"
     Docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m $workerImage python -m pytest -q -p no:cacheprovider backend/tests/ui_probe_acceptance.py | Tee-Object -FilePath (Join-Path $root 'ui-probe-acceptance.log')
     Check $true "controlled synthetic Chromium UI anomaly and clean controls passed"
+    Docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m $workerImage python -m pytest -q -p no:cacheprovider backend/tests/target_bridge_acceptance.py
+    Check $true "real static browser local broker process control"
+    . ./scripts/BridgeAcceptance.ps1
+    Invoke-QAForgeBridgeAcceptance -Project $project -Root $root -WorkerImage $workerImage
     $cyclicLog = Join-Path $root 'cyclic-acceptance.log'
     Docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m $workerImage python -m pytest -q -rP -p no:cacheprovider backend/tests/cyclic_acceptance.py | Tee-Object -FilePath $cyclicLog
     Check $true "larger cyclic graph discovery, deterministic replay and incomplete frontier acceptance passed"
