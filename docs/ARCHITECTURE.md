@@ -234,3 +234,6 @@ Pure target_scope.ProposedReadScope and validate_ipv4_answers have no network ca
 
 
 M2.3 independent component sequence (inactive): ReadPolicy -> trusted ReadApproval -> ReadAdmission (reserve attempt, validate supplied answer set, recheck approval) -> target_transport.read (numeric IPv4, TLS hostname, bounded exact GET). The admission counter is local to one session; it is not the durable queue lease. The future gateway must execute outside browser trust, enforce independent network restrictions and deadlines, and persist approval lifecycle via a separately tested storage boundary. No new schema or runtime integration in this increment.
+
+
+The inactive target_deadline primitive supervises one trusted spawn child and returns a fixed outcome only; it is deliberately not yet wired to target_transport.read. Real loopback TLS fixtures test the existing transport using a test-only mapped socket, with actual TLS verification. Future separate gateway must own durable approval/session binding, egress and complete deadlines, and deliver bounded minimized responses through a typed interface; no general-purpose child command exposed.

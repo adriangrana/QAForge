@@ -59,7 +59,7 @@ try {
                 'Resources' { $testArgs += 'backend/tests/resource_acceptance.py' }
                 'FormPolicy' { $testArgs += 'backend/tests/forms_policy_acceptance.py' }
                 'Exports' { $testArgs += 'backend/tests/export_acceptance.py' }
-                'TargetPolicy' { $testArgs += @('backend/tests/test_target_scope.py','backend/tests/test_target_authorization.py','backend/tests/test_target_gateway.py','backend/tests/test_target_transport.py') }
+                'TargetPolicy' { $testArgs += @('backend/tests/test_target_scope.py','backend/tests/test_target_authorization.py','backend/tests/test_target_gateway.py','backend/tests/test_target_transport.py','backend/tests/test_target_tls.py','backend/tests/test_target_deadline.py') }
                 'UIProbe' { $testArgs += @('backend/tests/test_ui_probe.py','backend/tests/ui_probe_acceptance.py') }
                 'Regression' { }
                 default { throw 'Unknown focused engine suite' }

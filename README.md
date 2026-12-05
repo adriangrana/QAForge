@@ -309,3 +309,6 @@ After the verified schema-9 pre-upgrade backup and instructions to start the M2 
 
 ### Current M2.3 development
 Implemented inactive expiring read approvals, serialized request admission and a pinned HTTPS read transport (65 new offline unit controls passed). External execution remains disabled; these components are not wired into the browser/dispatcher or API. No migration or runtime changes; current local workspace need not restart. Focused TargetPolicy now expects 116 pytest cases. See progress and security for limitations and remaining gates.
+
+
+Latest M2.3 increment: six real loopback TLS/HTTP tests and thirteen child deadline tests passed locally (84 cumulative new component cases). TargetPolicy now expects 135 cases. External runs still disabled; no schema or running product change. See PROGRESS.md for exact evidence and limitations.

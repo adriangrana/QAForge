@@ -48,3 +48,6 @@ TargetPolicy: 51 pure preflight cases cover exact route/method matching, parser 
 
 
 M2.3 TargetPolicy focused suite now includes 34 approval, 15 request admission and 16 transport controls, plus 51 existing scope controls. Locally observed 65 new cases passed (Python 3.13.5, simulated resolution/connection/TLS and HTTP). Real TLS handshake, resolver, trusted store, revocation race, wall-clock deadline and independent network boundary tests remain required. Reference Windows/Docker focused command uses existing TargetPolicy suite; expected 116 cases. Full current development regression expected 287 checks / 236 pytest cases, not observed for this increment.
+
+
+M2.3 TargetPolicy adds six real loopback TLS/HTTP and thirteen real child lifecycle tests. Local execution observed 19 new and 84 cumulative authorization/admission/transport/TLS/deadline cases passed. OpenSSL CLI is a test-only prerequisite; generate temporary key/cert at test time, no committed credentials. Reference-host TargetPolicy expects 135 cases; full regression expects 287 checks / 255 pytest cases; not executed after this increment. Real external egress, DNS, authorization storage, integrated whole-run deadline and browser boundary gates remain open.

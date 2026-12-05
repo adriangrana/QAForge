@@ -127,3 +127,6 @@ Owner supplied complete Windows/Docker Desktop log after fast-forward f3f7c6f..f
 
 
 M2.3 refinement: approval contract, serialized request reservation and inactive pinned HTTPS adapter implemented with 65 passing offline unit controls. Trusted persistent issuance/revocation, DNS/TLS integration, independent browser egress isolation, whole-run deadlines and resource bounds remain blocking. No external runtime activation.
+
+
+M2.3 follow-up: six real loopback TLS/HTTP controls and thirteen bounded child lifecycle controls passed locally; no external routing or runtime integration. Next: durable trusted authorization and per-environment target configuration, separate gateway network enforcement and whole-run execution binding; do not expose an external-run option until integration gates pass.
