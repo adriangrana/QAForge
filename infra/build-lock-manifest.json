@@ -1,0 +1,29 @@
+{
+  "schema": "qaforge-adopted-build-locks-v1",
+  "source_commit": "ccbd551e2b42a16fbbe322e571724a4e3f1283d7",
+  "platform": "linux/amd64",
+  "bases": {
+    "python": "python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7",
+    "node": "node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb",
+    "postgres": "postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9"
+  },
+  "files": [
+    {
+      "path": "backend/requirements-linux-py313-hashes.lock",
+      "sha256": "cbed048b2d1ffc7aa5185b2bd9201827a5bc5e21d5c81b6e98e56f3f2e38f5e0"
+    },
+    {
+      "path": "backend/requirements-m1-linux-py313.lock",
+      "sha256": "7c93fe7ec704b776ae36abc427d7fc219914d8a6f3b2b50dcb4a48f05e1b4403"
+    },
+    {
+      "path": "frontend/package-lock.json",
+      "sha256": "b4358e3b5421f8308ec5a5bb6f24576e58a60d11e9aa4bfba64cbcd7527e53aa"
+    },
+    {
+      "path": "infra/export-dependencies/package-lock.json",
+      "sha256": "85507d34446664aeb9bba6c576dbfd08adb90066276bc272c0d3896b2b0ca2f8"
+    }
+  ],
+  "hash_line_endings": "LF"
+}

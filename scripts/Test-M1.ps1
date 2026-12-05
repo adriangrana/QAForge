@@ -1,5 +1,5 @@
 # Run from repository root with Docker Desktop running. Isolated disposable test project.
-param([ValidateRange(1024,65535)][int]$Port = 18081)
+param([ValidateRange(1024,65535)][int]$Port = 18081, [switch]$ColdBuild)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 $project = "qaforge-m1-test-" + ([guid]::NewGuid().ToString("N").Substring(0,8))
@@ -46,7 +46,9 @@ function Expect-Http([string]$url, [int]$status, [hashtable]$requestHeaders) {
 
 try {
     Write-Host "M1 disposable validation: http://127.0.0.1:$Port (project $project)"
-    Docker build -f infra/Dockerfile.m0 -t $workerImage .
+    $buildFlags = @('--platform','linux/amd64')
+    if ($ColdBuild) { $buildFlags += '--no-cache' }
+    Docker build @buildFlags -f infra/Dockerfile.m0 -t $workerImage .
     $imageBuilt = $true
     # Keep the existing engine test output locally, including the explicit
     # one-second deadline observation from pytest -rP. No diagnostic suppression.
@@ -71,6 +73,7 @@ try {
     $cyclicLog = Join-Path $root 'cyclic-acceptance.log'
     Docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m $workerImage python -m pytest -q -rP -p no:cacheprovider backend/tests/cyclic_acceptance.py | Tee-Object -FilePath $cyclicLog
     Check $true "larger cyclic graph discovery, deterministic replay and incomplete frontier acceptance passed"
+    if ($ColdBuild) { Docker @compose build --no-cache api }
     Docker @compose up -d --build --wait
     Expect-Http "$base/runs" 401 @{}
     Expect-Http "$base/runs" 401 @{Authorization='Bearer invalid'}
@@ -279,7 +282,7 @@ try {
     # only on the test project's internal Compose network.
     Docker run --rm --init --network "$($project)_storage" --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m -e QAFORGE_API_TOKEN -e QAFORGE_UI_TEST_URL=http://api:8000 $workerImage python -m pytest -q -p no:cacheprovider backend/tests/dashboard_acceptance.py
     Check $true "real browser dashboard acceptance passed"
-    Docker build -f infra/Dockerfile.m0 --target export-tests -t $exportImage .
+    Docker build @buildFlags -f infra/Dockerfile.m0 --target export-tests -t $exportImage .
     $exportBuilt = $true
     Docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m $exportImage python -m pytest -q -p no:cacheprovider backend/tests/export_acceptance.py
     Check $true "generated navigation and form TypeScript regressions distinguish defective and clean fixtures"
@@ -534,7 +537,7 @@ try {
     }
     # Actual in-flight cancellation. A separate acceptance-only image holds
     # a real form browser context after emitting its first verified response.
-    Docker build -f infra/Dockerfile.m0 --target live-cancel-tests -t $cancelImage .
+    Docker build @buildFlags -f infra/Dockerfile.m0 --target live-cancel-tests -t $cancelImage .
     $cancelBuilt = $true
     $h = @{Authorization=$headers.Authorization; 'Idempotency-Key'=[guid]::NewGuid().ToString()}
     $body = @{mode='clean';project_id=$formProject.id} | ConvertTo-Json -Compress

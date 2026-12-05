@@ -1,16 +1,16 @@
-FROM node:22-bookworm-slim AS frontend-build
+FROM node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS frontend-build
 WORKDIR /frontend
-COPY frontend/package.json frontend/tsconfig.json frontend/index.html ./
+COPY frontend/package.json frontend/package-lock.json frontend/tsconfig.json frontend/index.html ./
 COPY frontend/src src
-RUN npm install --no-audit --no-fund && npm run build
+RUN npm ci --no-audit --no-fund && npm run build
 
-FROM python:3.13-slim
+FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/app/backend
 WORKDIR /app
-COPY backend/requirements-m1.txt /tmp/requirements.txt
+COPY backend/requirements-m1-linux-py313.lock /tmp/requirements.lock
 RUN apt-get update && apt-get install -y --no-install-recommends libpq5 \
     && rm -rf /var/lib/apt/lists/* \
-    && python -m pip install --no-cache-dir -r /tmp/requirements.txt \
+    && python -m pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/requirements.lock \
     && python -m pip check \
     && useradd --create-home --uid 10001 qaforge
 COPY --chown=qaforge:qaforge backend/qaforge backend/qaforge

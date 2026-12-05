@@ -1,6 +1,6 @@
 # Dependency-resolution tool only. Never used as a runtime image.
-ARG PYTHON_BASE
-ARG NODE_BASE
+ARG PYTHON_BASE=python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+ARG NODE_BASE=node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb
 FROM ${PYTHON_BASE} AS python-locks
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_CACHE_DIR=1 PIP_INDEX_URL=https://pypi.org/simple
 WORKDIR /work
