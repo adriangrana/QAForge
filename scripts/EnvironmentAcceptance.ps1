@@ -45,6 +45,7 @@ function Invoke-QAForgeEnvironmentAcceptance {
     Expect-EnvHttp "$Base/runs?$wrongFilter" 404
     Expect-EnvHttp "$Base/runs?environment_id=$envId" 422
     Expect-EnvHttp "$Base/projects/$defaultProject/environments/$envId" 404
+    Expect-EnvHttp "$Base/projects/$defaultProject/insights?environment_id=$envId" 404
     Expect-EnvHttp "$Base/jobs" 404 (@{mode='clean';project_id=$defaultProject;environment_id=$envId}|ConvertTo-Json -Compress)
     Expect-EnvHttp "$Base/runs/$sourceId/forms/at-min/replay" 404 (@{mode='clean';project_id=$pidText;environment_id=$envId}|ConvertTo-Json -Compress)
     Check $true "cross-project filter, enqueue and cross-environment replay are rejected"

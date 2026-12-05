@@ -24,6 +24,13 @@ def test_environment_workspace():
     assert len(runs) == 1 and runs[0]["finding_count"] == 2 and runs[0]["form_finding_count"] == 0
     run = runs[0]
     source = next(r for r in get(f"/runs?project_id={pid}&environment_id={pid}")["items"] if r["defective"])
+    selected_insights = get(f"/projects/{pid}/insights?environment_id={env['id']}")
+    all_insights = get(f"/projects/{pid}/insights")
+    assert len(selected_insights["findings"]) == 2 and len(all_insights["findings"]) == 3
+    assert len(all_insights["states"]) == 5 and len(all_insights["transitions"]) == 8
+    for finding in all_insights["findings"]:
+        observed_envs = {o["environment_id"] for o in finding["occurrences"]}
+        assert observed_envs == ({pid} if finding["kind"] == "form" else {pid, env["id"]})
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True, chromium_sandbox=True)
         try:
@@ -54,6 +61,14 @@ def test_environment_workspace():
             expect(page.locator('[data-job-id="' + run["id"] + '"]')).to_be_visible()
             expect(page.locator('[data-job-id="' + source["id"] + '"]')).to_be_visible()
             expect(page.get_by_role("button", name="+ New run", exact=True)).to_be_disabled()
+            nav.get_by_role("button", name="Findings", exact=True).click()
+            expect(page.get_by_test_id("aggregate-finding-count")).to_have_text("3")
+            expect(page.get_by_test_id("finding-group").filter(has_text="2 environments")).to_have_count(2)
+            selector.select_option(env["id"])
+            expect(page.get_by_test_id("aggregate-finding-count")).to_have_text("2")
+            expect(page.get_by_test_id("finding-group").filter(has_text="2 environments")).to_have_count(0)
+            nav.get_by_role("button", name="State explorer", exact=True).click()
+            expect(page.get_by_test_id("aggregate-state-count")).to_have_text("5")
             for width in (1440, 1024, 390):
                 page.set_viewport_size({"width": width, "height": 900})
                 assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), width
