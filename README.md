@@ -125,7 +125,7 @@ The script builds images, runs the regression/acceptance suites, creates a dispo
 
 On restart after dispatcher loss, the trusted host dispatcher reconciles expired fixture leases before claiming new work. It removes and verifies only the exact orphan container associated with each expired job, records cleanup idempotently and continues the queue. Interrupted jobs remain failed with a recovered failure code and are never automatically retried because their side effects may be unknown.
 
-Latest local M1 gate: **241 checks passed** on 2026-12-04, including a forcibly interrupted dispatcher with live Chromium, verified orphan cleanup, no duplicate retry and queue continuation. See [M1 validation](docs/M1_VALIDATION.md), [progress evidence](docs/PROGRESS.md) and the [M1 acceptance audit](docs/M1_ACCEPTANCE_AUDIT.md) for remaining technical/product gaps. No release candidate yet.
+Latest reported full local M1 gate: **273 checks passed** (2026-12-05; exact SHA/full detailed log not supplied). The subsequent focused Dashboard gate passed **5 checks and 1 Chromium test in 41.96 seconds**. The seven operational sidebar destinations use real persisted data; independent exploration pages remain run-level workspaces, not consolidated project intelligence. New validation evidence instrumentation awaits local execution. See [M1 validation](docs/M1_VALIDATION.md), [progress evidence](docs/PROGRESS.md) and the [M1 acceptance audit](docs/M1_ACCEPTANCE_AUDIT.md) for remaining technical/product gaps. No release candidate yet.
 
 The standalone M0 gate is also available:
 
@@ -257,3 +257,6 @@ Owner confirmed standalone fingerprint preflight passed at 35b6817 under Windows
 ```bash
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite Backup
 ```
+
+
+Current closure status: [M1 closure review](docs/M1_CLOSURE_REVIEW.md). Do not treat historical increment headings below/above as the latest status; the closure review and progress log distinguish implementation from executed evidence. M1 remains open; no external targets or release.

@@ -14,7 +14,7 @@ Evidence: maintainer reported `M1 acceptance: 273 checks passed.` (artifacts qaf
 | FR-04 | Six deterministic form cases, fixed stateless POST, fresh contexts | No explicit variable seed, above-max test or reset endpoint; proposed fixture contract needs review. |
 | FR-05 | Non-forwarding proxy, network-none worker, strict intent, observation minimization, canaries and bounded approved PNG | Fixed fixture policy, not general PII redaction; driver diagnostic exposure and hard-stop EPIPE residual. Broader external threats deferred, not passed. |
 | FR-06 | Three seeded defects, clean controls, two matching reproductions, focused replay, evidence | No generic business assertions or occurrence tracking. |
-| FR-07 | Executable typed Playwright export, JSON report API/local artifact | No dedicated JSON download UI or executive/PDF/HTML/Excel/JUnit report system yet. |
+| FR-07 | Executable typed Playwright export, JSON report API/local artifact | JSON download UI now implemented and focused acceptance reported passed; executive/PDF/HTML/Excel/JUnit reports remain pending. |
 
 ## Other gates
 
@@ -46,3 +46,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused
 ## Focused dashboard acceptance — owner report, 2026-12-05
 
 Owner reported `M1 focused Dashboard: 5 checks passed in 41,96 seconds. NOT full acceptance.` Chromium workspace acceptance: 1 passed in 2.44s. Host fingerprint parser passed (PowerShell 5.1.26100.10068), disposable synthetic form scope verified, defective and clean jobs completed with evidence bundles verified and stored, and Compose containers, networks and test database volume were removed. Both images built using cached layers. Retained artifacts: `artifacts/qaforge-m1-focus-0aaf763d`; defective run `70479ead-6825-4a84-85f4-9da310b0717b`; clean run `034bf4b3-2d7d-44c2-ae49-8607934c6bee`. Exact tested SHA was not printed in the supplied log; git pull reported already up to date. This is owner-reported focused fixture evidence, not visual product approval, cold-build verification or full milestone acceptance. The focused Dashboard gate is satisfied on the reported checkout. Remaining closure decisions and gates above still apply.
+
+## Product review and validation provenance increment
+
+Owner identified duplicate run-level and independent exploration views. The current separate pages select persisted reports; they are not consolidated findings or an accumulated graph. Product approval remains open; planned M2 project/environment-aware aggregation is not implemented. New validation-evidence.json instrumentation captures Git SHA/dirty flags, lock/build hashes, suite/cold-build request, tool versions and image IDs on successful assertions (before teardown); pending execution. This improves versioned local acceptance evidence, not release/build certification. No new runtime permission, release or waiver of outstanding lint/type, dependency/license/security and fixture-contract decisions.

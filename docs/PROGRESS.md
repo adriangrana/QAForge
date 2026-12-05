@@ -441,6 +441,12 @@ Added real Chromium workspace_sections_acceptance.py (one test: seven destinatio
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite Dashboard
 ```
 
+## M1 focused dashboard accepted; validation provenance increment — 2026-12-05
+
+Owner supplied a full focused Dashboard log: 5 checks passed in 41.96 seconds, 1 Chromium pytest passed in 2.44s; real defective/clean form jobs, verified evidence, teardown and retained artifacts qaforge-m1-focus-0aaf763d. Cached builds, exact checked-out SHA not printed. This is I-level evidence, not visual approval. Owner identified duplication between run details and the independent exploration pages; current per-run workspaces remain operational but are not cross-run aggregates. See M1_CLOSURE_REVIEW.md.
+
+Added shared ValidationEvidence.ps1 and integrated it into full and non-Fingerprint focused local acceptance. On completed assertions the runner writes validation-evidence.json containing source commit/dirty flags at start and end, SHA-256 of lock/build inputs, requested cold-build flag, PowerShell/Docker/Compose versions, exact built/running image IDs, suite, timestamps and script check count. No git-status paths, secrets, host identity or raw environment are written. No runtime, scope, dependency or schema changes; expected counts unchanged (full 273 script checks/97 pytest cases, focused Dashboard 5/1). Provenance samples do not prove an immutable checkout between samples, byte-identical builds, actual cache absence or cleanup; dirty source remains explicitly distinguished. The new helper and integrations are source-reviewed, not executed: this agent has no PowerShell/Docker and direct git checkout is DNS-blocked. No GitHub Actions, merge, release or change to authorization gates. Owner requested batching work before the next local test session; do not claim new gates passed.
+
 # Handoff template (append at each functional checkpoint)
 
 - Date, local commit, milestone and status:

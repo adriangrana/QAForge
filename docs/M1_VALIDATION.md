@@ -378,3 +378,8 @@ Added real Chromium workspace_sections_acceptance.py (one test: seven destinatio
 ```bash
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite Dashboard
 ```
+
+
+## Validation provenance (new; local execution pending)
+
+Full and non-Fingerprint focused scripts now write validation-evidence.json into their disposable artifact folder after successful assertions and before teardown. It records source SHA and dirty state at both endpoints, lock/build-input hashes, requested cold-build mode, tool versions, actual local image IDs, suite and script check count. Clean endpoint samples are not a signed build or proof against transient changes; cached/native dependencies and cleanup require independent evidence. Do not upload private artifact bundles indiscriminately. No count changes. The new instrumentation has not yet been executed on the Windows reference host.

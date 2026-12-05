@@ -42,6 +42,8 @@ try {
         Check $true "host fingerprint parser"
     } else {
         New-Item -ItemType Directory -Path $root -Force | Out-Null
+        . ./scripts/ValidationEvidence.ps1
+        $validationEvidence = New-QAForgeValidationEvidence -Suite $Suite -ColdBuild ([bool]$ColdBuild)
         $buildFlags = @('--platform','linux/amd64')
         if ($ColdBuild) { $buildFlags += '--no-cache' }
         $target = if ($Suite -eq 'Exports') { 'export-tests' } else { 'runtime' }
@@ -104,6 +106,12 @@ try {
                 Check $true "real sidebar workspace browser acceptance"
             }
         }
+        $validationImages = [ordered]@{worker=(Get-QAForgeValidationImage $workerImage)}
+        if ($composeAttempted) {
+            $validationImages.api = Get-QAForgeValidationServiceImage -Compose $compose -Service api
+            $validationImages.db = Get-QAForgeValidationServiceImage -Compose $compose -Service db
+        }
+        Save-QAForgeValidationEvidence -Evidence $validationEvidence -Root $root -Checks $checks -Images $validationImages
     }
 }
 finally {

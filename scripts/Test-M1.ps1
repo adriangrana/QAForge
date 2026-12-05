@@ -45,6 +45,8 @@ function Expect-Http([string]$url, [int]$status, [hashtable]$requestHeaders) {
 }
 
 try {
+    . ./scripts/ValidationEvidence.ps1
+    $validationEvidence = New-QAForgeValidationEvidence -Suite Full -ColdBuild ([bool]$ColdBuild)
     Write-Host "M1 disposable validation: http://127.0.0.1:$Port (project $project)"
     & ./scripts/Test-M1Fingerprint.ps1
     Check $true "host PowerShell fingerprint parser preserves all seven tables and rejects malformed data"
@@ -740,6 +742,14 @@ try {
     Check ($againRetention.status -eq 'retained' -and $againRetention.reason -eq 'local_copy_absent') "retention is idempotent after local copy removal"
     . ./scripts/BackupAcceptance.ps1
     Invoke-M1BackupAcceptance -Project $project -Root $root -RunId $retentionId -Base $base -Headers $headers
+    $validationImages = [ordered]@{
+        worker=(Get-QAForgeValidationImage $workerImage)
+        export_tests=(Get-QAForgeValidationImage $exportImage)
+        live_cancel_tests=(Get-QAForgeValidationImage $cancelImage)
+        api=(Get-QAForgeValidationServiceImage -Compose $compose -Service api)
+        db=(Get-QAForgeValidationServiceImage -Compose $compose -Service db)
+    }
+    Save-QAForgeValidationEvidence -Evidence $validationEvidence -Root $root -Checks $checks -Images $validationImages
     Write-Host "M1 acceptance: $checks checks passed. Reports retained at $root"
 }
 finally {
