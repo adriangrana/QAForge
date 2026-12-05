@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)]
-    [ValidateSet('Fingerprint','Regression','Navigation','Isolation','Observation','Cyclic','Resources','FormPolicy','Exports','Backup','Dashboard','Environments','TargetPolicy','UIProbe','Targets','TargetReadiness','GatewayBridge')]
+    [ValidateSet('Fingerprint','Regression','Navigation','Isolation','Observation','Cyclic','Resources','FormPolicy','Exports','Backup','Dashboard','Environments','TargetPolicy','UIProbe','Targets','TargetReadiness','GatewayBridge','TargetPipeline')]
     [string]$Suite,
     [ValidateRange(1024,65535)][int]$Port = 18082,
     [switch]$ColdBuild
@@ -49,7 +49,7 @@ try {
         $target = if ($Suite -eq 'Exports') { 'export-tests' } else { 'runtime' }
         Docker build @buildFlags -f infra/Dockerfile.m0 --target $target -t $workerImage .
         $imageBuilt = $true
-        if ($Suite -notin @('Backup','Dashboard','Environments','Targets','TargetReadiness')) {
+        if ($Suite -notin @('Backup','Dashboard','Environments','Targets','TargetReadiness','TargetPipeline')) {
             $testArgs = @('-q','-rP','-p','no:cacheprovider')
             switch ($Suite) {
                 'Navigation' { $testArgs += 'backend/tests/http_browser_acceptance.py' }
@@ -89,6 +89,12 @@ try {
             $h = @{Authorization=$headers.Authorization; 'Idempotency-Key'=[guid]::NewGuid().ToString()}
             $formProject = Invoke-RestMethod -Method Post -Uri "$base/projects" -Headers $h -ContentType 'application/json' -Body '{"name":"Focused backup fixture","scope_version":"http-demo-form-v1"}' -TimeoutSec 10
             Check ($formProject.scope.version -eq 'http-demo-form-v1' -and -not $formProject.scope.external_targets) "focused fixture project uses synthetic form scope"
+            if ($Suite -eq 'TargetPipeline') {
+                Docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m $workerImage python -m pytest -q -p no:cacheprovider backend/tests/test_target_static_gateway.py backend/tests/test_target_static_transport.py backend/tests/test_target_pipeline.py | Tee-Object -FilePath (Join-Path $root 'pipeline-unit.log')
+                Check $true "static gateway, real local TLS and supervised deadline controls"
+                . ./scripts/TargetPipelineAcceptance.ps1
+                Invoke-QAForgeTargetPipelineAcceptance -Project $project -Root $root -WorkerImage $workerImage -Base $base -Headers $headers -ProjectId $formProject.id
+            } else {
             $h = @{Authorization=$headers.Authorization; 'Idempotency-Key'=[guid]::NewGuid().ToString()}
             $body = @{mode='defective';project_id=$formProject.id} | ConvertTo-Json -Compress
             $job = Invoke-RestMethod -Method Post -Uri "$base/jobs" -Headers $h -ContentType 'application/json' -Body $body -TimeoutSec 10
@@ -128,6 +134,7 @@ try {
                 Check ($state.status -eq 'completed' -and @($detail.report.worker.findings).Count -eq 0 -and $cases.Count -eq 6 -and @($cases | Where-Object classification -ne 'passed').Count -eq 0) "real completed clean form-enabled job"
                 Docker run --rm --init --network "$($project)_storage" --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m -e QAFORGE_API_TOKEN -e QAFORGE_UI_TEST_URL=http://api:8000 $workerImage python -m pytest -q -p no:cacheprovider backend/tests/workspace_sections_acceptance.py | Tee-Object -FilePath (Join-Path $root 'focused-pytest.log')
                 Check $true "real sidebar workspace browser acceptance"
+            }
             }
         }
         $validationImages = [ordered]@{worker=(Get-QAForgeValidationImage $workerImage)}

@@ -752,6 +752,8 @@ try {
     Check $true "real target proposal and approval API/Chromium acceptance"
     . ./scripts/BackupAcceptance.ps1
     Invoke-M1BackupAcceptance -Project $project -Root $root -RunId $retentionId -Base $base -Headers $headers
+    . ./scripts/TargetPipelineAcceptance.ps1
+    Invoke-QAForgeTargetPipelineAcceptance -Project $project -Root $root -WorkerImage $workerImage -Base $base -Headers $headers -ProjectId $formProject.id
     $validationImages = [ordered]@{
         worker=(Get-QAForgeValidationImage $workerImage)
         export_tests=(Get-QAForgeValidationImage $exportImage)
