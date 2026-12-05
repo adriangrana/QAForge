@@ -19,6 +19,7 @@ from . import m1_evidence as evidence
 from . import m1_activity as activity
 from . import m1_projects as projects
 from . import m1_environments as environments
+from . import m2_targets as targets
 from .project_policy import SCOPE_VERSION
 from .regression_export import export_regression
 from .m2_insights import build_insights
@@ -187,6 +188,64 @@ def create_environment(project_id: UUID, body: CreateEnvironment, idempotency_ke
         raise HTTPException(409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(422, detail=str(exc)) from exc
+
+
+class CreateTarget(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    origin: str = Field(min_length=9, max_length=261)
+    paths: list[str] = Field(min_length=1, max_length=100)
+    max_requests: int = Field(ge=1, le=100)
+    validity_hours: int = Field(ge=1, le=168)
+
+
+class ChangeTarget(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    policy_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    confirm: Literal[True]
+
+
+def target_operation(operation, *args, **kwargs):
+    try:
+        return operation(*args, **kwargs)
+    except targets.TargetMissing as exc:
+        raise HTTPException(404, detail=str(exc)) from exc
+    except targets.TargetConflict as exc:
+        raise HTTPException(409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(422, detail="Invalid target configuration") from exc
+
+
+@app.get("/api/v1/projects/{project_id}/environments/{environment_id}/targets",
+         dependencies=[Depends(authorize)])
+def list_targets(project_id: UUID, environment_id: UUID):
+    return {"items": target_operation(targets.list_targets, project_id, environment_id),
+            "execution_enabled": False}
+
+
+@app.post("/api/v1/projects/{project_id}/environments/{environment_id}/targets",
+          status_code=201, dependencies=[Depends(authorize)])
+def create_target(project_id: UUID, environment_id: UUID, body: CreateTarget,
+                  idempotency_key: UUID = Header(alias="Idempotency-Key")):
+    return target_operation(targets.create, project_id, environment_id, idempotency_key,
+                            body.origin, body.paths, body.max_requests, body.validity_hours)
+
+
+@app.post("/api/v1/projects/{project_id}/environments/{environment_id}/targets/{target_id}/approve",
+          dependencies=[Depends(authorize)])
+def approve_target(project_id: UUID, environment_id: UUID, target_id: UUID, body: ChangeTarget):
+    if body.confirm is not True:
+        raise HTTPException(422, detail="Explicit confirmation required")
+    return target_operation(targets.change, project_id, environment_id, target_id,
+                            body.policy_sha256, approve=True)
+
+
+@app.post("/api/v1/projects/{project_id}/environments/{environment_id}/targets/{target_id}/revoke",
+          dependencies=[Depends(authorize)])
+def revoke_target(project_id: UUID, environment_id: UUID, target_id: UUID, body: ChangeTarget):
+    if body.confirm is not True:
+        raise HTTPException(422, detail="Explicit confirmation required")
+    return target_operation(targets.change, project_id, environment_id, target_id,
+                            body.policy_sha256, approve=False)
 
 
 @app.post("/api/v1/jobs", status_code=202, dependencies=[Depends(authorize)])
