@@ -1,0 +1,63 @@
+# Offline logical backup of a quiescent M1 workspace. Never stops services itself.
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory=$true)][string]$Project,
+    [Parameter(Mandatory=$true)][string]$BackupRoot
+)
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $false
+. (Join-Path $PSScriptRoot 'DispatcherLock.ps1')
+. (Join-Path $PSScriptRoot 'BackupSupport.ps1')
+$compose = @('compose','-f','compose.m1.yaml','-p',$Project)
+$mutex = New-QAForgeDispatcherMutex $Project
+$owned = $false
+$db = $null
+$remote = $null
+try {
+    try { $owned = $mutex.WaitOne(0) }
+    catch [System.Threading.AbandonedMutexException] { $owned = $true }
+    if (-not $owned) { throw 'Dispatcher busy; backup refused' }
+    $api = Invoke-QAForgeDocker @compose ps --status running -q api
+    if (($api -join '').Trim()) { throw 'Stop the API and dispatcher before backup; database must stay running' }
+    $db = ((Invoke-QAForgeDocker @compose ps --status running -q db) -join '').Trim()
+    if ($db -cnotmatch '^[a-f0-9]{64}$') { throw 'Expected one running database container' }
+    $unsafe = ((Invoke-QAForgeDocker exec $db psql -X -qAt -v ON_ERROR_STOP=1 -U qaforge -d qaforge -c "SELECT count(*) FROM fixture_jobs WHERE status IN ('queued','running','cancelling') OR failure_code='lease_expired';") -join '').Trim()
+    if ($unsafe -cne '0') { throw 'Backup requires a drained queue and reconciled leases' }
+    $image = ((Invoke-QAForgeDocker inspect --format '{{.Image}}' $db) -join '').Trim()
+    if ($image -cnotmatch '^sha256:[a-f0-9]{64}$') { throw 'Unexpected database image identity' }
+    $before = @(Get-QAForgeDatabaseFingerprint $db)
+    $nonce = [guid]::NewGuid().ToString('N')
+    $root = Join-Path ([IO.Path]::GetFullPath($BackupRoot)) "m1-backup-$nonce"
+    New-Item -ItemType Directory -Path $root -Force | Out-Null
+    $remote = "/tmp/qaforge-backup-$nonce.dump"
+    $archive = Join-Path $root 'database.dump'
+    Invoke-QAForgeDocker exec $db pg_dump -U qaforge -d qaforge --format=custom --no-owner --no-acl --file=$remote | Out-Null
+    Invoke-QAForgeDocker exec $db pg_restore --list $remote | Out-Null
+    Invoke-QAForgeDocker cp "$($db):$remote" $archive | Out-Null
+    $after = @(Get-QAForgeDatabaseFingerprint $db)
+    if ((Get-QAForgeFingerprintJson $before) -cne (Get-QAForgeFingerprintJson $after)) {
+        throw 'Database changed during backup; no verified manifest produced'
+    }
+    $size = (Get-Item -LiteralPath $archive).Length
+    if ($size -le 0) { throw 'Empty backup archive' }
+    $manifest = [ordered]@{
+        schema='qaforge-m1-backup-v1'
+        project=$Project
+        created_utc=[DateTime]::UtcNow.ToString('o')
+        postgres_image_id=$image
+        archive='database.dump'
+        bytes=$size
+        sha256=(Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+        tables=$before
+    }
+    $manifest | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $root 'manifest.json') -Encoding UTF8
+    [pscustomobject]@{folder=$root;archive=$archive;sha256=$manifest.sha256;bytes=$size}
+}
+finally {
+    if ($remote -and $db) {
+        & docker.exe exec $db rm -f $remote | Out-Null
+        if ($LASTEXITCODE -ne 0) { Write-Warning 'Temporary database backup cleanup failed; inspect source container' }
+    }
+    if ($owned) { $mutex.ReleaseMutex() }
+    $mutex.Dispose()
+}
