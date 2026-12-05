@@ -370,6 +370,21 @@ Conservative local retention: new read-only trusted `qaforge.m1_retention` CLI v
 
 Ten new PowerShell acceptance checks operate only on a separate duplicate of the real defective form run in the unique disposable test project. Deliberately age its DB job timestamp by 31 days and temporarily remove one test-only evidence row, then restore from original artifacts; exercise recent, missing stored evidence, dry run, unexpected file, local PNG corruption, report mismatch, explicit pruning, unchanged report/job, verified remaining PNG bundle and idempotence. Original retained acceptance report folder is not removed. Expected 264 script checks and 96 pytest cases. New gate not executed by agent; Windows/PowerShell/Docker validation pending. No new dependencies, migrations, UI or API endpoints; no GitHub Actions, merge or release. Next: reproducible dependency/build gates and explicit architecture/product acceptance.
 
+
+## Reproducible dependency candidates — phase 1
+
+Maintainer reported `M1 acceptance: 264 checks passed.` for explicit verified local retention, disposable project qaforge-m1-test-9975db12. Expected 96 pytest cases unchanged; full individual log not supplied. Retention gate is maintainer-reported accepted.
+
+Build reproducibility phase 1 (candidate generation): current worker uses version-only Python snapshot; API uses direct pins, frontend and export harness use npm install, base images/DB use mutable tags. Agent cannot reach Docker or resolve npm/PyPI/Docker Hub DNS; previously supplied console digests are truncated and not usable. No fabricated lock entries or digests. Added `scripts/New-M1BuildLocks.ps1`, `infra/Dockerfile.lock-candidates`, `scripts/build_lock_candidate.py`, and `infra/export-dependencies/package.json`. Explicit local generation resolves current registry manifest digests without repointing runtime tags, uses digest-pinned Python and Node stages for Linux/amd64, resolves real CPython 3.13 wheels, requires SHA-256 for each, verifies fresh venv installation with `--require-hashes`, `--only-binary=:all:`, `pip check` and exact installed versions. Generates frontend/export npm package-lock.json and verifies `npm ci`, actual dashboard TypeScript/Vite build and Playwright CLI availability. Produces a separate ignored `artifacts/m1-lock-candidates-<id>.zip` with four candidate locks, exact base refs (including PostgreSQL), source SHA, platform and file SHA-256/size manifest. Candidate ZIP contains only dependency metadata, no application reports, credentials or runtime files. Build requires registry access and Docker Desktop/Buildx. Newly resolved base/transitive versions may differ from previously accepted cached builds; actual runtime adoption and cold full gate must follow review. Platform-specific wheel lock is intentionally limited to Linux/amd64 CPython 3.13. Native APT/Playwright browser asset snapshotting and byte-identical image reproducibility remain separate residual limitations. No runtime Dockerfile, compose, API, UI, schema or existing test-count changes. Do not mark reproducibility complete. Agent did not execute candidate build. No GitHub Actions, merge or release.
+
+Run from the reference repository checkout:
+
+```powershell
+.\scripts\New-M1BuildLocks.ps1
+```
+
+Review and return the resulting ZIP before updating runtime build definitions. Existing accepted gate remains 264 checks; no new runtime tests in this phase. Next: verify ZIP manifest and dependency pins, commit reviewed locks and base digests, switch builds to locked installs, run full acceptance with newly built images.
+
 # Handoff template (append at each functional checkpoint)
 
 - Date, local commit, milestone and status:
