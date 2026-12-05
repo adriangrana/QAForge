@@ -60,3 +60,6 @@ Owner asked to batch M1 and M2 work without repeated local testing until the nex
 ## M1 engineering follow-through on M2 branch — 2026-12-05
 
 Ported the offline dependency inventory and its four passing synthetic unit controls from M1 (1effb54; documentation c8e34bf). Git blobs are identical to the locally tested files: 9da128f897c5d44c5de58ca2674fa1d368970ada and 3dd29cabedf6abfaa312fc5001d10e021a308f5a. The tool checks adopted lock digests, exact Python pins and hashes, npm manifests, registry origins and SRI; records declared npm licenses and unknown Python licenses. No runtime, schema or target-scope changes. Local Python unittest: four passed in 0.005s, on synthetic inputs only. Actual installed inventory, license and vulnerability review, native dependencies, lint/types, Windows/Docker and release gates remain pending. No new M2 runtime functionality or claim of M1/M2 acceptance in this increment.
+
+
+Maintainer visual review: owner shared the running M1 Overview and seven-entry sidebar and stated it looked good. General direction and displayed layout accepted for continuation, not exhaustive product acceptance. M1 branch records this in 0076dc0. Remaining gates unchanged except this limited visual review. M2 offline target-scope and static UI probe evidence is not M1 release evidence.

@@ -268,3 +268,7 @@ Select a project and a concrete environment to start a bounded synthetic run. Pr
 
 
 Offline dependency inventory is also available on this branch: `scripts/dependency_inventory.py` checks adopted lock integrity and records pins and declared licenses. Four synthetic unit controls passed. It is not a vulnerability scan or license approval; see progress and validation documentation.
+
+
+### Latest M2 development increment
+Offline external read-scope preflight (51 unit cases passed) and a bounded controlled UI anomaly probe (16 unit cases passed plus real static Chromium control without sandbox) are available. Four UI candidate categories: broken image, horizontal overflow, clipped text, obstructed control. Neither module enables external target execution; UI probe is not yet part of persisted runs or Findings. Focused TargetPolicy and UIProbe suites and the expanded full gate are prepared for the reference Windows/Docker host. M1 general Overview/sidebar visual direction accepted; M1 and M2 release gates remain open. See [progress](docs/PROGRESS.md).

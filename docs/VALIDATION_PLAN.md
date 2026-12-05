@@ -41,3 +41,7 @@ Metrics are acceptance targets, not measured performance. Record hardware, sampl
 Use pinned dependency lockfiles and browser versions, lint/type checks, backend and frontend tests, migrations, Compose integration and local Chromium E2E in CI. Add clean/defective fixtures to automated suite. Generate versioned test reports; never upload sensitive traces. A failed gate blocks release. Expand browser/OS matrix after MVP. Record local vs CI vs real target evidence separately.
 
 Evidence levels: D = design only; U = unit/property; I = integration/fixture; C = actual authorized target/client verification; R = reproduced release acceptance. Never infer C from synthetic tests. New functionality needs a relevant regression and negative control. Keep CI artifacts sanitized and retention bounded.
+
+
+### M2 added controls
+TargetPolicy: 51 pure preflight cases cover exact route/method matching, parser ambiguity, unsupported hosts, allowlist validity and unsafe mixed IPv4 sets. No DNS or network access. Independent external egress/authorization tests remain mandatory. UIProbe: 16 pure output controls and one sandboxed static Chromium acceptance case, with two repetitions of four seeded UI candidates, clean/intentional controls, no raw canary leakage, bounded truncation and no routed requests. Local static Chromium control passed without sandbox; reference Docker sandbox gate pending. Future actual run integration must demonstrate finding classification, explicit observation limits, authorized evidence and no false positives in clean controls.
