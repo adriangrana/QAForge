@@ -12,7 +12,7 @@ export function TargetConfiguration({token,projectId,environmentId,maxRequests,n
   const base="/api/v1/projects/"+encodeURIComponent(projectId)+"/environments/"+encodeURIComponent(environmentId)+"/targets";
   const [items,setItems]=useState<Target[]>([]),[loaded,setLoaded]=useState(false),[error,setError]=useState("");
   const [origin,setOrigin]=useState(""),[paths,setPaths]=useState("/"),[budget,setBudget]=useState(Math.min(20,maxRequests)),[hours,setHours]=useState(24);
-  const [busy,setBusy]=useState(false),[confirmed,setConfirmed]=useState<string|null>(null);
+  const [busy,setBusy]=useState(false),[confirmed,setConfirmed]=useState<string|null>(null),[showForm,setShowForm]=useState(false);
   const active=useRef(false),lock=useRef(false),refreshSequence=useRef(0),pending=useRef<{key:string;body:string}|null>(null);
   async function request<T>(suffix:string,options:RequestInit={}):Promise<T>{
     const headers=new Headers(options.headers);headers.set("Authorization","Bearer "+token);
@@ -50,7 +50,7 @@ export function TargetConfiguration({token,projectId,environmentId,maxRequests,n
     const intent=pending.current;
     void perform(async()=>{
       await request<Target>("",{method:"POST",headers:{"Content-Type":"application/json","Idempotency-Key":intent.key},body:intent.body});
-      pending.current=null;if(active.current){setOrigin("");setPaths("/");}
+      pending.current=null;if(active.current){setOrigin("");setPaths("/");setShowForm(false);}
     });
   }
   function change(target:Target,action:"approve"|"revoke"){
@@ -62,10 +62,10 @@ export function TargetConfiguration({token,projectId,environmentId,maxRequests,n
     });
   }
   return <section className="panel target-config" data-testid="target-config">
-    <h2>External target configuration</h2>
+    <div className="section-head"><h2>External target configuration</h2><button className="primary" disabled={!loaded||busy||showForm||items.length>=20} onClick={()=>{setError("");setShowForm(true)}}>+ Configure URL</button></div>
     <p className="muted">Configuration and approval only. External execution is disabled. Fixture runs remain unchanged.</p>
-    <form className="form-stack" onSubmit={create}>
-      <label htmlFor="target-origin">Proposed HTTPS origin</label>
+    {showForm&&<form className="form-stack" onSubmit={create}>
+      <label htmlFor="target-origin">Base URL (HTTPS origin)</label>
       <input id="target-origin" placeholder="https://staging.example.com" maxLength={261} value={origin} disabled={busy} onChange={e=>{edit();setOrigin(e.target.value)}}/>
       <label htmlFor="target-paths">Exact GET routes (one per line)</label>
       <textarea id="target-paths" rows={3} maxLength={51300} value={paths} disabled={busy} onChange={e=>{edit();setPaths(e.target.value)}}/>
@@ -75,10 +75,11 @@ export function TargetConfiguration({token,projectId,environmentId,maxRequests,n
         <label>Approval validity (hours)<input type="number" min={1} max={168} value={Number.isFinite(hours)?hours:""} disabled={busy} onChange={e=>{edit();setHours(e.target.valueAsNumber)}}/></label>
       </div>
       <button className="primary" disabled={!loaded||busy||!valid||items.length>=20}>Save target draft</button>
-    </form>
+      <button type="button" disabled={busy||pending.current!==null} onClick={()=>{setShowForm(false);setOrigin("");setPaths("/");setError("")}}>Cancel</button>
+    </form>}
     <div className="section-head"><h3>Saved target policies</h3><button disabled={busy} onClick={()=>void perform(async()=>{})}>Refresh targets</button></div>
     {!loaded&&<p className="muted">Loading target policies…</p>}
-    {loaded&&!items.length&&<p className="muted">No target policies yet.</p>}
+    {loaded&&!items.length&&<p className="muted">No external URL configured.</p>}
     {items.map(target=><div key={target.id} className="target-policy" data-testid="target-policy">
       <div className="section-head"><strong className="mono">{target.origin}</strong><span className="badge">{target.status}</span></div>
       <p className="mono">{target.paths.join(" · ")}</p>

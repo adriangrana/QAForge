@@ -291,3 +291,5 @@ td p { font-size: 12px; }
 [data-testid="aggregate-graph"] details .table-scroll { max-width:min(65vw,520px); margin-top:8px; }
 
 .target-config{grid-column:1/-1;min-width:0}.target-config textarea{font:inherit;width:100%;box-sizing:border-box;padding:8px;border:1px solid #cbd5e1;border-radius:5px;resize:vertical}.target-policy{padding:14px 0;border-top:1px solid #e2e8f0;overflow-wrap:anywhere}.target-policy .section-head{flex-wrap:wrap}.target-policy button{margin:6px 8px 0 0}.target-confirm{display:flex;align-items:flex-start;gap:8px;margin:8px 0}.target-confirm input{width:auto;flex:none}
+
+.sidebar nav button.nav-child{padding-left:29px;font-size:12px}.sidebar nav button.nav-child .nav-symbol{width:15px;height:15px}@media(max-width:850px){.sidebar nav button.nav-child{padding-left:16px}}.target-config .section-head{flex-wrap:wrap}.target-config .section-head h2{margin-bottom:0}

@@ -74,6 +74,14 @@ def test_environment_workspace():
                 assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), width
             page.set_viewport_size({"width": 1440, "height": 900})
             nav.get_by_role("button", name="Projects", exact=True).click()
+            expect(page.get_by_label("Environment name", exact=True)).to_have_count(0)
+            page.get_by_role("button", name="Manage environments", exact=True).click()
+            expect(page.get_by_role("heading", name="Selected environment")).to_be_visible()
+            expect(page.get_by_label("Environment name", exact=True)).to_have_count(0)
+            page.get_by_role("button", name="+ New environment", exact=True).click()
+            page.get_by_role("button", name="Cancel", exact=True).click()
+            expect(page.get_by_label("Environment name", exact=True)).to_have_count(0)
+            page.get_by_role("button", name="+ New environment", exact=True).click()
             name = "UI synthetic " + uuid4().hex[:8]
             page.get_by_label("Environment name", exact=True).fill(name)
             page.get_by_label("Environment policy", exact=True).select_option("http-demo-v1")
