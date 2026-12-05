@@ -243,3 +243,6 @@ Schema 11 target_read_policies stores immutable configuration and approval lifec
 
 
 Inactive static bridge design: browser process in network-none worker -> bounded AF_UNIX request -> separate trusted broker -> exact independent scope check -> controlled static document callback. Broker response is status plus UTF-8 HTML; no upstream headers. Fixture-only broker acceptance uses dedicated internal Docker network and socket volume. Actual HTTPS transport, resolver, trusted approval-to-run binding and process deadline/cancellation are not yet integrated. Static JS-disabled rendering is not full exploration of an SPA.
+
+
+Schema 12 prototype: trusted control plane SessionIntent -> target_read_sessions (one session per exact approval, database deadline, persisted attempts, terminal state) -> atomic reserve -> validated resolution/pinned HTTPS -> liveness before dial and before release. Not connected to browser or job API. Browser remains network-none; actual trusted broker egress, durable session-to-process binding and deadline enforcement remain open. No raw target response stored by ledger.

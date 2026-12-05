@@ -141,3 +141,6 @@ Owner screenshot of schema-10 Projects showed all create forms permanently visib
 
 
 M2.3: schema-11 persistent config focused acceptance passed at 015ad95/864e7d5. New inactive static IPC bridge: 20 local controls passed; separate-container network-none browser/internal-only broker acceptance prepared, not run. External execution remains blocked on reference acceptance, durable session binding and independently restricted real transport. Persistent schema-11 owner upgrade not confirmed.
+
+
+M2.3 durable admission: feature/m2-durable-admission implements schema-12 trusted one-session-per-approval ledger and reservation/transport composition. 60 pure controls passed. Reference TargetReadiness (27 checks / 220 pytest expected) pending; no external execution. Next independently restricted broker/upstream transport, integrated deadline/cancellation and authorized static exploration.
