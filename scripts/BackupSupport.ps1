@@ -56,7 +56,26 @@ function Get-QAForgeDatabaseFingerprint([string]$Container) {
 }
 
 function Get-QAForgeFingerprintJson($Items) {
-    return (ConvertTo-Json -InputObject @($Items | Sort-Object name | ForEach-Object {
-        [ordered]@{name=[string]$_.name;rows=[long]$_.rows;sha256=[string]$_.sha256}
-    }) -Depth 4 -Compress)
+    # Never sort mixed OrderedDictionary / PSCustomObject inputs by an
+    # adapted property. Normalize both representations in fixed schema order.
+    $tables = @(Get-QAForgeFingerprintTables)
+    $inputRows = @($Items)
+    if ($inputRows.Count -ne $tables.Count) {
+        throw 'Invalid fingerprint comparison: unexpected table count'
+    }
+    $normalized = @(
+        foreach ($table in $tables) {
+            $matches = @($inputRows | Where-Object { $_.name -ceq $table })
+            if ($matches.Count -ne 1) {
+                throw 'Invalid fingerprint comparison: missing or duplicate table'
+            }
+            $row = $matches[0]
+            if ($row.sha256 -isnot [string] -or $row.sha256 -cnotmatch '^[a-f0-9]{64}$' -or
+                ($row.rows -isnot [int] -and $row.rows -isnot [long]) -or $row.rows -lt 0) {
+                throw 'Invalid fingerprint comparison: invalid row count or hash'
+            }
+            [pscustomobject][ordered]@{name=$table;rows=[long]$row.rows;sha256=[string]$row.sha256}
+        }
+    )
+    return (ConvertTo-Json -InputObject $normalized -Depth 4 -Compress)
 }
