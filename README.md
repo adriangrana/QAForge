@@ -4,7 +4,7 @@
 
 QAForge is a local-first autonomous QA platform that explores web applications, observes their state, detects reproducible technical defects and preserves evidence using deterministic algorithms. It requires no AI provider, model API keys or token billing at runtime.
 
-> **Development status — M1 in progress.** M0 passed 38 local Docker tests. The M1 dashboard, durable lifecycle, persistence, authenticated PNG previews and graph increment passed the local acceptance gate (59 checks, maintainer confirmation; latest detailed log not supplied). Individual TypeScript regression export passed the 60-check local acceptance gate. Focused replay and its dispatcher warning regression gate passed 98 local acceptance checks (maintainer-reported). Persisted browser activity passed the 117-check gate as reported by the maintainer. Configurable execution budgets passed the 143-check local gate. Persistent fixture projects and scoped history passed the 159-check local gate. Deterministic form generation and a third contract oracle passed the 179-check local gate. Form-specific Playwright export passed the expanded 179-check local gate. Focused form replay passed 197 local script checks as reported by the maintainer. Form-specific PNG evidence passed 202 local checks as reported by the maintainer. M1 remains open: the maintainer rejected the current prototype UI, and the integral technical and product acceptance gates remain pending. Only the controlled demo is supported; external targets remain disabled. No release yet.
+> **Development status — M1 closure pending; M2 development branch.** M0: 38 local tests reported passed. M1: latest reported full fixture gate 273 checks; subsequent Dashboard focused gate 5 checks / 1 Chromium case passed in 41.96 seconds. Current branch feature/m2-environments implements immutable synthetic environments, scoped histories, migration 010, schema-aware backups and recent cross-run findings/state intelligence. Five pure insights unit tests passed on exact committed code; new Windows/Docker, PostgreSQL, Chromium and frontend build gates pending. No real external targets, release, or completed M2 claim. See [current roadmap](docs/IMPLEMENTATION_PLAN.md), [closure review](docs/M1_CLOSURE_REVIEW.md) and [progress](docs/PROGRESS.md).
 
 ## Quick start
 
@@ -13,11 +13,11 @@ Reference environment: Windows, Git Bash or PowerShell, Docker Desktop with Linu
 For a new checkout:
 
 ```bash
-git clone --branch feature/m1-local-mvp https://github.com/adriangrana/QAForge.git
+git clone --branch feature/m2-environments https://github.com/adriangrana/QAForge.git
 cd QAForge
 ```
 
-For an existing checkout already on the M1 branch, use `git pull`.
+For an existing checkout on the M2 development branch, use `git pull`. **Do not start this branch against an existing persistent M1 workspace until the disposable migration/backup gates pass and a verified pre-upgrade backup exists.** M1 remains separately available on feature/m1-dispatcher-recovery.
 
 Start the application from Git Bash:
 
@@ -260,3 +260,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused
 
 
 Current closure status: [M1 closure review](docs/M1_CLOSURE_REVIEW.md). Do not treat historical increment headings below/above as the latest status; the closure review and progress log distinguish implementation from executed evidence. M1 remains open; no external targets or release.
+
+
+## Current M2 slice
+
+Select a project and a concrete environment to start a bounded synthetic run. Projects manages additional immutable fixture environments; All environments aggregates browsing only. Independent Findings and State explorer consolidate the latest 50 scoped completed reports, with source-run evidence links and explicit historical semantics. Test runs retains the execution-specific details and replay/export; Reports downloads exact stored JSON. Additional environments are logical synthetic test configurations, not real deployments. Development branch acceptance remains pending; do not downgrade a schema-10 persistent volume to schema-9 M1 code.

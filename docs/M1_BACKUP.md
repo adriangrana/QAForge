@@ -34,3 +34,8 @@ Resume the normal workspace after maintenance. Clear the credentials from the ma
 ## Scope and limitations
 
 Only the qaforge database is included; host files, unimported PNGs, local configuration, roles and global database settings are outside this dump. Preserve these independently and protect credentials. This tests logical restoration with the same locally available PostgreSQL image, not recovery of a permanent workspace, in-place restore, cross-version compatibility, an offsite copy or encrypted backup storage. No automatic backup scheduling or deletion. A matching SHA-256 does not authenticate an untrusted archive. Never restore archives from untrusted sources. For actual recovery, keep the original volume intact and plan restoration into a new workspace with verified image/schema compatibility before switching over. The verification command deliberately cannot target an existing database.
+
+
+## Development branch schema 10 compatibility
+
+On feature/m2-environments the logical backup manifest is qaforge-m2-backup-v2 for schema 10; it includes fixture_environments as an eighth table. The verifier recognizes both v9 qaforge-m1-backup-v1 and v10 qaforge-m2-backup-v2, validates exact supported schema and table set, compares all row hashes and restores only into a fresh isolated database. A v9 backup is verified as v9, never automatically migrated during verification. The existing persistent workspace must be backed up and verified while quiescent before any schema upgrade. Do not switch a persistent schema-10 volume back to M1 code expecting schema 9; use disposable test projects until acceptance. Actual v10 restore and existing-archive compatibility remain pending Windows/Docker execution.

@@ -50,3 +50,8 @@ Owner reported `M1 focused Dashboard: 5 checks passed in 41,96 seconds. NOT full
 ## Product review and validation provenance increment
 
 Owner identified duplicate run-level and independent exploration views. The current separate pages select persisted reports; they are not consolidated findings or an accumulated graph. Product approval remains open; planned M2 project/environment-aware aggregation is not implemented. New validation-evidence.json instrumentation captures Git SHA/dirty flags, lock/build hashes, suite/cold-build request, tool versions and image IDs on successful assertions (before teardown); pending execution. This improves versioned local acceptance evidence, not release/build certification. No new runtime permission, release or waiver of outstanding lint/type, dependency/license/security and fixture-contract decisions.
+
+
+## Owner-directed continuation; separate M2 development
+
+Owner asked to batch M1 and M2 work without repeated local testing until the next session. M1 validation provenance changes are on feature/m1-dispatcher-recovery (aa37f48). This M2 branch contains schema 10 environments and bounded project intelligence, addressing the previously duplicated exploration views. These are development changes, not M1 release approval or full M2 acceptance. Architecture ADR remains proposed, fixture-contract deviations, backend lint/types, dependency/license/security review, visual review and final full/independent acceptance remain open. No external targets, no merge/tag/release.

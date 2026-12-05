@@ -48,3 +48,10 @@ MVP succeeds when a seeded local demo can be started from the dashboard, discove
 No penetration testing, credential guessing, CAPTCHA bypass, real purchase automation, unsolicited testing, or unrestricted production mutation. No automatic discovery of arbitrary business rules from DOM alone. No automatic code modification of the target. No guarantee of full coverage or bug-free software. No autonomous approval of changed baselines or silent self-healing. No public SaaS until tenancy and operational controls are implemented and tested.
 
 See IMPLEMENTATION_PLAN.md for staged delivery and acceptance gates.
+
+
+## M2 implementation clarification — project, environment and run scopes
+
+FR-01 original Environment entity is implemented on the M2 development branch for the isolated fixture only: one default environment per project, additional immutable named fixture environments, inherited or narrower authorized scope, environment-specific saved limits, membership checks and scoped job/report history. Existing data migration and live acceptance are pending. A real URL, secret reference, authorization evidence and external egress require later gates. No environment name authorizes a target.
+
+FR-06 and FR-08: independent Findings and State explorer are cross-run workspaces; run detail retains exact observations, reproducible tests and evidence. The first bounded implementation groups confirmed occurrences and logical graph observations from the latest 50 scoped completed reports, labels truncation, retains source provenance and never treats absence as a verified resolution. Full historical occurrence persistence, approved baseline/build comparison and saved regression suites remain pending. All-environment filtering does not authorize an execution or imply a replay path across environments.

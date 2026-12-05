@@ -81,3 +81,23 @@ Acceptance: load and security tests with measured limits, zero cross-project acc
 M0/M1 are the immediate scope. No LLM integration, self-rewriting agents, generic plugin marketplace, Kubernetes, public SaaS or elaborate microservices before MVP. Do not create empty packages for future modules. Build the first functioning robot before optimizing exploration heuristics. When a milestone depends on real target access or approval, stop that branch, document the blocker and continue only independently useful work within the agreed milestone.
 
 See ARCHITECTURE.md, REQUIREMENTS.md, SECURITY.md and VALIDATION_PLAN.md for normative details.
+
+## Current product structure and M2 development sequence — 2026-12-05
+
+Owner requested completing M1 and continuing M2, batching local tests for the next session. M1 remains open until the recorded gates and architecture/product decisions are satisfied. M2 development is isolated on feature/m2-environments, based on the M1 branch, not merged or released. External targets remain disabled. No historical safety requirement is waived.
+
+| Slice | Intended workflow | Current status |
+| --- | --- | --- |
+| M2.1 | Project -> Environment -> run, immutable scope/defaults, history filters, migration and backups | Implemented for synthetic fixture; integration acceptance pending |
+| M2.2 | Project/environment intelligence: consolidated finding occurrences and accumulated graph | Recent 50 completed reports implemented; five pure controls passed; UI/API acceptance pending; lifetime persistence and resolution not implemented |
+| M2.3 | External target authorization and independently enforced egress | Planned, release-blocking before any external run |
+| M2.4 | Approved authentication, secret references, reset adapters, generic SPA and safe generated actions | Planned; depends on safety controls |
+| M2.5 | Versioned build identity, test library, saved suites, regression execution, baselines and persistent finding lifecycle | Planned |
+| M2.6 | OpenAPI contract import and constrained API testing, business assertions | Planned |
+| M2.7 | Verified cross-environment and cross-build comparison, coverage and reporting | Planned |
+| M3 | Scheduled bounded runs, accessibility, visual testing, integrations and reporting | Planned |
+| M4 | Multi-worker operation, isolation, operational and production readiness | Planned |
+
+Product navigation target: Workspace (Overview, Projects, Test runs); Exploration (State explorer, Findings); Test automation (Test library/suites, Regressions, API testing, later Visual testing and Accessibility); Automation (Schedules, Integrations); Management (Reports, Settings). Only functional destinations appear in the sidebar. Project and Environment selectors define the browsing context; All environments is a read-only aggregate selection, not an execution target. Projects manage the application and its fixture environments; Test runs owns individual execution, activity, report, replay/export and evidence. Independent Exploration owns cross-run intelligence, not another source-run detail screen. Reports currently owns individual authenticated JSON downloads; future aggregate/format exports are separate increments. This grouping refines the original design, not an assertion that all modules exist.
+
+M2.1/M2.2 gate: default environment migration must preserve genuine historical row content/digests and evidence, reject cross-project association and scope widening, prove real scoped runs and replay, keep backup/restore coverage, and display correct scoped histories. Aggregation must preserve source provenance and variants, deduplicate deterministic fingerprints, never infer resolution from absence, and never synthesize executable paths from graph unions. Finish local/independent gate review before enabling external targets. No automatic external target access is authorized by names, URLs or this roadmap.
