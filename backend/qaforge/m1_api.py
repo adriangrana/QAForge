@@ -21,6 +21,7 @@ from . import m1_projects as projects
 from . import m1_environments as environments
 from .project_policy import SCOPE_VERSION
 from .regression_export import export_regression
+from .m2_insights import build_insights
 
 
 @asynccontextmanager
@@ -152,6 +153,13 @@ def create_project(body: CreateProject, idempotency_key: UUID = Header(alias="Id
         raise HTTPException(409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(422, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/projects/{project_id}/insights", dependencies=[Depends(authorize)])
+def project_insights(project_id: UUID, environment_id: UUID | None = None):
+    require_environment_filter(project_id, environment_id)
+    return build_insights(str(project_id), str(environment_id) if environment_id is not None else None,
+                          store.insight_reports(project_id, environment_id))
 
 
 @app.get("/api/v1/projects/{project_id}/environments", dependencies=[Depends(authorize)])

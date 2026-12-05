@@ -142,6 +142,18 @@ def list_runs(limit: int, project_id: UUID | None = None, environment_id: UUID |
         ).fetchall()
 
 
+def insight_reports(project_id: UUID, environment_id: UUID | None) -> list[dict]:
+    from .m2_insights import WINDOW_LIMIT
+
+    with connect() as conn:
+        return conn.execute(
+            """SELECT id,project_id,environment_id,imported_at,report FROM fixture_runs
+               WHERE project_id=%s AND (%s::uuid IS NULL OR environment_id=%s)
+               ORDER BY imported_at DESC,id DESC LIMIT %s""",
+            (project_id, environment_id, environment_id, WINDOW_LIMIT + 1),
+        ).fetchall()
+
+
 def get_run(run_id: UUID) -> dict | None:
     with connect() as conn:
         return conn.execute(
