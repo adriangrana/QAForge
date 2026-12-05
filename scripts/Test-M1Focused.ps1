@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)]
-    [ValidateSet('Fingerprint','Regression','Navigation','Isolation','Observation','Cyclic','Resources','FormPolicy','Exports','Backup')]
+    [ValidateSet('Fingerprint','Regression','Navigation','Isolation','Observation','Cyclic','Resources','FormPolicy','Exports','Backup','Dashboard')]
     [string]$Suite,
     [ValidateRange(1024,65535)][int]$Port = 18082,
     [switch]$ColdBuild
@@ -19,6 +19,7 @@ $workerImage = "qaforge-focus:$project"
 $imageBuilt = $false
 $composeAttempted = $false
 $jobId = $null
+$jobIds = @()
 $oldPassword = $env:QAFORGE_DB_PASSWORD
 $oldToken = $env:QAFORGE_API_TOKEN
 $oldPort = $env:QAFORGE_API_PORT
@@ -46,7 +47,7 @@ try {
         $target = if ($Suite -eq 'Exports') { 'export-tests' } else { 'runtime' }
         Docker build @buildFlags -f infra/Dockerfile.m0 --target $target -t $workerImage .
         $imageBuilt = $true
-        if ($Suite -ne 'Backup') {
+        if ($Suite -notin @('Backup','Dashboard')) {
             $testArgs = @('-q','-rP','-p','no:cacheprovider')
             switch ($Suite) {
                 'Navigation' { $testArgs += 'backend/tests/http_browser_acceptance.py' }
@@ -79,22 +80,40 @@ try {
             $body = @{mode='defective';project_id=$formProject.id} | ConvertTo-Json -Compress
             $job = Invoke-RestMethod -Method Post -Uri "$base/jobs" -Headers $h -ContentType 'application/json' -Body $body -TimeoutSec 10
             $jobId = ([guid]$job.id).ToString()
+            $jobIds += $jobId
             & ./scripts/Invoke-M1Worker.ps1 -Project $project -ArtifactRoot $root -WorkerImage $workerImage -WarningAction Stop
             $state = Invoke-RestMethod -Uri "$base/jobs/$jobId" -Headers $headers -TimeoutSec 10
             $detail = Invoke-RestMethod -Uri "$base/runs/$jobId" -Headers $headers -TimeoutSec 10
             $cases = @($detail.report.worker.form_suite.cases)
             Check ($state.status -eq 'completed' -and $state.project_id -eq $formProject.id -and @($detail.report.worker.findings).Count -eq 2 -and $cases.Count -eq 6 -and @($cases | Where-Object classification -eq 'confirmed').Count -eq 1) "real completed form-enabled job with navigation and form defects"
-            . ./scripts/BackupAcceptance.ps1
-            Invoke-M1BackupAcceptance -Project $project -Root $root -RunId $jobId -Base $base -Headers $headers
+            if ($Suite -eq 'Backup') {
+                . ./scripts/BackupAcceptance.ps1
+                Invoke-M1BackupAcceptance -Project $project -Root $root -RunId $jobId -Base $base -Headers $headers
+            } else {
+                $h = @{Authorization=$headers.Authorization; 'Idempotency-Key'=[guid]::NewGuid().ToString()}
+                $body = @{mode='clean';project_id=$formProject.id} | ConvertTo-Json -Compress
+                $job = Invoke-RestMethod -Method Post -Uri "$base/jobs" -Headers $h -ContentType 'application/json' -Body $body -TimeoutSec 10
+                $jobId = ([guid]$job.id).ToString()
+                $jobIds += $jobId
+                & ./scripts/Invoke-M1Worker.ps1 -Project $project -ArtifactRoot $root -WorkerImage $workerImage -WarningAction Stop
+                $state = Invoke-RestMethod -Uri "$base/jobs/$jobId" -Headers $headers -TimeoutSec 10
+                $detail = Invoke-RestMethod -Uri "$base/runs/$jobId" -Headers $headers -TimeoutSec 10
+                $cases = @($detail.report.worker.form_suite.cases)
+                Check ($state.status -eq 'completed' -and @($detail.report.worker.findings).Count -eq 0 -and $cases.Count -eq 6 -and @($cases | Where-Object classification -ne 'passed').Count -eq 0) "real completed clean form-enabled job"
+                Docker run --rm --init --network "$($project)_storage" --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m -e QAFORGE_API_TOKEN -e QAFORGE_UI_TEST_URL=http://api:8000 $workerImage python -m pytest -q -p no:cacheprovider backend/tests/workspace_sections_acceptance.py | Tee-Object -FilePath (Join-Path $root 'focused-pytest.log')
+                Check $true "real sidebar workspace browser acceptance"
+            }
         }
     }
 }
 finally {
-    if ($jobId -and $composeAttempted) {
-        # Only the single job created by this invocation, never an arbitrary name.
-        $left = & docker.exe ps -a --no-trunc --filter "name=^/qaforge-job-$jobId$" --format '{{.ID}}'
-        if ($LASTEXITCODE -eq 0 -and ($left -join '').Trim()) {
-            & docker.exe rm -f $left | Out-Null
+    if ($composeAttempted) {
+        foreach ($jobId in $jobIds) {
+            # Only jobs created by this invocation, never arbitrary names.
+            $left = & docker.exe ps -a --no-trunc --filter "name=^/qaforge-job-$jobId$" --format '{{.ID}}'
+            if ($LASTEXITCODE -eq 0 -and ($left -join '').Trim()) {
+                & docker.exe rm -f $left | Out-Null
+            }
         }
     }
     try {
