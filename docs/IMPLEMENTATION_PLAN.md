@@ -150,3 +150,6 @@ M2.3 durable admission owner TargetReadiness passed 27 checks / 220 pytest at a6
 
 
 M2.3 owner TargetPipeline passed at c90d7c0 (4 checks / 45 pytest). Reviewed IPv4 resolver and egress binding implemented; 27 local tests passed, composed and native NSS TargetEgress pending (2 checks / 38 pytest expected). Remaining gate: independent OS egress and trusted provisioning, then external run lifecycle and report ingestion; no public execution enabled.
+
+
+M2.3 owner TargetEgress passed 38 pytest / 2 checks. Dedicated default-deny kernel firewall renderer implemented (17 local pytest passed); native TargetFirewall gate prepared. Next separate trusted transport connector, launch binding, supervised integration and report ingestion. No external execution enabled.

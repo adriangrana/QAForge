@@ -10,7 +10,7 @@ function Invoke-QAForgeTargetFirewallAcceptance {
         $created = $true
         $internal = ((Docker network inspect --format '{{.Internal}}' $net) -join '').Trim()
         if ($internal -cne 'true') { throw 'Firewall fixture network must be internal' }
-        $common = @('--init','--network',$net,'--user','10001:10001','--cap-drop','ALL','--security-opt','no-new-privileges','--pids-limit','32','--memory','128m')
+        $common = @('--init','--network',$net,'--sysctl','net.ipv4.ip_unprivileged_port_start=0','--user','10001:10001','--cap-drop','ALL','--security-opt','no-new-privileges','--pids-limit','32','--memory','128m')
         $control = 'backend/tests/target_firewall_control.py'
         $allowedId = ((Docker run -d --name "$Project-firewall-allowed" @common $WorkerImage python $control serve) -join '').Trim()
         if ($allowedId -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid fixture identity' }
@@ -31,7 +31,7 @@ function Invoke-QAForgeTargetFirewallAcceptance {
         Docker run @setup $WorkerImage python $control apply $allowed | Tee-Object -FilePath (Join-Path $Root 'firewall-install.log')
         Docker exec $clientId python $control after $allowed $denied | Tee-Object -FilePath (Join-Path $Root 'firewall-probe.log')
         Docker run @setup $WorkerImage python $control inspect | Tee-Object -FilePath (Join-Path $Root 'firewall-counters.log')
-        Check $true "kernel namespace firewall admits only reviewed IPv4 TCP/443; positive baseline, denied raw sockets and packet counters verified"
+        Check $true "kernel namespace firewall admits only reviewed IPv4 TCP/443; positive baseline, denied direct sockets and packet counters verified"
     } finally {
         try {
             if ($ids.Count -gt 0) { Docker rm -f @ids | Out-Null }

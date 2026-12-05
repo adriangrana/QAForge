@@ -478,3 +478,6 @@ Owner supplied Windows/Docker Desktop output at 8fb9bffec4465763a88f58e87ad9cd0e
 
 
 Owner TargetPipeline accepted at c90d7c0: 4 checks / 45 pytest in 29.45s. New TargetEgress: 27 resolver/binding tests locally passed in 0.07s; 10 gateway composition cases and 1 native NSS control with Docker network none remain unexecuted. Expected 2 checks / 38 pytest, no database or frontend build. Native NSS fixture is local hosts mapping, not live public DNS. No full release acceptance.
+
+
+Owner TargetEgress passed 38 pytest / 2 checks in 6.52s (revision not printed in excerpt). TargetFirewall: 17 local pytest passed; native disposable namespace before/after sockets and nft kernel counters pending. Expected 2 checks / 17 pytest plus native control. Separate test-only image stage with nftables; normal runtime unchanged. No database or frontend build, no external traffic or host rule modifications. Full milestone acceptance requires this separate gate; no public run yet.

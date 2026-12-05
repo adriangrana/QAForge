@@ -252,3 +252,6 @@ Inactive controlled static pipeline: fresh DB claim -> monotonic supervised brok
 
 
 Controlled supervised static pipeline accepted at c90d7c0 (45 pytest, four checks). New inactive read_bound_static -> reviewed immutable IPv4 binding/fingerprint -> durable reservation -> native exact-host resolver -> numeric destination check -> pinned verified HTML TLS -> minimized static document. No active launcher, egress firewall or persistent address provisioning yet; OS isolation must be independent of this application control.
+
+
+Planned production topology separates durable DB/resolver control plane from a dedicated numeric HTTPS connector with default-deny kernel egress and trusted local IPC. Browser remains network-none. New inactive nftables renderer and internal-only namespace fixture verify the kernel control independently of application code. Actual connector provisioning and integration remain open; no production launch.

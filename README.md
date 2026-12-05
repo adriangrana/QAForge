@@ -363,3 +363,6 @@ Owner supplied Windows/Docker Desktop output at 8fb9bffec4465763a88f58e87ad9cd0e
 
 
 Latest M2.3: controlled TargetPipeline accepted by owner (4 checks / 45 pytest). New reviewed IPv4 resolver and bound static transport, 27 local tests passed; TargetEgress (2 checks / 38 pytest expected) pending. Independent OS-level broker egress and live run lifecycle remain blocked. See docs/PROGRESS.md.
+
+
+Latest M2.3: owner TargetEgress passed 38 pytest / 2 checks; default-deny dedicated namespace nftables plan and native fixture gate prepared. 17 local rule tests passed; TargetFirewall expected 2 checks / 17 pytest plus actual kernel control. Production connector integration and external runs remain disabled. See docs/PROGRESS.md.

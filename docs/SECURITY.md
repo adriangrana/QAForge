@@ -133,3 +133,7 @@ A fresh-only session claim, monotonic child deadline and terminal close compose 
 
 ### Reviewed IPv4 destination binding (inactive)
 Native IPv4 OS name resolution on the exact approved absolute hostname; reject all answers if any result is unsafe or outside the independently reviewed address set. Verify separate immutable egress fingerprint and exact session/policy identity, then recheck pinned hostname/IP/path/port/method before strict TLS dial. DNS/NSS results are not automatically approved. This is an application control, not OS-level egress enforcement or proof of ownership. No IPv6, no public execution, no live provisioning. Native NSS Docker control pending; a real broker kernel egress boundary and trusted launch binding remain mandatory.
+
+
+### Independent kernel egress fixture (inactive)
+A default-deny nftables inet policy for a dedicated connector namespace allows only reviewed IPv4 TCP/443 destinations and established replies. No DNS, DB, UDP, IPv6 or loopback exception. Trusted namespace setup with CAP_NET_ADMIN alone is separate from zero-capability connector. Test fixture is internal-only with before/after direct socket probes and kernel counters, no host firewall changes. Local rule tests passed; actual kernel gate pending. This does not yet provision or launch a production connector. Do not weaken isolation on unsupported hosts.
