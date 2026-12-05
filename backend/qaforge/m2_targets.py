@@ -86,7 +86,7 @@ def change(project_id, environment_id, target_id, digest, *, approve: bool):
                 return view  # Retry never extends the original expiry.
             row = conn.execute(
                 """UPDATE target_read_policies SET approved_at=%s,
-                   expires_at=%s + validity_hours * interval '1 hour' WHERE id=%s RETURNING *""",
+                   expires_at=%s::timestamptz + validity_hours * interval '1 hour' WHERE id=%s RETURNING *""",
                 (now, now, target_id)).fetchone()
         else:
             if view["status"] == "revoked":

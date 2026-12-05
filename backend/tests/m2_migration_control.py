@@ -65,6 +65,13 @@ def main():
     with store.connect() as conn:
         conn.execute(migrations[9].read_text())
         conn.execute("INSERT INTO qaforge_migrations VALUES (10)")
+        # A v10 workspace can also contain independently configured environments.
+        existing_env = UUID("00000000-0000-4000-8000-000000000099")
+        conn.execute(
+            """INSERT INTO fixture_environments
+               (id,project_id,name,is_default,scope_version,max_actions,max_states,max_requests,seconds)
+               VALUES (%s,%s,'Existing v10 navigation',false,'http-demo-v1',12,4,8,15)""",
+            (existing_env, project_id))
         before_envs = conn.execute("SELECT to_jsonb(e) AS row FROM fixture_environments e ORDER BY id").fetchall()
     store.migrate()
     store.migrate()  # idempotent
@@ -82,7 +89,9 @@ def main():
         assert conn.execute("SELECT count(*) AS n FROM target_read_policies").fetchone()["n"] == 0
         assert conn.execute("SELECT to_jsonb(e) AS row FROM fixture_environments e ORDER BY id").fetchall() == before_envs
         envs = conn.execute("SELECT * FROM fixture_environments ORDER BY id").fetchall()
-        assert len(envs) == 2 and all(e["id"] == e["project_id"] and e["is_default"] for e in envs)
+        defaults = [e for e in envs if e["is_default"]]
+        assert len(envs) == 3 and len(defaults) == 2 and all(e["id"] == e["project_id"] for e in defaults)
+        assert next(e for e in envs if e["id"] == existing_env)["max_requests"] == 8
         assert next(e for e in envs if e["id"] == project_id)["scope_version"] == "http-demo-form-v1"
         assert {r["version"] for r in conn.execute("SELECT version FROM qaforge_migrations")} == set(range(1, 12))
     for table in ("fixture_jobs", "fixture_runs"):

@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)]
-    [ValidateSet('Fingerprint','Regression','Navigation','Isolation','Observation','Cyclic','Resources','FormPolicy','Exports','Backup','Dashboard','Environments','TargetPolicy','UIProbe','Targets')]
+    [ValidateSet('Fingerprint','Regression','Navigation','Isolation','Observation','Cyclic','Resources','FormPolicy','Exports','Backup','Dashboard','Environments','TargetPolicy','UIProbe','Targets','TargetReadiness')]
     [string]$Suite,
     [ValidateRange(1024,65535)][int]$Port = 18082,
     [switch]$ColdBuild
@@ -49,7 +49,7 @@ try {
         $target = if ($Suite -eq 'Exports') { 'export-tests' } else { 'runtime' }
         Docker build @buildFlags -f infra/Dockerfile.m0 --target $target -t $workerImage .
         $imageBuilt = $true
-        if ($Suite -notin @('Backup','Dashboard','Environments','Targets')) {
+        if ($Suite -notin @('Backup','Dashboard','Environments','Targets','TargetReadiness')) {
             $testArgs = @('-q','-rP','-p','no:cacheprovider')
             switch ($Suite) {
                 'Navigation' { $testArgs += 'backend/tests/http_browser_acceptance.py' }
@@ -69,6 +69,10 @@ try {
         } else {
             & ./scripts/Test-M1Fingerprint.ps1
             Check $true "host fingerprint parser"
+            if ($Suite -eq 'TargetReadiness') {
+                Docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m $workerImage python -m pytest -q -p no:cacheprovider backend/tests/test_target_scope.py backend/tests/test_target_authorization.py backend/tests/test_target_gateway.py backend/tests/test_target_transport.py backend/tests/test_target_tls.py backend/tests/test_target_deadline.py backend/tests/test_target_configuration.py | Tee-Object -FilePath (Join-Path $root 'target-policy.log')
+                Check $true "TargetPolicy pytest suite completed"
+            }
             $env:QAFORGE_DB_PASSWORD = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')
             $env:QAFORGE_API_TOKEN = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')
             $env:QAFORGE_API_PORT = [string]$Port
@@ -90,7 +94,14 @@ try {
             $detail = Invoke-RestMethod -Uri "$base/runs/$jobId" -Headers $headers -TimeoutSec 10
             $cases = @($detail.report.worker.form_suite.cases)
             Check ($state.status -eq 'completed' -and $state.project_id -eq $formProject.id -and @($detail.report.worker.findings).Count -eq 2 -and $cases.Count -eq 6 -and @($cases | Where-Object classification -eq 'confirmed').Count -eq 1) "real completed form-enabled job with navigation and form defects"
-            if ($Suite -eq 'Targets') {
+            if ($Suite -eq 'TargetReadiness') {
+                . ./scripts/EnvironmentAcceptance.ps1
+                Invoke-QAForgeEnvironmentAcceptance -Project $project -Root $root -WorkerImage $workerImage -Base $base -Headers $headers -FormProjectId $formProject.id -SourceRunId $jobId -RegisterJob { param($id) $script:jobIds += $id }
+                Docker run --rm --init --network "$($project)_storage" --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m -e QAFORGE_API_TOKEN -e QAFORGE_UI_TEST_URL=http://api:8000 $workerImage python -m pytest -q -p no:cacheprovider backend/tests/target_configuration_acceptance.py | Tee-Object -FilePath (Join-Path $root 'target-configuration.log')
+                Check $true "real target proposal and approval API/Chromium acceptance"
+                . ./scripts/BackupAcceptance.ps1
+                Invoke-M1BackupAcceptance -Project $project -Root $root -RunId $jobId -Base $base -Headers $headers
+            } elseif ($Suite -eq 'Targets') {
                 Docker run --rm --init --network "$($project)_storage" --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m -e QAFORGE_API_TOKEN -e QAFORGE_UI_TEST_URL=http://api:8000 $workerImage python -m pytest -q -p no:cacheprovider backend/tests/target_configuration_acceptance.py | Tee-Object -FilePath (Join-Path $root 'focused-pytest.log')
                 Check $true "real target proposal and approval API/Chromium acceptance"
             } elseif ($Suite -eq 'Backup') {

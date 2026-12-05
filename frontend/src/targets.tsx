@@ -6,12 +6,12 @@ type Target = {
   policy_sha256:string; status:"draft"|"approved"|"expired"|"revoked"|"not_yet_valid";
   expires_at:string|null; execution_enabled:false;
 };
-type Props = {token:string; projectId:string; environmentId:string; newKey:()=>string};
+type Props = {token:string; projectId:string; environmentId:string; maxRequests:number; newKey:()=>string};
 
-export function TargetConfiguration({token,projectId,environmentId,newKey}:Props) {
+export function TargetConfiguration({token,projectId,environmentId,maxRequests,newKey}:Props) {
   const base="/api/v1/projects/"+encodeURIComponent(projectId)+"/environments/"+encodeURIComponent(environmentId)+"/targets";
   const [items,setItems]=useState<Target[]>([]),[loaded,setLoaded]=useState(false),[error,setError]=useState("");
-  const [origin,setOrigin]=useState(""),[paths,setPaths]=useState("/"),[budget,setBudget]=useState(20),[hours,setHours]=useState(24);
+  const [origin,setOrigin]=useState(""),[paths,setPaths]=useState("/"),[budget,setBudget]=useState(Math.min(20,maxRequests)),[hours,setHours]=useState(24);
   const [busy,setBusy]=useState(false),[confirmed,setConfirmed]=useState<string|null>(null);
   const active=useRef(false),lock=useRef(false),refreshSequence=useRef(0),pending=useRef<{key:string;body:string}|null>(null);
   async function request<T>(suffix:string,options:RequestInit={}):Promise<T>{
@@ -41,7 +41,7 @@ export function TargetConfiguration({token,projectId,environmentId,newKey}:Props
   function edit(){pending.current=null;}
   const routes=paths.split("\n").map(p=>p.trim()).filter(Boolean);
   const valid=origin.startsWith("https://")&&routes.length>=1&&routes.length<=100&&
-      routes.every(p=>p.startsWith("/")&&p.length<=512)&&Number.isInteger(budget)&&budget>=1&&budget<=100&&
+      routes.every(p=>p.startsWith("/")&&p.length<=512)&&Number.isInteger(budget)&&budget>=1&&budget<=maxRequests&&
       Number.isInteger(hours)&&hours>=1&&hours<=168;
   function create(e:FormEvent){
     e.preventDefault();if(!valid||lock.current)return;
@@ -71,7 +71,7 @@ export function TargetConfiguration({token,projectId,environmentId,newKey}:Props
       <textarea id="target-paths" rows={3} maxLength={51300} value={paths} disabled={busy} onChange={e=>{edit();setPaths(e.target.value)}}/>
       <p className="muted">Use only authorized read-only routes. Do not enter credentials, tokens, private data, query strings or fragments.</p>
       <div className="budget-fields">
-        <label>Target request limit<input type="number" min={1} max={100} value={Number.isFinite(budget)?budget:""} disabled={busy} onChange={e=>{edit();setBudget(e.target.valueAsNumber)}}/></label>
+        <label>Target request limit<input type="number" min={1} max={maxRequests} value={Number.isFinite(budget)?budget:""} disabled={busy} onChange={e=>{edit();setBudget(e.target.valueAsNumber)}}/></label>
         <label>Approval validity (hours)<input type="number" min={1} max={168} value={Number.isFinite(hours)?hours:""} disabled={busy} onChange={e=>{edit();setHours(e.target.valueAsNumber)}}/></label>
       </div>
       <button className="primary" disabled={!loaded||busy||!valid||items.length>=20}>Save target draft</button>
