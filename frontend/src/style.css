@@ -278,3 +278,9 @@ td p { font-size: 12px; }
   .nav-group { display: contents; }
   .nav-group .nav-caption { display: none; }
 }
+
+/* Project/environment controls share one responsive context bar. */
+.scope-switches { display:flex; flex:1; min-width:0; flex-wrap:wrap; gap:10px 18px; }
+.scope-switches .project-switch { max-width:100%; }
+.scope-switches select { min-width:0; max-width:220px; text-overflow:ellipsis; }
+@media (max-width: 700px) { .scope-switches { flex-basis:100%; } .scope-switches .project-switch { width:100%; } .scope-switches select { max-width:100%; flex:1; } }
