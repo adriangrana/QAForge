@@ -426,6 +426,10 @@ Owner confirmed standalone fingerprint preflight passed at 35b6817 under Windows
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite Backup
 ```
 
+## M1 closure review checkpoint — 273 checks reported
+
+Maintainer reported full gate `M1 acceptance: 273 checks passed.` with artifacts qaforge-m1-test-c3e09d2f. Expected 96 pytest cases, not separately enumerated in this latest summary; exact source revision and full log not supplied. Backup/restore gate now maintainer-reported accepted. The newly separated focused runner remains separately unverified. Added current consolidated [closure review](M1_CLOSURE_REVIEW.md) and proposed [ADR-001](ADR-001-M1-LOCAL-ORCHESTRATION.md), with explicit architecture and fixture-contract deviations, residual engineering/safety gaps and UI approval requirements. No runtime edits or new test count. Do not rerun full acceptance solely for this documentation change. M1 remains open pending maintainer decisions, remaining applicable engineering gates and final product acceptance. No GitHub Actions, merge, tag or release.
+
 # Handoff template (append at each functional checkpoint)
 
 - Date, local commit, milestone and status:
