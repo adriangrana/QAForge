@@ -104,3 +104,8 @@ M2.1/M2.2 gate: default environment migration must preserve genuine historical r
 
 
 UI detection refinement: introduce deterministic UI anomaly candidates during M2 exploration (initial bounded static synthetic probe implemented; integration pending). M3 remains the full responsive/browser matrix, visual baseline approval/diff and accessibility workflow. A geometric candidate is not a confirmed defect; preserve observed context and independently reproduce under an applicable approved contract. Findings consolidation must not conflate visual differences with functional failures.
+
+
+## Maintainer focused M2 TargetPolicy and UIProbe acceptance — 2026-12-05
+
+Owner supplied Windows/Docker Desktop logs on feature/m2-environments after git pull (already up to date; exact tested SHA not printed). TargetPolicy: 51 pytest passed in 0.05s, focused script 1 check passed in 4.94s, artifacts qaforge-m1-focus-b76733b7. UIProbe: 17 pytest passed in 1.61s, focused script 1 check passed in 5.92s, artifacts qaforge-m1-focus-4b9160cf. Both used the restricted network-none worker command, and UI probe includes Chromium with sandbox enabled in the controlled static test. Cached dependency layers; not cold builds. Owner-reported focused fixture evidence establishes offline policy controls and synthetic UI probe acceptance on the reference host, not actual external authorization/egress, integrated UI findings, full M2 acceptance or release. validation-evidence.json not supplied. Next: disposable Environments (migration, scoped history, live fixture jobs and project intelligence), Backup and Dashboard gates. Do not start the persistent workspace on schema 10 until migration/backup gates and verified pre-upgrade backup. No runtime changes in this checkpoint.
