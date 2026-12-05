@@ -1,4 +1,4 @@
-"""Trusted acceptance-only v9->v10->v11 upgrade of a disposable separate database."""
+"""Trusted acceptance-only v9->v10->v11->v12 upgrade of a disposable separate database."""
 from __future__ import annotations
 
 import os
@@ -47,7 +47,7 @@ def main():
 
     os.environ["QAFORGE_DB_NAME"] = "qaforge_migration_control"
     migrations = sorted((Path(store.__file__).parent / "migrations").glob("*.sql"))
-    assert [int(p.name[:3]) for p in migrations] == list(range(1, 12))
+    assert [int(p.name[:3]) for p in migrations] == list(range(1, 13))
     with store.connect() as conn:
         assert conn.execute("SELECT count(*) AS n FROM pg_tables WHERE schemaname='public'").fetchone()["n"] == 0
         conn.execute("CREATE TABLE qaforge_migrations (version integer PRIMARY KEY)")
@@ -73,6 +73,17 @@ def main():
                VALUES (%s,%s,'Existing v10 navigation',false,'http-demo-v1',12,4,8,15)""",
             (existing_env, project_id))
         before_envs = conn.execute("SELECT to_jsonb(e) AS row FROM fixture_environments e ORDER BY id").fetchall()
+    # Seed a genuine v11 approval before adding the independent session ledger.
+    from qaforge import m2_targets as targets
+    from uuid import uuid4
+    with store.connect() as conn:
+        conn.execute(migrations[10].read_text())
+        conn.execute("INSERT INTO qaforge_migrations VALUES (11)")
+    target_id = uuid4()
+    draft = targets.create(project_id, existing_env, target_id, "https://example.com", ["/catalog"], 3, 1)
+    targets.change(project_id, existing_env, target_id, draft["policy_sha256"], approve=True)
+    with store.connect() as conn:
+        before_targets = conn.execute("SELECT to_jsonb(t) AS row FROM target_read_policies t ORDER BY id").fetchall()
     store.migrate()
     store.migrate()  # idempotent
     with store.connect() as conn:
@@ -86,14 +97,15 @@ def main():
         for table in ("fixture_jobs", "fixture_runs"):
             assert conn.execute(sql.SQL("SELECT environment_id FROM {} WHERE id=%s").format(sql.Identifier(table)),
                                 (source_id,)).fetchone()["environment_id"] == project_id
-        assert conn.execute("SELECT count(*) AS n FROM target_read_policies").fetchone()["n"] == 0
+        assert conn.execute("SELECT count(*) AS n FROM target_read_sessions").fetchone()["n"] == 0
+        assert conn.execute("SELECT to_jsonb(t) AS row FROM target_read_policies t ORDER BY id").fetchall() == before_targets
         assert conn.execute("SELECT to_jsonb(e) AS row FROM fixture_environments e ORDER BY id").fetchall() == before_envs
         envs = conn.execute("SELECT * FROM fixture_environments ORDER BY id").fetchall()
         defaults = [e for e in envs if e["is_default"]]
         assert len(envs) == 3 and len(defaults) == 2 and all(e["id"] == e["project_id"] for e in defaults)
         assert next(e for e in envs if e["id"] == existing_env)["max_requests"] == 8
         assert next(e for e in envs if e["id"] == project_id)["scope_version"] == "http-demo-form-v1"
-        assert {r["version"] for r in conn.execute("SELECT version FROM qaforge_migrations")} == set(range(1, 12))
+        assert {r["version"] for r in conn.execute("SELECT version FROM qaforge_migrations")} == set(range(1, 13))
     for table in ("fixture_jobs", "fixture_runs"):
         try:
             with store.connect() as conn:
@@ -103,7 +115,7 @@ def main():
             pass
         else:
             raise AssertionError("cross-project environment foreign key not enforced")
-    print("Schema 9 -> 10 -> 11 migration control passed")
+    print("Schema 9 -> 10 -> 11 -> 12 migration control passed")
 
 
 if __name__ == "__main__":

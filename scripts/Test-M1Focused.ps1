@@ -59,7 +59,7 @@ try {
                 'Resources' { $testArgs += 'backend/tests/resource_acceptance.py' }
                 'FormPolicy' { $testArgs += 'backend/tests/forms_policy_acceptance.py' }
                 'Exports' { $testArgs += 'backend/tests/export_acceptance.py' }
-                'TargetPolicy' { $testArgs += @('backend/tests/test_target_scope.py','backend/tests/test_target_authorization.py','backend/tests/test_target_gateway.py','backend/tests/test_target_transport.py','backend/tests/test_target_tls.py','backend/tests/test_target_deadline.py','backend/tests/test_target_configuration.py') }
+                'TargetPolicy' { $testArgs += @('backend/tests/test_target_scope.py','backend/tests/test_target_authorization.py','backend/tests/test_target_gateway.py','backend/tests/test_target_transport.py','backend/tests/test_target_tls.py','backend/tests/test_target_deadline.py','backend/tests/test_target_configuration.py','backend/tests/test_target_session.py') }
                 'UIProbe' { $testArgs += @('backend/tests/test_ui_probe.py','backend/tests/ui_probe_acceptance.py') }
                 'GatewayBridge' { $testArgs += @('backend/tests/test_target_bridge.py','backend/tests/target_bridge_acceptance.py') }
                 'Regression' { }
@@ -75,7 +75,7 @@ try {
             & ./scripts/Test-M1Fingerprint.ps1
             Check $true "host fingerprint parser"
             if ($Suite -eq 'TargetReadiness') {
-                Docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m $workerImage python -m pytest -q -p no:cacheprovider backend/tests/test_target_scope.py backend/tests/test_target_authorization.py backend/tests/test_target_gateway.py backend/tests/test_target_transport.py backend/tests/test_target_tls.py backend/tests/test_target_deadline.py backend/tests/test_target_configuration.py | Tee-Object -FilePath (Join-Path $root 'target-policy.log')
+                Docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m $workerImage python -m pytest -q -p no:cacheprovider backend/tests/test_target_scope.py backend/tests/test_target_authorization.py backend/tests/test_target_gateway.py backend/tests/test_target_transport.py backend/tests/test_target_tls.py backend/tests/test_target_deadline.py backend/tests/test_target_configuration.py backend/tests/test_target_session.py | Tee-Object -FilePath (Join-Path $root 'target-policy.log')
                 Check $true "TargetPolicy pytest suite completed"
             }
             $env:QAFORGE_DB_PASSWORD = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')
