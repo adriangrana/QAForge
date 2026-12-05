@@ -65,7 +65,7 @@ def read(admission: ReadAdmission, url: str) -> ReadResponse:
     return _read_pinned(request)
 
 
-def _read_pinned(request: PinnedRequest) -> ReadResponse:
+def _read_pinned(request: PinnedRequest, *, require_html: bool = False) -> ReadResponse:
     """Private transport primitive; caller must reserve and validate the attempt."""
     connection = None
     try:
@@ -76,6 +76,11 @@ def _read_pinned(request: PinnedRequest) -> ReadResponse:
         response = connection.getresponse()
         if response.status not in range(200, 600) or 300 <= response.status < 400:
             raise TransportDenied("Response status not supported")
+        if require_html:
+            types = response.headers.get_all("Content-Type", [])
+            if (response.status not in (200, 404, 500) or len(types) != 1
+                    or types[0].strip().lower() != "text/html; charset=utf-8"):
+                raise TransportDenied("Static HTML response required")
         lengths = response.headers.get_all("Content-Length", [])
         encodings = response.headers.get_all("Content-Encoding", [])
         if (response.headers.get_all("Transfer-Encoding", []) or

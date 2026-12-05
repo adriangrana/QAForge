@@ -36,11 +36,22 @@ def _lock(conn, intent):
 
 def open_session(intent: SessionIntent) -> dict:
     """One durable session per approval. Retrying never renews time or budget."""
+    return _open(intent, fresh=False)
+
+
+def open_fresh_session(intent: SessionIntent) -> dict:
+    """Claim a session for one supervised process; never restart an old claim."""
+    return _open(intent, fresh=True)
+
+
+def _open(intent: SessionIntent, *, fresh: bool) -> dict:
     with store.connect() as conn:
         # Serialize new session IDs across different target rows.
         conn.execute("SELECT pg_advisory_xact_lock(716395)")
         env, target, row = _lock(conn, intent)
         if row is not None:
+            if fresh:
+                raise SessionDenied("Session already claimed")
             return row
         if conn.execute("SELECT id FROM target_read_sessions WHERE id=%s", (intent.id,)).fetchone():
             raise SessionDenied("Session ID already used")
