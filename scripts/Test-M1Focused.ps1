@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)]
-    [ValidateSet('Fingerprint','Regression','Navigation','Isolation','Observation','Cyclic','Resources','FormPolicy','Exports','Backup','Dashboard','Environments','TargetPolicy','UIProbe')]
+    [ValidateSet('Fingerprint','Regression','Navigation','Isolation','Observation','Cyclic','Resources','FormPolicy','Exports','Backup','Dashboard','Environments','TargetPolicy','UIProbe','Targets')]
     [string]$Suite,
     [ValidateRange(1024,65535)][int]$Port = 18082,
     [switch]$ColdBuild
@@ -49,7 +49,7 @@ try {
         $target = if ($Suite -eq 'Exports') { 'export-tests' } else { 'runtime' }
         Docker build @buildFlags -f infra/Dockerfile.m0 --target $target -t $workerImage .
         $imageBuilt = $true
-        if ($Suite -notin @('Backup','Dashboard','Environments')) {
+        if ($Suite -notin @('Backup','Dashboard','Environments','Targets')) {
             $testArgs = @('-q','-rP','-p','no:cacheprovider')
             switch ($Suite) {
                 'Navigation' { $testArgs += 'backend/tests/http_browser_acceptance.py' }
@@ -59,7 +59,7 @@ try {
                 'Resources' { $testArgs += 'backend/tests/resource_acceptance.py' }
                 'FormPolicy' { $testArgs += 'backend/tests/forms_policy_acceptance.py' }
                 'Exports' { $testArgs += 'backend/tests/export_acceptance.py' }
-                'TargetPolicy' { $testArgs += @('backend/tests/test_target_scope.py','backend/tests/test_target_authorization.py','backend/tests/test_target_gateway.py','backend/tests/test_target_transport.py','backend/tests/test_target_tls.py','backend/tests/test_target_deadline.py') }
+                'TargetPolicy' { $testArgs += @('backend/tests/test_target_scope.py','backend/tests/test_target_authorization.py','backend/tests/test_target_gateway.py','backend/tests/test_target_transport.py','backend/tests/test_target_tls.py','backend/tests/test_target_deadline.py','backend/tests/test_target_configuration.py') }
                 'UIProbe' { $testArgs += @('backend/tests/test_ui_probe.py','backend/tests/ui_probe_acceptance.py') }
                 'Regression' { }
                 default { throw 'Unknown focused engine suite' }
@@ -90,7 +90,10 @@ try {
             $detail = Invoke-RestMethod -Uri "$base/runs/$jobId" -Headers $headers -TimeoutSec 10
             $cases = @($detail.report.worker.form_suite.cases)
             Check ($state.status -eq 'completed' -and $state.project_id -eq $formProject.id -and @($detail.report.worker.findings).Count -eq 2 -and $cases.Count -eq 6 -and @($cases | Where-Object classification -eq 'confirmed').Count -eq 1) "real completed form-enabled job with navigation and form defects"
-            if ($Suite -eq 'Backup') {
+            if ($Suite -eq 'Targets') {
+                Docker run --rm --init --network "$($project)_storage" --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m -e QAFORGE_API_TOKEN -e QAFORGE_UI_TEST_URL=http://api:8000 $workerImage python -m pytest -q -p no:cacheprovider backend/tests/target_configuration_acceptance.py | Tee-Object -FilePath (Join-Path $root 'focused-pytest.log')
+                Check $true "real target proposal and approval API/Chromium acceptance"
+            } elseif ($Suite -eq 'Backup') {
                 . ./scripts/BackupAcceptance.ps1
                 Invoke-M1BackupAcceptance -Project $project -Root $root -RunId $jobId -Base $base -Headers $headers
             } elseif ($Suite -eq 'Environments') {

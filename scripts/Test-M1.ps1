@@ -744,6 +744,8 @@ try {
     Check ($remainingProof.eligible -and @($remainingProof.files).Count -eq 3 -and (Test-Path -LiteralPath (Join-Path $originalFolder 'report.json'))) "retention preserves original acceptance artifacts and verified database PNGs"
     $againRetention = & ./scripts/Remove-M1LocalArtifacts.ps1 @retentionArgs -Apply
     Check ($againRetention.status -eq 'retained' -and $againRetention.reason -eq 'local_copy_absent') "retention is idempotent after local copy removal"
+    Docker run --rm --init --network "$($project)_storage" --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m -e QAFORGE_API_TOKEN -e QAFORGE_UI_TEST_URL=http://api:8000 $workerImage python -m pytest -q -p no:cacheprovider backend/tests/target_configuration_acceptance.py
+    Check $true "real target proposal and approval API/Chromium acceptance"
     . ./scripts/BackupAcceptance.ps1
     Invoke-M1BackupAcceptance -Project $project -Root $root -RunId $retentionId -Base $base -Headers $headers
     $validationImages = [ordered]@{
