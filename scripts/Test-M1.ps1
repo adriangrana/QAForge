@@ -46,6 +46,8 @@ function Expect-Http([string]$url, [int]$status, [hashtable]$requestHeaders) {
 
 try {
     Write-Host "M1 disposable validation: http://127.0.0.1:$Port (project $project)"
+    & ./scripts/Test-M1Fingerprint.ps1
+    Check $true "host PowerShell fingerprint parser preserves all seven tables and rejects malformed data"
     $buildFlags = @('--platform','linux/amd64')
     if ($ColdBuild) { $buildFlags += '--no-cache' }
     Docker build @buildFlags -f infra/Dockerfile.m0 -t $workerImage .
