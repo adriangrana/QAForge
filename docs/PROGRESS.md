@@ -405,6 +405,10 @@ Eight additional script checks in Test-M1: refuse running API, archive SHA/size,
 
 Operator procedure: [M1_BACKUP.md](M1_BACKUP.md).
 
+## Unified history accessibility regression — acceptance interrupted
+
+Maintainer supplied full log for qaforge-m1-test-8f5b4e58, source 398f98d. The suite did not complete: dashboard acceptance had 1 failure / 7 passes, before the backup gate. Exact failure was get_by_label("Status", exact=True).select_option("report-only") timing out after 30 seconds; prior assertions on the consolidated history and absence of duplicate report rows passed. The nested label includes the select and its option text; an explicit accessible name aria-label="Status" has been added to the existing control (commit 3cb4935). This addresses the suspected accessible-name mismatch without changing the filter behavior, test assertion, timeout or expected count. Actual browser confirmation pending. Other observed results: regression 36 passed, HTTP 13 passed, isolation 14 passed, resource 1 passed, observation 4 passed, cyclic 5 passed. Cyclic full clean 5.815s and repeat 5.750s, defective 6.114s; 13 states, 28 transitions, 84/92 actions, 83/91 requests; all three budget cases passed. One-second cooperative fixture deadline EPIPE observed=False, worker report available=True. EPIPE did appear in the deliberately forced hard-deadline browser cleanup test, which passed; forced termination diagnostics remain a known limitation, not evidence that EPIPE is universally resolved. Disposable project cleanup completed. The current backup gate remains unvalidated. Re-run Test-M1.ps1, expected 272 checks / 96 pytest cases, before advancing. No GitHub Actions, merge or release.
+
 # Handoff template (append at each functional checkpoint)
 
 - Date, local commit, milestone and status:
