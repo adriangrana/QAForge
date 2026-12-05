@@ -19,6 +19,10 @@ def test_dashboard():
     with urlopen(request, timeout=10) as response:
         jobs = json.load(response)["items"]
     completed = next(j for j in jobs if j["status"] == "completed" and j["mode"] == "defective")
+    with urlopen(Request(base + "/api/v1/runs", headers={"Authorization": "Bearer " + token}), timeout=10) as response:
+        reports = json.load(response)["items"]
+    job_ids = {j["id"] for j in jobs}
+    standalone = next(r for r in reports if r["id"] not in job_ids)
 
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True, chromium_sandbox=True)
@@ -39,6 +43,21 @@ def test_dashboard():
             page.get_by_role("navigation", name="Main navigation").get_by_role("button", name="Overview").click()
             expect(page.get_by_role("heading", name="Overview", exact=True)).to_be_visible()
             page.get_by_role("button", name="View test runs").click()
+            history = page.get_by_test_id("job-history")
+            expect(history).to_have_count(1)
+            expect(page.get_by_role("heading", name="Saved reports", exact=True)).to_have_count(0)
+            expect(history.locator('[data-job-id="' + completed["id"] + '"]')).to_have_count(1)
+            expect(history.locator('[data-report-id="' + completed["id"] + '"]')).to_have_count(0)
+            page.get_by_label("Status", exact=True).select_option("report-only")
+            expect(history.locator("[data-job-id]")).to_have_count(0)
+            page.get_by_label("Search jobs").fill(standalone["id"])
+            historical = history.locator('[data-report-id="' + standalone["id"] + '"]')
+            expect(historical).to_be_visible()
+            historical.click()
+            expect(page.get_by_role("heading", name="Report details", exact=True)).to_be_visible()
+            expect(page.get_by_test_id("state-count")).to_have_text(str(standalone["state_count"]))
+            expect(page.get_by_test_id("job-status")).to_have_count(0)
+            page.get_by_label("Status", exact=True).select_option("all")
             page.get_by_label("Search jobs").fill("no-such-job")
             expect(page.get_by_text("No matching jobs.", exact=True)).to_be_visible()
             page.get_by_label("Search jobs").fill("")
@@ -146,7 +165,8 @@ def test_dashboard():
             page.get_by_role("button", name="Create project", exact=True).click()
             expect(page.get_by_label("Project", exact=True).locator("option:checked")).to_have_text("Dashboard project")
             expect(page.get_by_text("No jobs yet.", exact=True)).to_be_visible()
-            expect(page.get_by_text("No saved reports.", exact=True)).to_be_visible()
+            expect(page.get_by_test_id("job-history").locator("[data-job-id], [data-report-id]")).to_have_count(0)
+            expect(page.get_by_role("heading", name="Saved reports", exact=True)).to_have_count(0)
             page.get_by_role("button", name="+ New run", exact=True).click()
             expect(page.get_by_label("Max actions", exact=True)).to_have_value("12")
             page.get_by_role("button", name="Back to runs", exact=True).click()
