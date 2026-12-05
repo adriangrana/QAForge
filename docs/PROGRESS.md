@@ -451,6 +451,10 @@ Added shared ValidationEvidence.ps1 and integrated it into full and non-Fingerpr
 
 Implemented scripts/dependency_inventory.py: verifies the four adopted lock SHA-256 digests with LF normalization, inventories exact Python pins and wheel hashes, verifies npm root manifests, pinned package versions, official registry artifact origins and SHA-512 integrity fields; records declared npm licenses and unknown Python licenses. No runtime dependencies or network access. Local Python 3.13.5 executed `python -m unittest discover -s scripts -p 'test_dependency_inventory.py' -v`: four synthetic controls passed in 0.005s, covering malformed/duplicate pins, invalid SRI/origins, manifest mismatch, unknown licenses, digest tampering and CRLF normalization. Tested file Git blob hashes match committed code (9da128f897c5d44c5de58ca2674fa1d368970ada, 3dd29cabedf6abfaa312fc5001d10e021a308f5a). These are unit-level controls, not execution against the actual installed images. Real lock inventory run, current vulnerability advisories, Python distribution/license evidence, native package and browser inventory, backend lint/types and release review remain open. No user-host testing requested in this turn. No changes to target execution or runtime.
 
+## Maintainer visual review — 2026-12-05
+
+Owner shared a screenshot of the running M1 Overview and seven-entry sidebar (11 recent jobs, zero active, 11 saved reports) and stated that the displayed application looked good. General visual direction and the observed layout are accepted for continuation; this is not exhaustive visual approval of every screen, responsive viewport, or M2 interface. Overview quality metrics remain a later product increment. The architecture ADR, fixture deviations, lint/types, current dependency/license/advisory review and full/independent release gates remain open. No merge, tag, or release.
+
 # Handoff template (append at each functional checkpoint)
 
 - Date, local commit, milestone and status:
