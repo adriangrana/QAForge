@@ -265,3 +265,6 @@ Current closure status: [M1 closure review](docs/M1_CLOSURE_REVIEW.md). Do not t
 ## Current M2 slice
 
 Select a project and a concrete environment to start a bounded synthetic run. Projects manages additional immutable fixture environments; All environments aggregates browsing only. Independent Findings and State explorer consolidate the latest 50 scoped completed reports, with source-run evidence links and explicit historical semantics. Test runs retains the execution-specific details and replay/export; Reports downloads exact stored JSON. Additional environments are logical synthetic test configurations, not real deployments. Development branch acceptance remains pending; do not downgrade a schema-10 persistent volume to schema-9 M1 code.
+
+
+Offline dependency inventory is also available on this branch: `scripts/dependency_inventory.py` checks adopted lock integrity and records pins and declared licenses. Four synthetic unit controls passed. It is not a vulnerability scan or license approval; see progress and validation documentation.

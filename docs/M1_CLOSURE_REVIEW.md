@@ -55,3 +55,8 @@ Owner identified duplicate run-level and independent exploration views. The curr
 ## Owner-directed continuation; separate M2 development
 
 Owner asked to batch M1 and M2 work without repeated local testing until the next session. M1 validation provenance changes are on feature/m1-dispatcher-recovery (aa37f48). This M2 branch contains schema 10 environments and bounded project intelligence, addressing the previously duplicated exploration views. These are development changes, not M1 release approval or full M2 acceptance. Architecture ADR remains proposed, fixture-contract deviations, backend lint/types, dependency/license/security review, visual review and final full/independent acceptance remain open. No external targets, no merge/tag/release.
+
+
+## M1 engineering follow-through on M2 branch — 2026-12-05
+
+Ported the offline dependency inventory and its four passing synthetic unit controls from M1 (1effb54; documentation c8e34bf). Git blobs are identical to the locally tested files: 9da128f897c5d44c5de58ca2674fa1d368970ada and 3dd29cabedf6abfaa312fc5001d10e021a308f5a. The tool checks adopted lock digests, exact Python pins and hashes, npm manifests, registry origins and SRI; records declared npm licenses and unknown Python licenses. No runtime, schema or target-scope changes. Local Python unittest: four passed in 0.005s, on synthetic inputs only. Actual installed inventory, license and vulnerability review, native dependencies, lint/types, Windows/Docker and release gates remain pending. No new M2 runtime functionality or claim of M1/M2 acceptance in this increment.
