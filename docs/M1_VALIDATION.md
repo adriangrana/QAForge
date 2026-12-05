@@ -383,3 +383,15 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused
 ## Validation provenance (new; local execution pending)
 
 Full and non-Fingerprint focused scripts now write validation-evidence.json into their disposable artifact folder after successful assertions and before teardown. It records source SHA and dirty state at both endpoints, lock/build-input hashes, requested cold-build mode, tool versions, actual local image IDs, suite and script check count. Clean endpoint samples are not a signed build or proof against transient changes; cached/native dependencies and cleanup require independent evidence. Do not upload private artifact bundles indiscriminately. No count changes. The new instrumentation has not yet been executed on the Windows reference host.
+
+
+## Offline dependency inventory — 2026-12-05
+
+Implemented scripts/dependency_inventory.py: verifies the four adopted lock SHA-256 digests with LF normalization, inventories exact Python pins and wheel hashes, verifies npm root manifests, pinned package versions, official registry artifact origins and SHA-512 integrity fields; records declared npm licenses and unknown Python licenses. No runtime dependencies or network access. Local Python 3.13.5 executed `python -m unittest discover -s scripts -p 'test_dependency_inventory.py' -v`: four synthetic controls passed in 0.005s, covering malformed/duplicate pins, invalid SRI/origins, manifest mismatch, unknown licenses, digest tampering and CRLF normalization. Tested file Git blob hashes match committed code (9da128f897c5d44c5de58ca2674fa1d368970ada, 3dd29cabedf6abfaa312fc5001d10e021a308f5a). These are unit-level controls, not execution against the actual installed images. Real lock inventory run, current vulnerability advisories, Python distribution/license evidence, native package and browser inventory, backend lint/types and release review remain open. No user-host testing requested in this turn. No changes to target execution or runtime.
+
+Offline operator commands (separate from M1 script check totals):
+
+```bash
+python -m unittest discover -s scripts -p 'test_dependency_inventory.py' -v
+python scripts/dependency_inventory.py --output artifacts/dependency-inventory.json
+```

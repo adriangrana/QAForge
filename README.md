@@ -260,3 +260,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused
 
 
 Current closure status: [M1 closure review](docs/M1_CLOSURE_REVIEW.md). Do not treat historical increment headings below/above as the latest status; the closure review and progress log distinguish implementation from executed evidence. M1 remains open; no external targets or release.
+
+
+### Offline dependency inventory (M1)
+
+The standard-library-only `scripts/dependency_inventory.py` checks the four adopted lock digests and produces an inventory of pins, hashes and declared npm licenses. Four synthetic unit controls passed; real inventory and installed package/license/advisory review remain open. See [validation](docs/M1_VALIDATION.md). No change to full acceptance counts.
