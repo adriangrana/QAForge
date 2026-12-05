@@ -1,0 +1,110 @@
+# Run one focused suite; never represents full M1 acceptance.
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory=$true)]
+    [ValidateSet('Fingerprint','Regression','Navigation','Isolation','Observation','Cyclic','Exports','Backup')]
+    [string]$Suite,
+    [ValidateRange(1024,65535)][int]$Port = 18082,
+    [switch]$ColdBuild
+)
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $false
+$repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
+Push-Location -LiteralPath $repo
+$clock = [Diagnostics.Stopwatch]::StartNew()
+$project = 'qaforge-m1-focus-' + ([guid]::NewGuid().ToString('N').Substring(0,8))
+$compose = @('compose','-f','compose.m1.yaml','-p',$project)
+$root = Join-Path $repo "artifacts/$project"
+$workerImage = "qaforge-focus:$project"
+$imageBuilt = $false
+$composeAttempted = $false
+$jobId = $null
+$oldPassword = $env:QAFORGE_DB_PASSWORD
+$oldToken = $env:QAFORGE_API_TOKEN
+$oldPort = $env:QAFORGE_API_PORT
+$checks = 0
+
+function Check([bool]$condition, [string]$message) {
+    if (-not $condition) { throw "FAIL: $message" }
+    $script:checks++
+    Write-Host "PASS: $message"
+}
+function Docker {
+    & docker.exe @args
+    if ($LASTEXITCODE -ne 0) { throw "Docker command failed (exit $LASTEXITCODE)" }
+}
+
+try {
+    Write-Host "M1 focused validation: $Suite (not full milestone acceptance)"
+    if ($Suite -eq 'Fingerprint') {
+        & ./scripts/Test-M1Fingerprint.ps1
+        Check $true "host fingerprint parser"
+    } else {
+        New-Item -ItemType Directory -Path $root -Force | Out-Null
+        $buildFlags = @('--platform','linux/amd64')
+        if ($ColdBuild) { $buildFlags += '--no-cache' }
+        $target = if ($Suite -eq 'Exports') { 'export-tests' } else { 'runtime' }
+        Docker build @buildFlags -f infra/Dockerfile.m0 --target $target -t $workerImage .
+        $imageBuilt = $true
+        if ($Suite -ne 'Backup') {
+            $testArgs = @('-q','-rP','-p','no:cacheprovider')
+            switch ($Suite) {
+                'Navigation' { $testArgs += 'backend/tests/http_browser_acceptance.py' }
+                'Isolation' { $testArgs += 'backend/tests/isolated_acceptance.py' }
+                'Observation' { $testArgs += 'backend/tests/observation_acceptance.py' }
+                'Cyclic' { $testArgs += 'backend/tests/cyclic_acceptance.py' }
+                'Exports' { $testArgs += 'backend/tests/export_acceptance.py' }
+                'Regression' { }
+                default { throw 'Unknown focused engine suite' }
+            }
+            Docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m $workerImage python -m pytest @testArgs | Tee-Object -FilePath (Join-Path $root 'focused-pytest.log')
+            Check $true "$Suite pytest suite completed"
+        } else {
+            & ./scripts/Test-M1Fingerprint.ps1
+            Check $true "host fingerprint parser"
+            $env:QAFORGE_DB_PASSWORD = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')
+            $env:QAFORGE_API_TOKEN = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')
+            $env:QAFORGE_API_PORT = [string]$Port
+            $base = "http://127.0.0.1:$Port/api/v1"
+            $headers = @{Authorization="Bearer $($env:QAFORGE_API_TOKEN)"}
+            $composeAttempted = $true
+            if ($ColdBuild) { Docker @compose build --no-cache api }
+            Docker @compose up -d --build --wait
+            $h = @{Authorization=$headers.Authorization; 'Idempotency-Key'=[guid]::NewGuid().ToString()}
+            $formProject = Invoke-RestMethod -Method Post -Uri "$base/projects" -Headers $h -ContentType 'application/json' -Body '{"name":"Focused backup fixture","scope_version":"http-demo-form-v1"}' -TimeoutSec 10
+            Check ($formProject.scope.version -eq 'http-demo-form-v1' -and -not $formProject.scope.external_targets) "focused fixture project uses synthetic form scope"
+            $h = @{Authorization=$headers.Authorization; 'Idempotency-Key'=[guid]::NewGuid().ToString()}
+            $body = @{mode='defective';project_id=$formProject.id} | ConvertTo-Json -Compress
+            $job = Invoke-RestMethod -Method Post -Uri "$base/jobs" -Headers $h -ContentType 'application/json' -Body $body -TimeoutSec 10
+            $jobId = ([guid]$job.id).ToString()
+            & ./scripts/Invoke-M1Worker.ps1 -Project $project -ArtifactRoot $root -WorkerImage $workerImage -WarningAction Stop
+            $state = Invoke-RestMethod -Uri "$base/jobs/$jobId" -Headers $headers -TimeoutSec 10
+            $detail = Invoke-RestMethod -Uri "$base/runs/$jobId" -Headers $headers -TimeoutSec 10
+            $cases = @($detail.report.worker.form_suite.cases)
+            Check ($state.status -eq 'completed' -and $state.project_id -eq $formProject.id -and @($detail.report.worker.findings).Count -eq 2 -and $cases.Count -eq 6 -and @($cases | Where-Object classification -eq 'confirmed').Count -eq 1) "real completed form-enabled job with navigation and form defects"
+            . ./scripts/BackupAcceptance.ps1
+            Invoke-M1BackupAcceptance -Project $project -Root $root -RunId $jobId -Base $base -Headers $headers
+        }
+    }
+}
+finally {
+    if ($jobId -and $composeAttempted) {
+        # Only the single job created by this invocation, never an arbitrary name.
+        $left = & docker.exe ps -a --no-trunc --filter "name=^/qaforge-job-$jobId$" --format '{{.ID}}'
+        if ($LASTEXITCODE -eq 0 -and ($left -join '').Trim()) {
+            & docker.exe rm -f $left | Out-Null
+        }
+    }
+    try {
+        if ($composeAttempted) { Docker @compose down -v | Out-Null }
+        if ($imageBuilt) { Docker image rm $workerImage | Out-Null }
+    } finally {
+        $env:QAFORGE_DB_PASSWORD = $oldPassword
+        $env:QAFORGE_API_TOKEN = $oldToken
+        $env:QAFORGE_API_PORT = $oldPort
+        Pop-Location
+        $clock.Stop()
+    }
+}
+Write-Host ("M1 focused {0}: {1} checks passed in {2} seconds. NOT full acceptance." -f $Suite,$checks,[math]::Round($clock.Elapsed.TotalSeconds,2))
+if ($Suite -ne 'Fingerprint') { Write-Host "Reports retained at $root" }
