@@ -270,3 +270,6 @@ The standard-library-only `scripts/dependency_inventory.py` checks the four adop
 ## Maintainer visual review — 2026-12-05
 
 Owner shared a screenshot of the running M1 Overview and seven-entry sidebar (11 recent jobs, zero active, 11 saved reports) and stated that the displayed application looked good. General visual direction and the observed layout are accepted for continuation; this is not exhaustive visual approval of every screen, responsive viewport, or M2 interface. Overview quality metrics remain a later product increment. The architecture ADR, fixture deviations, lint/types, current dependency/license/advisory review and full/independent release gates remain open. No merge, tag, or release.
+
+
+Latest reported M1 full local rerun: **273 checks passed** (2026-12-05, after the visual review). See closure review for evidence limitations and remaining gates. M2 disposable acceptance is next.
