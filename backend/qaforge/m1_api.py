@@ -201,7 +201,7 @@ class CreateTarget(BaseModel):
 class ChangeTarget(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     policy_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
-    confirm: Literal[True]
+    confirm: bool
 
 
 def target_operation(operation, *args, **kwargs):

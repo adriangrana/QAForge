@@ -49,7 +49,7 @@ try {
     $validationEvidence = New-QAForgeValidationEvidence -Suite Full -ColdBuild ([bool]$ColdBuild)
     Write-Host "M1 disposable validation: http://127.0.0.1:$Port (project $project)"
     & ./scripts/Test-M1Fingerprint.ps1
-    Check $true "host PowerShell fingerprint parser preserves schema 9 and 10 tables and rejects malformed data"
+    Check $true "host PowerShell fingerprint parser preserves schema 9, 10 and 11 tables and rejects malformed data"
     $buildFlags = @('--platform','linux/amd64')
     if ($ColdBuild) { $buildFlags += '--no-cache' }
     Docker build @buildFlags -f infra/Dockerfile.m0 -t $workerImage .
