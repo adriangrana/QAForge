@@ -17,7 +17,9 @@ function Invoke-QAForgeBridgeAcceptance {
         $volumeCreated = $true
         $mount = "type=volume,source=$vol,target=/ipc"
         # Narrow root setup only for this unique disposable Unix-socket volume.
-        Docker run --rm --network none --user 0:0 --cap-drop ALL --cap-add CHOWN --security-opt no-new-privileges --mount $mount $WorkerImage python -c 'import os; os.chmod("/ipc", 448); os.chown("/ipc", 10001, 10001)'
+        # Windows PowerShell 5.1 removes embedded double quotes from native argv.
+        # Fix the container working directory and avoid embedded string literals.
+        Docker run --rm --network none --user 0:0 --cap-drop ALL --cap-add CHOWN --security-opt no-new-privileges --mount $mount --workdir /ipc $WorkerImage python -c 'import os; os.chmod(os.getcwd(), 448); os.chown(os.getcwd(), 10001, 10001)'
         $brokerAttempted = $true
         Docker run -d --name $broker --init --network $net --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 256m --mount $mount -e PYTHONPATH=/app/backend $WorkerImage python backend/tests/target_bridge_container_acceptance.py --broker | Out-Null
         $ready = $false
