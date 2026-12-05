@@ -10,6 +10,8 @@ import struct
 import time
 from typing import Callable
 
+from .target_scope import ProposedReadScope
+
 MAX_URL = 1024
 MAX_HTML = 262144
 CSP = "default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'; sandbox"
@@ -64,7 +66,8 @@ def _url(value):
     return value.encode("ascii")
 
 
-def serve_connection(sock: socket.socket, fetch: Callable[[str], Document], *, deadline: float):
+def serve_connection(sock: socket.socket, fetch: Callable[[str], Document], *,
+                     scope: ProposedReadScope, deadline: float):
     """Serve one frame; caller owns admission, process deadline and socket lifetime.
 
     Read until the client's write-half closes, so concatenated requests never
@@ -79,6 +82,8 @@ def serve_connection(sock: socket.socket, fetch: Callable[[str], Document], *, d
         sock.settimeout(_remaining(deadline))
         if sock.recv(1):
             raise BridgeDenied("Trailing bridge request data")
+        if type(scope) is not ProposedReadScope or not scope.matches(url, "GET"):
+            raise BridgeDenied("Outside bridge scope")
         doc = fetch(url)
         if type(doc) is not Document:
             raise BridgeDenied("Invalid static document")
@@ -117,6 +122,9 @@ def attach_static_routes(context, page, fetch: Callable[[str], Document], scope)
     The OS boundary is mandatory and outside this helper. It never uses
     route.continue_, follows redirects or forwards browser request headers.
     """
+    if type(scope) is not ProposedReadScope:
+        raise BridgeDenied("Invalid bridge scope")
+
     def route_handler(route):
         req = route.request
         try:

@@ -29,7 +29,7 @@ def broker(path, ready, result):
         for _ in range(2):
             conn,_=server.accept()
             with conn:
-                serve_connection(conn,fetch,deadline=time.monotonic()+3)
+                serve_connection(conn,fetch,scope=SCOPE,deadline=time.monotonic()+3)
         result.put(calls)
 
 
