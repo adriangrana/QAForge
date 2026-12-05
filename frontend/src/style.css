@@ -259,3 +259,22 @@ td p { font-size: 12px; }
 .semantic-node rect { fill: #edf3fd; stroke: #638cc8; }
 .semantic-node.active rect, .semantic-node:focus-visible rect { stroke: var(--accent); stroke-width: 3; }
 .graph-edge.semantic-edge { stroke: #638cc8; stroke-dasharray: 6 3; }
+
+/* Workspace navigation and report selection */
+.sidebar nav { min-height: 0; overflow-y: auto; overflow-x: hidden; gap: 14px; padding: 18px 2px 12px; }
+.nav-group { display: grid; gap: 4px; }
+.nav-group .nav-caption { margin: 4px 9px 5px; }
+.nav-group:first-child .nav-caption { margin-top: 6px; }
+.sidebar-foot { flex-shrink: 0; }
+.report-toolbar { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; flex-wrap: wrap; }
+.report-toolbar > div { flex: 1 1 300px; min-width: 0; }
+.report-toolbar select { max-width: 100%; }
+.settings-limits { margin: 14px 0 18px; }
+.settings-limits > div { display: flex; gap: 12px; justify-content: space-between; border-bottom: 1px solid var(--line); padding: 10px 0; }
+.settings-limits dt { color: var(--muted); }
+.settings-limits dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+@media (max-width: 850px) {
+  .sidebar nav { padding: 0; overflow: visible; gap: 4px; }
+  .nav-group { display: contents; }
+  .nav-group .nav-caption { display: none; }
+}
