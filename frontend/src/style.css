@@ -284,3 +284,8 @@ td p { font-size: 12px; }
 .scope-switches .project-switch { max-width:100%; }
 .scope-switches select { min-width:0; max-width:220px; text-overflow:ellipsis; }
 @media (max-width: 700px) { .scope-switches { flex-basis:100%; } .scope-switches .project-switch { width:100%; } .scope-switches select { max-width:100%; flex:1; } }
+
+/* Cross-run evidence stays readable without introducing synthetic statuses. */
+[data-testid="project-insights"] { display:grid; gap:16px; min-width:0; }
+[data-testid="aggregate-state-detail"] .table-scroll { margin-top:12px; }
+[data-testid="aggregate-graph"] details .table-scroll { max-width:min(65vw,520px); margin-top:8px; }
