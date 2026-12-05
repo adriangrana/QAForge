@@ -62,5 +62,6 @@ function Invoke-M1BackupAcceptance {
     $verifiedBackup | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $backup.folder 'verification.json') -Encoding UTF8
     Docker @compose up -d --wait
     $afterBackup = Invoke-RestMethod -Uri "$base/runs/$retentionId" -Headers $headers -TimeoutSec 10
-    Check ($afterBackup.report_sha256 -eq $originalDetail.report_sha256 -and (Invoke-RestMethod -Uri "$base/jobs/$retentionId" -Headers $headers -TimeoutSec 10).status -eq 'completed') "source API restarts with original completed report and job intact"
+    $savedTarget = @((Invoke-RestMethod -Uri $targetBase -Headers $headers -TimeoutSec 10).items | Where-Object id -eq $target.id)
+    Check ($afterBackup.report_sha256 -eq $originalDetail.report_sha256 -and (Invoke-RestMethod -Uri "$base/jobs/$retentionId" -Headers $headers -TimeoutSec 10).status -eq 'completed' -and $savedTarget.Count -eq 1 -and $savedTarget[0].policy_sha256 -eq $target.policy_sha256 -and $savedTarget[0].expires_at -eq $target.expires_at -and -not $savedTarget[0].execution_enabled) "source API restarts with original completed report, job and target policy intact"
 }

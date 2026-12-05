@@ -43,6 +43,12 @@ def test_target_configuration_workspace():
     api(prefix, {**body, "paths": ["/?secret=x"]}, uuid4(), 422)
     api(prefix, {**body, "execution_enabled": True}, uuid4(), 422)
     api(f"/projects/{pid}/environments/{uuid4()}/targets", body, uuid4(), 404)
+    other = next(p["id"] for p in api("/projects")["items"] if p["id"] != pid)
+    api(f"/projects/{pid}/environments/{other}/targets", body, uuid4(), 404)
+    env = api(f"/projects/{pid}/environments", {"name": "Target limit control", "max_requests": 2}, uuid4(), 201)
+    other_prefix = f"/projects/{pid}/environments/{env['id']}/targets"
+    api(other_prefix, body, uuid4(), 422)
+    assert api(other_prefix)["items"] == []
     draft = api(prefix, body, key, 201)
     assert draft["status"] == "draft" and draft["execution_enabled"] is False
     assert api(prefix, {**body, "paths": list(reversed(body["paths"]))}, key, 201)["id"] == draft["id"]
@@ -50,6 +56,8 @@ def test_target_configuration_workspace():
     api(prefix, {**body, "validity_hours": 2}, key, 409)
     endpoint = prefix + "/" + draft["id"]
     decision = {"policy_sha256": draft["policy_sha256"], "confirm": True}
+    api(other_prefix + "/" + draft["id"] + "/approve", decision, expected=404)
+    api(f"/projects/{other}/environments/{other}/targets/" + draft["id"] + "/approve", decision, expected=404)
     api(endpoint + "/approve", {**decision, "confirm": False}, expected=422)
     api(endpoint + "/approve", {**decision, "confirm": 1}, expected=422)
     api(endpoint + "/approve", {**decision, "policy_sha256": "0"*64}, expected=409)

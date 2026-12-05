@@ -13,7 +13,7 @@ export function TargetConfiguration({token,projectId,environmentId,newKey}:Props
   const [items,setItems]=useState<Target[]>([]),[loaded,setLoaded]=useState(false),[error,setError]=useState("");
   const [origin,setOrigin]=useState(""),[paths,setPaths]=useState("/"),[budget,setBudget]=useState(20),[hours,setHours]=useState(24);
   const [busy,setBusy]=useState(false),[confirmed,setConfirmed]=useState<string|null>(null);
-  const active=useRef(false),lock=useRef(false),pending=useRef<{key:string;body:string}|null>(null);
+  const active=useRef(false),lock=useRef(false),refreshSequence=useRef(0),pending=useRef<{key:string;body:string}|null>(null);
   async function request<T>(suffix:string,options:RequestInit={}):Promise<T>{
     const headers=new Headers(options.headers);headers.set("Authorization","Bearer "+token);
     const response=await fetch(base+suffix,{...options,headers,cache:"no-store"});
@@ -21,18 +21,19 @@ export function TargetConfiguration({token,projectId,environmentId,newKey}:Props
     return response.json() as Promise<T>;
   }
   async function refresh(){
+    const sequence=++refreshSequence.current;
     const result=await request<{items:Target[];execution_enabled:false}>("");
-    if(active.current){setItems(result.items);setLoaded(true);}
+    if(active.current&&sequence===refreshSequence.current){setItems(result.items);setLoaded(true);}
   }
   useEffect(()=>{
     active.current=true;
     refresh().catch(()=>{if(active.current)setError("Target configurations unavailable. Retry.");});
     const timer=setInterval(()=>{if(!lock.current)refresh().catch(()=>{});},15000);
-    return()=>{active.current=false;clearInterval(timer);};
+    return()=>{active.current=false;refreshSequence.current++;clearInterval(timer);};
   },[base,token]);
   async function perform(action:()=>Promise<void>){
     if(lock.current)return;
-    lock.current=true;setBusy(true);setError("");
+    lock.current=true;refreshSequence.current++;setBusy(true);setError("");
     try{await action();await refresh();}
     catch(e){if(active.current)setError(e instanceof Error?e.message:"Request failed. Retry.");}
     finally{lock.current=false;if(active.current)setBusy(false);}

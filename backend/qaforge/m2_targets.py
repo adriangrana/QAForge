@@ -17,10 +17,11 @@ class TargetMissing(ValueError):
 
 def _lock_environment(conn, project_id, environment_id):
     row = conn.execute(
-        "SELECT id FROM fixture_environments WHERE project_id=%s AND id=%s FOR UPDATE",
+        "SELECT id,max_requests FROM fixture_environments WHERE project_id=%s AND id=%s FOR UPDATE",
         (project_id, environment_id)).fetchone()
     if row is None:
         raise TargetMissing("Environment not found")
+    return row
 
 
 def _now(conn):
@@ -43,10 +44,13 @@ def create(project_id, environment_id, target_id, origin, paths, max_requests, v
     with store.connect() as conn:
         # Serialize global idempotency identities across environments.
         conn.execute("SELECT pg_advisory_xact_lock(716394)")
-        _lock_environment(conn, project_id, environment_id)
+        environment = _lock_environment(conn, project_id, environment_id)
+        if max_requests > environment["max_requests"]:
+            raise ValueError("Target request limit exceeds environment limit")
         old = conn.execute("SELECT * FROM target_read_policies WHERE id=%s", (target_id,)).fetchone()
         if old is not None:
-            if old["policy_sha256"] != policy.digest or old["validity_hours"] != hours:
+            if (old["project_id"] != project_id or old["environment_id"] != environment_id
+                    or old["policy_sha256"] != policy.digest or old["validity_hours"] != hours):
                 raise TargetConflict("Target key already used with different configuration")
             return present(old, _now(conn))
         count = conn.execute(
