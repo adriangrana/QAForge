@@ -153,3 +153,6 @@ M2.3 owner TargetPipeline passed at c90d7c0 (4 checks / 45 pytest). Reviewed IPv
 
 
 M2.3 owner TargetEgress passed 38 pytest / 2 checks. Dedicated default-deny kernel firewall renderer implemented (17 local pytest passed); native TargetFirewall gate prepared. Next separate trusted transport connector, launch binding, supervised integration and report ingestion. No external execution enabled.
+
+
+M2.3 owner TargetFirewall passed 17 pytest / 2 checks with actual kernel accept/drop counters. Private connector protocol and bound control-plane composition implemented; 23 local controls passed. TargetConnector expected 61 pytest / 1 check, pending. Next combined independently restricted connector launch, trusted binding lifecycle and report ingestion; no external execution enabled.

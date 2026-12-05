@@ -79,3 +79,6 @@ Static read prototype: require fresh durable claim for supervised broker; no res
 
 
 Before external connection, separately review the concrete public IPv4 destination set, bind it to exact target/scope identity, deny DNS drift outside that set and validate numeric destination independently before TLS. Do not equate name-service resolution with permission or a network firewall. IPv6 unsupported in first slice; new address review needed on drift. Trusted provisioning, independent OS restriction and live-run acceptance remain required.
+
+
+External connector must receive only exact committed reservation ordinal, reviewed numeric IP and exact allowed path over private session-specific IPC. Derive hostname/GET/443 from trusted immutable plan; deny replay, mismatched plan and malformed frames. No DNS, DB, browser access or direct fallback. Never restart connector in same session. Independently enforce OS egress and hard deadline before live use.

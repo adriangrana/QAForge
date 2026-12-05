@@ -84,3 +84,6 @@ Owner TargetPipeline accepted at c90d7c0: 4 checks / 45 pytest in 29.45s. New Ta
 
 
 Owner TargetEgress passed 38 pytest / 2 checks in 6.52s (revision not printed in excerpt). TargetFirewall: 17 local pytest passed; native disposable namespace before/after sockets and nft kernel counters pending. Expected 2 checks / 17 pytest plus native control. Separate test-only image stage with nftables; normal runtime unchanged. No database or frontend build, no external traffic or host rule modifications. Full milestone acceptance requires this separate gate; no public run yet.
+
+
+Owner TargetFirewall passed 17 pytest / 2 checks in 17.56s, native counters accepted=8 denied=3 (exact HEAD not printed). TargetConnector focused expected 61 pytest / 1 check; 23 local IPC tests observed, six new composition/TLS tests and related 32 regression tests pending in this slice. No public network, DB or frontend build. Separate native firewall evidence does not establish combined connector provisioning; full acceptance pending.

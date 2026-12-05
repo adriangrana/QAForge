@@ -137,3 +137,7 @@ Native IPv4 OS name resolution on the exact approved absolute hostname; reject a
 
 ### Independent kernel egress fixture (inactive)
 A default-deny nftables inet policy for a dedicated connector namespace allows only reviewed IPv4 TCP/443 destinations and established replies. No DNS, DB, UDP, IPv6 or loopback exception. Trusted namespace setup with CAP_NET_ADMIN alone is separate from zero-capability connector. Test fixture is internal-only with before/after direct socket probes and kernel counters, no host firewall changes. Local rule tests passed; actual kernel gate pending. This does not yet provision or launch a production connector. Do not weaken isolation on unsupported hosts.
+
+
+### Private numeric HTTPS connector (inactive)
+Owner kernel firewall gate passed in disposable internal network. New immutable per-session connector plan, exact ordered reservation frame and separate socket; no DB/DNS credentials or arbitrary browser inputs on connector wire. No replay or direct fallback; durable control-plane liveness check after response. Plan digest is not authentication; private volume inaccessible to browser, fresh single-use process, independently installed kernel restriction and hard process deadline remain launch requirements. No external activation. 23 local IPC controls passed; composed/TLS connector gate pending.

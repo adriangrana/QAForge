@@ -255,3 +255,6 @@ Controlled supervised static pipeline accepted at c90d7c0 (45 pytest, four check
 
 
 Planned production topology separates durable DB/resolver control plane from a dedicated numeric HTTPS connector with default-deny kernel egress and trusted local IPC. Browser remains network-none. New inactive nftables renderer and internal-only namespace fixture verify the kernel control independently of application code. Actual connector provisioning and integration remain open; no production launch.
+
+
+Inactive split transport: isolated browser -> existing document IPC -> trusted DB/resolver control plane -> dedicated private connector IPC with exact committed ordinal and numeric destination -> verified TLS connector. Connector plan binds session and reviewed egress, no DNS/DB operations, no direct fallback. Kernel fixture accepted; actual combined namespace launch and socket provisioning pending.
