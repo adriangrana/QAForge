@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)]
-    [ValidateSet('Fingerprint','Regression','Navigation','Isolation','Observation','Cyclic','Resources','FormPolicy','Exports','Backup','Dashboard','Environments','TargetPolicy','UIProbe','Targets','TargetReadiness','GatewayBridge','TargetPipeline','TargetEgress','TargetFirewall','TargetConnector','TargetTopology','TargetReports','TargetReportUI','TargetLaunch','TargetProvision','TargetLifecycle','TargetLifecycleBatch','TestLibrary','TestSuites','TestRegressions','ApiStatusContracts','ApiJsonContracts','ApiJsonJobs')]
+    [ValidateSet('Fingerprint','Regression','Navigation','Isolation','Observation','Cyclic','Resources','FormPolicy','Exports','Backup','Dashboard','Environments','TargetPolicy','UIProbe','Targets','TargetReadiness','GatewayBridge','TargetPipeline','TargetEgress','TargetFirewall','TargetConnector','TargetTopology','TargetReports','TargetReportUI','TargetLaunch','TargetProvision','TargetLifecycle','TargetLifecycleBatch','TestLibrary','TestSuites','TestRegressions','ApiStatusContracts','ApiJsonContracts','ApiJsonJobs','ApiSavedContracts')]
     [string]$Suite,
     [ValidateRange(1024,65535)][int]$Port = 18082,
     [switch]$ColdBuild
@@ -49,7 +49,7 @@ try {
         $target = if ($Suite -eq 'Exports') { 'export-tests' } elseif ($Suite -in @('TargetFirewall','TargetTopology','TargetReports','TargetReportUI','TargetProvision','TargetLifecycle','TargetLifecycleBatch','ApiStatusContracts')) { 'firewall-tests' } else { 'runtime' }
         Docker build @buildFlags -f infra/Dockerfile.m0 --target $target -t $workerImage .
         $imageBuilt = $true
-        if ($Suite -notin @('Backup','Dashboard','Environments','Targets','TargetReadiness','TargetPipeline','TargetTopology','TargetReports','TargetReportUI','TargetLaunch','TargetProvision','TargetLifecycle','TargetLifecycleBatch','TestLibrary','TestSuites','TestRegressions','ApiStatusContracts','ApiJsonJobs')) {
+        if ($Suite -notin @('Backup','Dashboard','Environments','Targets','TargetReadiness','TargetPipeline','TargetTopology','TargetReports','TargetReportUI','TargetLaunch','TargetProvision','TargetLifecycle','TargetLifecycleBatch','TestLibrary','TestSuites','TestRegressions','ApiStatusContracts','ApiJsonJobs','ApiSavedContracts')) {
             $testArgs = @('-q','-rP','-p','no:cacheprovider')
             switch ($Suite) {
                 'Navigation' { $testArgs += 'backend/tests/http_browser_acceptance.py' }
@@ -136,7 +136,7 @@ try {
                     Check $true "actual persisted Chromium reports compared through scoped API and responsive dashboard; offline OpenAPI preview scoped and minimized"
 
                     # A genuine fixture run supplies historical row material for
-                    # the separate schema 9 -> 18 migration control.
+                    # the separate schema 9 -> 19 migration control.
                     $h = @{Authorization=$headers.Authorization; 'Idempotency-Key'=[guid]::NewGuid().ToString()}
                     $body = @{mode='defective';project_id=$formProject.id} | ConvertTo-Json -Compress
                     $job = Invoke-RestMethod -Method Post -Uri "$base/jobs" -Headers $h -ContentType 'application/json' -Body $body -TimeoutSec 10
@@ -148,18 +148,18 @@ try {
                     Docker @compose exec -T db createdb -U qaforge qaforge_migration_control
                     try {
                         Get-Content -Raw -LiteralPath 'backend/tests/m2_migration_control.py' | & docker.exe @compose exec -T api python - $jobId
-                        Check ($LASTEXITCODE -eq 0) "schema 9 through 18 migration preserves genuine history and legacy unbound report"
+                        Check ($LASTEXITCODE -eq 0) "schema 9 through 19 migration preserves genuine history and legacy unbound report"
                     } finally { Docker @compose exec -T db dropdb -U qaforge qaforge_migration_control }
                     Docker @compose stop api
                     $backup = & ./scripts/Backup-M1.ps1 -Project $project -BackupRoot (Join-Path $root 'lifecycle-backup')
                     $manifest = Get-Content -Raw -LiteralPath (Join-Path $backup.folder 'manifest.json') | ConvertFrom-Json
                     $verified = & ./scripts/Test-M1Backup.ps1 -Folder $backup.folder
                     $verified | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $backup.folder 'verification.json') -Encoding UTF8
-                    Check ($manifest.schema -eq 'qaforge-m2-backup-v10' -and @($manifest.tables).Count -eq 17 -and
+                    Check ($manifest.schema -eq 'qaforge-m2-backup-v11' -and @($manifest.tables).Count -eq 18 -and
                         ($manifest.tables | Where-Object name -eq 'target_read_sessions').rows -eq 4 -and
                         ($manifest.tables | Where-Object name -eq 'target_static_reports').rows -eq 2 -and
                         $verified.verified -and $verified.container_removed -and
-                        $verified.schema_versions -eq '1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18') "schema 18 archive restores all terminal sessions and both genuine observation reports"
+                        $verified.schema_versions -eq '1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19') "schema 19 archive restores all terminal sessions and both genuine observation reports"
                     Docker @compose up -d --wait
                     $saved = Invoke-RestMethod -Uri "$base/projects/$($formProject.id)/environments/$($formProject.id)/static-reports" -Headers $headers -TimeoutSec 10
                     Check (@($saved.items).Count -eq 2) "source static reports survive API recreation after verified backup"
@@ -202,7 +202,10 @@ try {
             $detail = Invoke-RestMethod -Uri "$base/runs/$jobId" -Headers $headers -TimeoutSec 10
             $cases = @($detail.report.worker.form_suite.cases)
             Check ($state.status -eq 'completed' -and $state.project_id -eq $formProject.id -and @($detail.report.worker.findings).Count -eq 2 -and $cases.Count -eq 6 -and @($cases | Where-Object classification -eq 'confirmed').Count -eq 1) "real completed form-enabled job with navigation and form defects"
-            if ($Suite -eq 'ApiJsonJobs') {
+            if ($Suite -eq 'ApiSavedContracts') {
+                . ./scripts/ApiSavedContractsAcceptance.ps1
+                Invoke-QAForgeApiSavedContractsAcceptance -Project $project -Root $root -WorkerImage $workerImage -Base $base -Headers $headers -ProjectId $formProject.id -SourceRunId $jobId -RegisterJob { param($id) $script:jobIds += $id }
+            } elseif ($Suite -eq 'ApiJsonJobs') {
                 . ./scripts/ApiJsonJobsAcceptance.ps1
                 Invoke-QAForgeApiJsonJobsAcceptance -Project $project -Root $root -WorkerImage $workerImage -Base $base -Headers $headers -ProjectId $formProject.id -SourceRunId $jobId -RegisterJob { param($id) $script:jobIds += $id }
             } elseif ($Suite -eq 'TestRegressions') {

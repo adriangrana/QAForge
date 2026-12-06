@@ -36,7 +36,9 @@ export function ApiJsonJobs({token,projectId,environmentId,newKey,onOpenJob}:{to
     return()=>controller.abort();
   },[contractRoot,token,projectId,environmentId,revision]);
   function example(){
-    setRaw(JSON.stringify({openapi:"3.1.0",servers:[{url:"http://qaforge-api.invalid"}],paths:{"/api/health":{get:{responses:{"200":{content:{"application/json":{schema:{type:"object",properties:{ready:{type:"boolean",const:true}},required:["ready"],additionalProperties:false}}}}}}}}},null,2));
+    const schema={type:"object",properties:{ready:{type:"boolean",const:true}},required:["ready"],additionalProperties:false};
+    const response={content:{"application/json":{schema}}};
+    setRaw(JSON.stringify({openapi:"3.1.0",servers:[{url:"http://qaforge-api.invalid"}],paths:{"/api/health":{get:{responses:{"200":response}}}}},null,2));
   }
   async function save(){
     if(mutation.current||pending||!name.trim()||!raw||new TextEncoder().encode(raw).length>16384)return;

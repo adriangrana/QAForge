@@ -1,4 +1,4 @@
-"""Trusted acceptance-only v9->v10->v11->v12->v13->v14->v15->v16->v17->v18 upgrade of a disposable separate database."""
+"""Trusted acceptance-only v9->v10->v11->v12->v13->v14->v15->v16->v17->v18->v19 upgrade of a disposable separate database."""
 from __future__ import annotations
 
 import os
@@ -22,6 +22,8 @@ def rows(conn, table, column, value, strip_environment=False):
     if table == "fixture_jobs":
         for row in result:
             # Browser rows must receive only the migration's default kind and NULL API fields.
+            if "api_saved_contract_id" in row:
+                assert row.pop("api_saved_contract_id") is None
             if "job_kind" in row:
                 assert row.pop("job_kind") == "browser"
                 for field in ("api_contract_sha256", "api_result", "api_result_sha256"):
@@ -36,6 +38,9 @@ def rows_in_new_schema(job_id):
 
 def main():
     source_id = UUID(sys.argv[1])
+    api_source_id = UUID(sys.argv[2]) if len(sys.argv) > 2 else None
+    old_api_job = None
+    old_api_events = []
     assert os.environ["QAFORGE_DB_NAME"] == "qaforge"
     tables = [
         ("fixture_projects", "id"),
@@ -57,10 +62,17 @@ def main():
         assert original["fixture_jobs"][0]["status"] == "completed"
         assert original["fixture_jobs"][0]["source_run_id"] is None
         assert len(original["fixture_evidence"]) == 3 and original["fixture_job_events"] and original["fixture_job_activity"]
+        if api_source_id is not None:
+            old_api_job = conn.execute("SELECT to_jsonb(j) - 'api_saved_contract_id' AS row FROM fixture_jobs j WHERE id=%s AND project_id=%s AND environment_id=%s AND job_kind='api_json' AND status='completed' AND api_saved_contract_id IS NULL", (api_source_id,project_id,project_id)).fetchone()["row"]
+            from qaforge.api_json_job import validate_result, result_digest
+            validate_result(old_api_job["api_result"],old_api_job["mode"],old_api_job["api_contract_sha256"])
+            assert result_digest(old_api_job["api_result"]) == old_api_job["api_result_sha256"]
+            old_api_events = rows(conn,"fixture_job_events","job_id",api_source_id)
+            assert old_api_events
 
     os.environ["QAFORGE_DB_NAME"] = "qaforge_migration_control"
     migrations = sorted((Path(store.__file__).parent / "migrations").glob("*.sql"))
-    assert [int(p.name[:3]) for p in migrations] == list(range(1, 19))
+    assert [int(p.name[:3]) for p in migrations] == list(range(1, 20))
     with store.connect() as conn:
         assert conn.execute("SELECT count(*) AS n FROM pg_tables WHERE schemaname='public'").fetchone()["n"] == 0
         conn.execute("CREATE TABLE qaforge_migrations (version integer PRIMARY KEY)")
@@ -163,6 +175,12 @@ def main():
     with store.connect() as conn:
         conn.execute(migrations[16].read_text())
         conn.execute("INSERT INTO qaforge_migrations VALUES (17)")
+        conn.execute(migrations[17].read_text())
+        conn.execute("INSERT INTO qaforge_migrations VALUES (18)")
+        if old_api_job is not None:
+            conn.execute("INSERT INTO fixture_jobs SELECT (jsonb_populate_record(NULL::fixture_jobs,%s)).*", (Jsonb(old_api_job),))
+            for event in old_api_events:
+                conn.execute("INSERT INTO fixture_job_events SELECT (jsonb_populate_record(NULL::fixture_job_events,%s)).*", (Jsonb(event),))
     store.migrate()
     store.migrate()  # idempotent
     historic = suites.workspace(project_id, project_id)["runs"][0]
@@ -187,6 +205,10 @@ def main():
         assert conn.execute("SELECT * FROM fixture_saved_tests").fetchall() == before_library
         assert conn.execute("SELECT to_jsonb(r) - 'build_ref' AS row FROM fixture_suite_runs r").fetchall() == before_groups
         assert conn.execute("SELECT count(*) AS n FROM fixture_regression_baselines").fetchone()["n"] == 0
+        assert conn.execute("SELECT count(*) AS n FROM fixture_api_contracts").fetchone()["n"] == 0
+        if old_api_job is not None:
+            assert conn.execute("SELECT to_jsonb(j) - 'api_saved_contract_id' AS row FROM fixture_jobs j WHERE id=%s AND api_saved_contract_id IS NULL", (api_source_id,)).fetchone()["row"] == old_api_job
+            assert sorted(map(str,rows(conn,"fixture_job_events","job_id",api_source_id))) == sorted(map(str,old_api_events))
         assert conn.execute("SELECT to_jsonb(t) AS row FROM target_read_policies t ORDER BY id").fetchall() == before_targets
         assert conn.execute("SELECT to_jsonb(e) AS row FROM fixture_environments e ORDER BY id").fetchall() == before_envs
         envs = conn.execute("SELECT * FROM fixture_environments ORDER BY id").fetchall()
@@ -194,7 +216,7 @@ def main():
         assert len(envs) == 3 and len(defaults) == 2 and all(e["id"] == e["project_id"] for e in defaults)
         assert next(e for e in envs if e["id"] == existing_env)["max_requests"] == 8
         assert next(e for e in envs if e["id"] == project_id)["scope_version"] == "http-demo-form-v1"
-        assert {r["version"] for r in conn.execute("SELECT version FROM qaforge_migrations")} == set(range(1, 19))
+        assert {r["version"] for r in conn.execute("SELECT version FROM qaforge_migrations")} == set(range(1, 20))
     for table in ("fixture_jobs", "fixture_runs"):
         try:
             with store.connect() as conn:
@@ -204,7 +226,7 @@ def main():
             pass
         else:
             raise AssertionError("cross-project environment foreign key not enforced")
-    print("Schema 9 -> 10 -> 11 -> 12 -> 13 -> 14 -> 15 -> 16 -> 17 -> 18 migration control passed")
+    print("Schema 9 -> 10 -> 11 -> 12 -> 13 -> 14 -> 15 -> 16 -> 17 -> 18 -> 19 migration control passed")
 
 
 if __name__ == "__main__":
