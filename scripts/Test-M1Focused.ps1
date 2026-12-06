@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)]
-    [ValidateSet('Fingerprint','Regression','Navigation','Isolation','Observation','Cyclic','Resources','FormPolicy','Exports','Backup','Dashboard','Environments','TargetPolicy','UIProbe','Targets','TargetReadiness','GatewayBridge','TargetPipeline','TargetEgress','TargetFirewall','TargetConnector','TargetTopology','TargetReports','TargetReportUI')]
+    [ValidateSet('Fingerprint','Regression','Navigation','Isolation','Observation','Cyclic','Resources','FormPolicy','Exports','Backup','Dashboard','Environments','TargetPolicy','UIProbe','Targets','TargetReadiness','GatewayBridge','TargetPipeline','TargetEgress','TargetFirewall','TargetConnector','TargetTopology','TargetReports','TargetReportUI','TargetLaunch')]
     [string]$Suite,
     [ValidateRange(1024,65535)][int]$Port = 18082,
     [switch]$ColdBuild
@@ -49,7 +49,7 @@ try {
         $target = if ($Suite -eq 'Exports') { 'export-tests' } elseif ($Suite -in @('TargetFirewall','TargetTopology','TargetReports','TargetReportUI')) { 'firewall-tests' } else { 'runtime' }
         Docker build @buildFlags -f infra/Dockerfile.m0 --target $target -t $workerImage .
         $imageBuilt = $true
-        if ($Suite -notin @('Backup','Dashboard','Environments','Targets','TargetReadiness','TargetPipeline','TargetTopology','TargetReports','TargetReportUI')) {
+        if ($Suite -notin @('Backup','Dashboard','Environments','Targets','TargetReadiness','TargetPipeline','TargetTopology','TargetReports','TargetReportUI','TargetLaunch')) {
             $testArgs = @('-q','-rP','-p','no:cacheprovider')
             switch ($Suite) {
                 'Navigation' { $testArgs += 'backend/tests/http_browser_acceptance.py' }
@@ -98,7 +98,18 @@ try {
             $h = @{Authorization=$headers.Authorization; 'Idempotency-Key'=[guid]::NewGuid().ToString()}
             $formProject = Invoke-RestMethod -Method Post -Uri "$base/projects" -Headers $h -ContentType 'application/json' -Body '{"name":"Focused backup fixture","scope_version":"http-demo-form-v1"}' -TimeoutSec 10
             Check ($formProject.scope.version -eq 'http-demo-form-v1' -and -not $formProject.scope.external_targets) "focused fixture project uses synthetic form scope"
-            if ($Suite -eq 'TargetReportUI') {
+            if ($Suite -eq 'TargetLaunch') {
+                Docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 256m $workerImage python -m pytest -q -p no:cacheprovider backend/tests/test_target_launch.py | Tee-Object -FilePath (Join-Path $root 'launch-plan-unit.log')
+                Check $true "canonical launch manifest policy and integrity controls"
+                $manifestLines = @(Get-Content -Raw -LiteralPath 'backend/tests/target_launch_control.py' | & docker.exe @compose exec -T api python - $formProject.id)
+                if ($LASTEXITCODE -ne 0 -or $manifestLines.Count -ne 2 -or $manifestLines[1] -cnotmatch '^[a-f0-9]{64}$') { throw 'Trusted launch manifest DB control failed' }
+                $manifestPath = Join-Path $root 'consumed-controlled-launch-plan.json'
+                [IO.File]::WriteAllText($manifestPath,[string]$manifestLines[0],[Text.Encoding]::ASCII)
+                $actualDigest = (Get-FileHash -LiteralPath $manifestPath -Algorithm SHA256).Hash.ToLowerInvariant()
+                if ($actualDigest -cne $manifestLines[1]) { throw 'Persisted launch manifest digest mismatch' }
+                [IO.File]::WriteAllText((Join-Path $root 'consumed-controlled-launch-plan.sha256'),$actualDigest,[Text.Encoding]::ASCII)
+                Check $true "real PostgreSQL preflight is nonmutating; revoked, stale and duplicate launches denied; exactly one concurrent claim; persisted manifest digest matches"
+            } elseif ($Suite -eq 'TargetReportUI') {
                 . ./scripts/TargetTopologyAcceptance.ps1
                 Invoke-QAForgeTargetTopologyAcceptance -Project $project -Root $root -WorkerImage $workerImage -Base $base -Headers $headers -ProjectId $formProject.id -PersistReport -VerifyDashboard
             } elseif ($Suite -eq 'TargetReports') {
