@@ -2,7 +2,9 @@
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import timedelta
+import json
 import os
+import subprocess
 import sys
 from uuid import UUID, uuid4
 
@@ -35,6 +37,30 @@ def main():
     def prepare(intent, **patch):
         return prepare_manifest(intent, **{"addresses": ("1.1.1.1", "8.8.8.8"), "start_path": "/",
                                          "max_pages": 2, "confirmed": True, **patch})
+
+    # Exercise the actual trusted host CLI against the disposable DB.
+    cli_intent = fresh()
+    request = {"session_id": str(cli_intent.id), "project_id": str(project),
+               "environment_id": str(project), "target_id": str(cli_intent.target_id),
+               "policy_sha256": cli_intent.policy_sha256, "max_requests": 3, "seconds": 10,
+               "addresses": ["1.1.1.1"], "start_path": "/", "max_pages": 2, "confirmed": True}
+
+    def cli(args, body):
+        return subprocess.run([sys.executable, "-m", "qaforge.m2_target_launch", *args],
+                              input=body, capture_output=True, timeout=15)
+
+    prepared = cli(["prepare"], json.dumps(request).encode("ascii"))
+    assert prepared.returncode == 0 and not prepared.stderr
+    cli_raw, cli_digest = prepared.stdout.splitlines()
+    assert check_manifest(cli_raw, cli_digest.decode("ascii")).intent == cli_intent
+    verified = cli(["check", cli_digest.decode("ascii")], cli_raw + b"\r\n")
+    assert verified.returncode == 0 and b"preflight only" in verified.stdout
+    assert cli(["check", "0"*64], cli_raw).returncode == 2
+    assert cli(["claim"], cli_raw).returncode == 2
+    assert cli(["prepare"], json.dumps({**request, "confirmed": False}).encode("ascii")).returncode == 2
+    assert cli(["prepare"], b'{"confirmed":true,' + json.dumps(request).encode("ascii")[1:]).returncode == 2
+    with store.connect() as conn:
+        assert conn.execute("SELECT id FROM target_read_sessions WHERE target_id=%s", (cli_intent.target_id,)).fetchone() is None
 
     intent = fresh()
     plan = prepare(intent)
