@@ -8,6 +8,7 @@ from psycopg.types.json import Jsonb
 from . import m1_store as store
 from . import m2_target_sessions as sessions
 from .target_session import SessionIntent, approved_policy
+from .target_launch import MAX_PLAN_BYTES, decode_plan
 from .target_report import MAX_REPORT_BYTES, normalize_report, report_digest
 
 
@@ -59,6 +60,19 @@ def get_report(project_id, environment_id, session_id):
 
 def main():
     # Trusted local fixture harness only; no HTTP write route.
+    if len(sys.argv) == 3 and sys.argv[1] == "manifest":
+        limit = MAX_REPORT_BYTES + 2 * MAX_PLAN_BYTES
+        raw = sys.stdin.buffer.read(limit + 1)
+        if len(raw) > limit:
+            raise SystemExit("Observation envelope too large")
+        envelope = json.loads(raw)
+        if type(envelope) is not dict or set(envelope) != {"plan", "payload"} or type(envelope["plan"]) is not str:
+            raise SystemExit("Invalid observation envelope")
+        plan = decode_plan(envelope["plan"].encode("ascii"), sys.argv[2])
+        result = import_controlled_report(plan.intent, envelope["payload"],
+                                          start_path=plan.start_path, max_pages=plan.max_pages)
+        print("Controlled static report imported:", result["report_sha256"])
+        return
     project, environment, target, session = map(UUID, sys.argv[1:5])
     intent = SessionIntent(session, project, environment, target, sys.argv[5], 2, 35)
     raw = sys.stdin.buffer.read(MAX_REPORT_BYTES + 1)

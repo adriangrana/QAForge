@@ -19,6 +19,7 @@ from qaforge.target_connector import Connector, ConnectorPlan
 from qaforge.target_deadline import Outcome, run_bounded
 from qaforge.target_egress import EgressBinding
 from qaforge.target_session import SessionDenied, SessionIntent
+from qaforge.target_runtime import PLAN_PATH, load_manifest
 from qaforge.target_static_gateway import read_connector_static, supervise_session
 from target_pipeline_broker import ORIGIN, SCOPE, HOME, CATALOG, IPC_PATH
 
@@ -120,7 +121,7 @@ def connector_worker(intent, binding, actual, canary):
     print("Split connector verified two pinned TLS dials; kernel canary blocked", flush=True)
 
 
-def broker_worker(intent, binding):
+def broker_worker(intent, binding, connections=4):
     from qaforge import m2_target_sessions as sessions
     from qaforge import target_static_gateway as gateway
     assert set(name for _, name in socket.if_nameindex()) == {"lo", "eth0"}
@@ -138,19 +139,34 @@ def broker_worker(intent, binding):
         os.chmod(IPC_PATH, 0o600)
         listener.listen(2)
         print("Split durable broker ready", flush=True)
-        for _ in range(4):
+        for _ in range(connections):
             listener.settimeout(max(0.1, deadline-time.monotonic()))
             peer, _ = listener.accept()
             with peer:
                 serve_connection(peer, fetch, scope=SCOPE, deadline=deadline)
 
 
-def broker(intent, binding):
+def broker(intent, binding, manifest=None):
     from qaforge import m2_target_sessions as sessions
     from qaforge.project_policy import DEFAULT_PROJECT
     assert intent.project_id != DEFAULT_PROJECT and os.environ["QAFORGE_DB_NAME"] == "qaforge"
-    result = supervise_session(intent, broker_worker, (intent,binding),
-                               open_fresh=sessions.open_fresh_session, close=sessions.close)
+    if manifest is None:
+        opener = sessions.open_fresh_session
+        connections = 4
+    else:
+        from qaforge.m2_target_launch import claim_manifest
+        def opener(requested):
+            if requested != manifest.intent:
+                raise SessionDenied("Manifest session mismatch")
+            plan, row = claim_manifest(manifest.encode(), manifest.digest)
+            if plan != manifest:
+                raise SessionDenied("Manifest changed")
+            return row
+        # The generic browser worker only follows discovered links. The older
+        # fixture test also sends two direct negative IPC probes.
+        connections = 2
+    result = supervise_session(intent, broker_worker, (intent,binding,connections),
+                               open_fresh=opener, close=sessions.close)
     assert result is Outcome.COMPLETED, result.value
     row = sessions.open_session(intent)
     assert row["requests_used"] == 2 and row["close_reason"] == "completed" and row["closed_at"] is not None
@@ -173,6 +189,20 @@ def main():
         assert outcome is Outcome.COMPLETED, outcome.value
     elif len(args) == 6 and args[0] == "broker":
         broker(*identities(args[1:]))
+    elif len(args) in (2, 4) and args[0] in ("manifest-broker", "manifest-connector"):
+        plan = load_manifest(PLAN_PATH, args[1])
+        # These fixture-only entrypoints still have the existing controlled
+        # TLS upstream and two-document contract, never a public target.
+        assert (plan.binding.policy.scope == SCOPE and plan.binding.addresses == (LOGICAL_IP,)
+                and plan.intent.max_requests == plan.max_pages == 2
+                and plan.intent.seconds == 35 and plan.start_path == "/")
+        if args[0] == "manifest-broker" and len(args) == 2:
+            broker(plan.intent, plan.binding, manifest=plan)
+        elif args[0] == "manifest-connector" and len(args) == 4:
+            outcome = run_bounded(connector_worker, (plan.intent,plan.binding,args[2],args[3]), seconds=45)
+            assert outcome is Outcome.COMPLETED, outcome.value
+        else:
+            raise SystemExit("Invalid manifest fixture role")
     elif len(args) == 2 and args[0] == "baseline":
         from target_firewall_control import assert_unprivileged, fixture_address, tcp
         assert_unprivileged()

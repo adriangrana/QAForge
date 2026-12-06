@@ -52,7 +52,7 @@ def generate_certificate(path):
 
 def main():
     args = sys.argv[1:]
-    if args in (["init", "/ipc"], ["init", "/cert"], ["init", "/connector"], ["init", "/trust"]):
+    if args in (["init", "/ipc"], ["init", "/cert"], ["init", "/connector"], ["init", "/trust"], ["init", "/plan"]):
         initialize(Path(args[1]))
     elif args == ["certificate", "/cert"]:
         generate_certificate(Path(args[1]))

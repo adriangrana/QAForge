@@ -1,8 +1,9 @@
 # Disposable integrated split connector gate; never a production launcher.
 function Invoke-QAForgeTargetTopologyAcceptance {
-    param([string]$Project,[string]$Root,[string]$WorkerImage,[string]$Base,[hashtable]$Headers,[guid]$ProjectId,[switch]$PersistReport,[switch]$VerifyDashboard)
+    param([string]$Project,[string]$Root,[string]$WorkerImage,[string]$Base,[hashtable]$Headers,[guid]$ProjectId,[switch]$PersistReport,[switch]$VerifyDashboard,[switch]$ManifestRun)
     if ($Project -cnotmatch '^qaforge-m1-(test|focus)-[a-f0-9]{8}$') { throw 'Split topology requires a disposable project' }
     if ($VerifyDashboard -and -not $PersistReport) { throw 'Dashboard gate requires real persisted observations' }
+    if ($ManifestRun -and (-not $PersistReport -or $VerifyDashboard)) { throw 'Manifest gate requires report persistence without unrelated UI/backup checks' }
     . ./scripts/TargetFirewallAcceptance.ps1
     $compose = @('compose','-f','compose.m1.yaml','-p',$Project)
     $storage = "$($Project)_storage"
@@ -22,6 +23,20 @@ function Invoke-QAForgeTargetTopologyAcceptance {
     $target = Invoke-RestMethod -Method Post -Uri "$targetBase/$($target.id)/approve" -Headers $Headers -ContentType 'application/json' -Body $approval -TimeoutSec 10
     if ($target.status -ne 'approved' -or $target.execution_enabled) { throw 'Invalid inactive fixture approval' }
     $identity = @($pidText,$pidText,$target.id,([guid]::NewGuid().ToString()),$target.policy_sha256)
+    $planText = $null
+    $planDigest = $null
+    if ($ManifestRun) {
+        $request = @{session_id=$identity[3];project_id=$pidText;environment_id=$pidText;target_id=$target.id;
+            policy_sha256=$target.policy_sha256;max_requests=2;seconds=35;addresses=@('1.1.1.1');start_path='/';max_pages=2;confirmed=$true}
+        $lines = @(($request | ConvertTo-Json -Compress) | & docker.exe @compose exec -T api python -m qaforge.m2_target_launch prepare)
+        if ($LASTEXITCODE -ne 0 -or $lines.Count -ne 2 -or $lines[1] -cnotmatch '^[a-f0-9]{64}$') { throw 'Manifest preparation failed' }
+        $planText = [string]$lines[0]
+        $planDigest = [string]$lines[1]
+        $planPath = Join-Path $Root 'controlled-launch-plan.json'
+        [IO.File]::WriteAllText($planPath,$planText,[Text.Encoding]::ASCII)
+        if ((Get-FileHash -LiteralPath $planPath -Algorithm SHA256).Hash.ToLowerInvariant() -cne $planDigest) { throw 'Host manifest digest mismatch' }
+        [IO.File]::WriteAllText((Join-Path $Root 'controlled-launch-plan.sha256'),$planDigest,[Text.Encoding]::ASCII)
+    }
     $control = 'backend/tests/target_firewall_control.py'
     $fixture = 'backend/tests/target_split_topology.py'
     $material = 'backend/tests/target_pipeline_material.py'
@@ -33,7 +48,9 @@ function Invoke-QAForgeTargetTopologyAcceptance {
             if (((Docker network inspect --format '{{.Internal}}' $network) -join '').Trim() -cne 'true') { throw 'Fixture network not internal' }
         }
         $mounts = @{}
-        foreach ($name in @('ipc','connector','cert','trust')) {
+        $volumeNames = @('ipc','connector','cert','trust')
+        if ($ManifestRun) { $volumeNames += 'plan' }
+        foreach ($name in $volumeNames) {
             $vol = "$Project-split-$name"
             Docker volume create $vol | Out-Null
             $vols += $vol
@@ -41,6 +58,15 @@ function Invoke-QAForgeTargetTopologyAcceptance {
             Docker run --rm --network none --user 0:0 --cap-drop ALL --cap-add CHOWN --security-opt no-new-privileges --mount $mounts[$name] $WorkerImage python $material init "/$name"
         }
         Docker run --rm --network none --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges --mount $mounts.cert --mount $mounts.trust $WorkerImage python $material certificate-and-trust
+        $planMountArgs = @()
+        if ($ManifestRun) {
+            $planText | & docker.exe run --rm -i --network none --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges -e PYTHONPATH=/app/backend --mount $mounts.plan $WorkerImage python -m qaforge.target_runtime stage $planDigest
+            if ($LASTEXITCODE -ne 0) { throw 'Verified manifest staging failed' }
+            $planMountArgs = @('--mount',"$($mounts.plan),readonly")
+            $planText | & docker.exe @compose exec -T api python -m qaforge.m2_target_launch check $planDigest
+            if ($LASTEXITCODE -ne 0) { throw 'Manifest preflight denied' }
+            Check $true "same canonical launch manifest staged once with verified digest and readonly mounts"
+        }
         $server = ((Docker run -d --name "$Project-split-upstream" @common --network $net --sysctl net.ipv4.ip_unprivileged_port_start=0 --mount "$($mounts.cert),readonly" $WorkerImage python $fixture upstream) -join '').Trim()
         if ($server -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid upstream identity' }; $ids += $server
         $canary = ((Docker run -d --name "$Project-split-canary" @common --network $net --sysctl net.ipv4.ip_unprivileged_port_start=0 $WorkerImage python $control serve) -join '').Trim()
@@ -55,7 +81,9 @@ function Invoke-QAForgeTargetTopologyAcceptance {
         $setup = @('--rm','--network',"container:$holder",'--user','0:0','--cap-drop','ALL','--cap-add','NET_ADMIN','--security-opt','no-new-privileges','--pids-limit','32','--memory','128m','-e','PYTHONPATH=/app/backend')
         Docker run @setup $WorkerImage python $control apply $upstreamIp
         # The connector starts only after the policy was installed. No DB network or TLS key.
-        $connector = ((Docker run -d --name "$Project-split-connector" @common --network "container:$holder" --mount $mounts.connector --mount "$($mounts.trust),readonly" $WorkerImage python $fixture connector @identity $upstreamIp $canaryIp) -join '').Trim()
+        $connectorArgs = @('connector') + $identity + @($upstreamIp,$canaryIp)
+        if ($ManifestRun) { $connectorArgs = @('manifest-connector',$planDigest,$upstreamIp,$canaryIp) }
+        $connector = ((Docker run -d --name "$Project-split-connector" @common --network "container:$holder" --mount $mounts.connector --mount "$($mounts.trust),readonly" @planMountArgs $WorkerImage python $fixture @connectorArgs) -join '').Trim()
         if ($connector -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid connector identity' }; $ids += $connector
         $ready = $false
         for ($i=0; $i -lt 100; $i++) {
@@ -66,10 +94,13 @@ function Invoke-QAForgeTargetTopologyAcceptance {
         if (-not $ready) { throw 'Split connector failed readiness' }
         # The trusted broker only joins the existing disposable DB network.
         # The logical host record is synthetic, never public DNS.
-        $broker = ((Docker create --name "$Project-split-broker" @common --network $storage --add-host example.com.:1.1.1.1 --mount $mounts.ipc --mount "$($mounts.connector),readonly" -e QAFORGE_DB_HOST=db -e QAFORGE_DB_NAME=qaforge -e QAFORGE_DB_USER=qaforge -e QAFORGE_DB_PASSWORD $apiImage python /tmp/target_split_topology.py broker @identity) -join '').Trim()
+        $brokerArgs = @('broker') + $identity
+        if ($ManifestRun) { $brokerArgs = @('manifest-broker',$planDigest) }
+        $broker = ((Docker create --name "$Project-split-broker" @common --network $storage --add-host example.com.:1.1.1.1 --mount $mounts.ipc --mount "$($mounts.connector),readonly" @planMountArgs -e QAFORGE_DB_HOST=db -e QAFORGE_DB_NAME=qaforge -e QAFORGE_DB_USER=qaforge -e QAFORGE_DB_PASSWORD $apiImage python /tmp/target_split_topology.py @brokerArgs) -join '').Trim()
         if ($broker -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid broker identity' }; $ids += $broker
         Docker cp $fixture "$($broker):/tmp/target_split_topology.py" | Out-Null
         Docker cp backend/tests/target_pipeline_broker.py "$($broker):/tmp/target_pipeline_broker.py" | Out-Null
+        $executionClock = [Diagnostics.Stopwatch]::StartNew()
         Docker start $broker | Out-Null
         $ready = $false
         for ($i=0; $i -lt 100; $i++) {
@@ -78,7 +109,20 @@ function Invoke-QAForgeTargetTopologyAcceptance {
             Start-Sleep -Milliseconds 100
         }
         if (-not $ready) { throw 'Split broker failed readiness' }
-        if ($PersistReport) {
+        if ($ManifestRun) {
+            $browserId = ((Docker create --name "$Project-split-browser" --init --network none --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m --mount "$($mounts.ipc),readonly" @planMountArgs -e PYTHONPATH=/app/backend $WorkerImage python -m qaforge.target_runtime browser $planDigest) -join '').Trim()
+            if ($browserId -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid browser identity' }; $ids += $browserId
+            Docker start $browserId | Out-Null
+            do {
+                $browserRunning = ((Docker inspect --format '{{.State.Running}}' $browserId) -join '').Trim()
+                if ($browserRunning -ceq 'false') { break }
+                if ($browserRunning -cne 'true' -or $executionClock.Elapsed.TotalSeconds -ge 35) { throw 'Manifest browser exceeded execution deadline' }
+                Start-Sleep -Milliseconds 100
+            } while ($true)
+            if ($executionClock.Elapsed.TotalSeconds -ge 35) { throw 'Manifest browser exceeded execution deadline' }
+            Docker logs $browserId | Tee-Object -FilePath (Join-Path $Root 'split-browser.log')
+            if (((Docker inspect --format '{{.State.ExitCode}}' $browserId) -join '').Trim() -cne '0') { throw 'Manifest browser worker failed' }
+        } elseif ($PersistReport) {
             $browserId = ((Docker create --name "$Project-split-browser" --init --network none --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m --mount "$($mounts.ipc),readonly" -e QAFORGE_CONTROLLED_REPORT=1 $WorkerImage python -m pytest -q -p no:cacheprovider backend/tests/target_pipeline_acceptance.py) -join '').Trim()
             if ($browserId -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid browser identity' }; $ids += $browserId
             Docker start -a $browserId | Tee-Object -FilePath (Join-Path $Root 'split-browser.log')
@@ -100,10 +144,16 @@ function Invoke-QAForgeTargetTopologyAcceptance {
             $reportBase = "$Base/projects/$pidText/environments/$pidText/static-reports"
             $sessionId = $identity[3]
             $payload = Get-Content -Raw -LiteralPath $payloadFile
-            $payload | & docker.exe @compose exec -T api python -m qaforge.m2_target_reports @identity
+            $importArgs = $identity
+            $importPayload = $payload
+            if ($ManifestRun) {
+                $importArgs = @('manifest',$planDigest)
+                $importPayload = @{plan=$planText;payload=($payload | ConvertFrom-Json)} | ConvertTo-Json -Depth 12 -Compress
+            }
+            $importPayload | & docker.exe @compose exec -T api python -m qaforge.m2_target_reports @importArgs
             if ($LASTEXITCODE -ne 0) { throw 'Trusted observation import failed' }
             $first = Invoke-RestMethod -Uri "$reportBase/$sessionId" -Headers $Headers -TimeoutSec 10
-            $payload | & docker.exe @compose exec -T api python -m qaforge.m2_target_reports @identity
+            $importPayload | & docker.exe @compose exec -T api python -m qaforge.m2_target_reports @importArgs
             if ($LASTEXITCODE -ne 0) { throw 'Idempotent report import failed' }
             $again = Invoke-RestMethod -Uri "$reportBase/$sessionId" -Headers $Headers -TimeoutSec 10
             $list = Invoke-RestMethod -Uri $reportBase -Headers $Headers -TimeoutSec 10
@@ -117,7 +167,9 @@ function Invoke-QAForgeTargetTopologyAcceptance {
             $changed.states[1].http_status = 500
             $ErrorActionPreference = 'Continue'
             try {
-                ($changed | ConvertTo-Json -Depth 10 -Compress) | & docker.exe @compose exec -T api python -m qaforge.m2_target_reports @identity 2>&1 | Out-String | Set-Content -LiteralPath (Join-Path $Root 'report-conflict.log')
+                $changedPayload = $changed | ConvertTo-Json -Depth 10 -Compress
+                if ($ManifestRun) { $changedPayload = @{plan=$planText;payload=$changed} | ConvertTo-Json -Depth 12 -Compress }
+                $changedPayload | & docker.exe @compose exec -T api python -m qaforge.m2_target_reports @importArgs 2>&1 | Out-String | Set-Content -LiteralPath (Join-Path $Root 'report-conflict.log')
                 $conflictCode = $LASTEXITCODE
             } finally { $ErrorActionPreference = 'Stop' }
             if ($conflictCode -eq 0) { throw 'Changed report unexpectedly accepted' }
@@ -135,7 +187,7 @@ function Invoke-QAForgeTargetTopologyAcceptance {
             if ($VerifyDashboard) {
                 Docker run --rm --init --network $storage --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m -e QAFORGE_API_TOKEN -e QAFORGE_UI_TEST_URL=http://api:8000 $WorkerImage python -m pytest -q -p no:cacheprovider backend/tests/static_reports_ui_acceptance.py | Tee-Object -FilePath (Join-Path $Root 'static-report-dashboard.log')
                 Check $true "real dashboard shows persisted static observations, JSON export and scope isolation"
-            } else {
+            } elseif (-not $ManifestRun) {
             Docker @compose stop api
             $backup = & ./scripts/Backup-M1.ps1 -Project $Project -BackupRoot (Join-Path $Root 'static-report-backup')
             $manifest = Get-Content -Raw -LiteralPath (Join-Path $backup.folder 'manifest.json') | ConvertFrom-Json
