@@ -173,3 +173,7 @@ M2.3 owner TargetReportUI passed 5 checks. Trusted manifest preparation/check an
 M2.3 owner TargetLaunch passed 4 checks / 27 pytest. Manifest-driven controlled provisioning and reusable static Chromium worker implemented; 6 new file tests passed (33 including existing launch tests). TargetProvision expects 6 checks / 6 pytest plus standalone Chromium and native topology/import controls. General production launch, cancellation/lifecycle and explicitly authorized live target still pending.
 
 M2.3 owner TargetProvision passed 6 focused checks / 6 pytest (44.12s). Trusted host terminal control now implemented in controlled manifest broker; 14 local tests passed. TargetLifecycle expected 7 checks / 38 pytest, pending. Next general connector and host lifecycle, native cancellation/cleanup/recovery and explicit live target authorization; no public execution, new migration or release.
+
+### 2026-12-06 batched M2 development checkpoint
+
+Previous TargetLifecycle accepted by owner (7 checks / 38 pytest). Controlled cancellation/recovery, shared roles and durable manifest binding implemented, native acceptance pending. Partial M2.6 offline contract preview and M2.7 same-environment compatible report comparison implemented independently; actual contract execution and broader regression remain pending. M2.4 and M2.5 remain open. Next run TargetLifecycleBatch, then address failures and production lifecycle/egress gates before any authorized staging execution. M2 is not complete.

@@ -95,3 +95,7 @@ Schema 13 development adds target_static_reports as eleventh table, backup manif
 
 
 Owner TargetReports fresh schema-13 nonempty actual controlled observation archive restore verified and original report preserved after API restart. Historical migration and shared backup regression remain pending; no persistent schema-13 upgrade authorized. Dashboard slice unchanged schema.
+
+### Schema 14 development checkpoint
+
+Migration 014 adds nullable launch_manifest_sha256 to existing target_read_sessions; no new table, eleven fingerprinted tables. New backup manifest qaforge-m2-backup-v6 and verification qaforge-m2-backup-verification-v6; existing schema 9–13 archives remain supported. Old unbound sessions retain NULL and historical reports are preserved. Open target sessions block backup. TargetLifecycleBatch includes historical migration, nonempty schema-14 restore and API recreation; native acceptance pending. No persistent schema upgrade authorized.

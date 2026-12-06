@@ -716,6 +716,32 @@ Actual local Linux CPython 3.13.5 / pytest 9.0.2: PYTHONPATH=backend python -m p
 
 - Next: run only TargetLifecycle on the reference host in QAForge-durable-validation, with the separate validation port. Then generalize connector/broker lifecycle and integrate cancellation and recovery before any explicitly authorized public execution. No new schema, persistent data change, merge, tag, release or GitHub Actions.
 
+## M2 development batch — 2026-12-06
+
+Owner reported TargetLifecycle PASS: 38 pytest in 0.67s, 7 checks in 46.09s, artifact qaforge-m1-focus-96ba3372. Controlled two-read TLS topology: two permitted reads, kernel counters 16 accepted / 3 denied, broker terminal decision after Chromium exit, idempotent report import, disposable cleanup. This accepts the previous controlled lifecycle gate only.
+
+Implemented on feature/m2-durable-admission:
+
+- 625b606: reusable private socket lifetime and controlled native cancellation after a first read with Chromium alive; close ledger as cancelled, deny subsequent reservations and successful report, remove exact containers.
+- 56b2a86: interrupted broker recovery, expiry-gated terminal accounting and idempotent cleanup; no relaunch or successful report.
+- 299e7c9: static observation comparison API and Reports UI (partial M2.7), same environment, exact scope/policy/origin/start/budgets, validated reports and conservative status differences; missing/unavailable/truncated is not proof of resolution.
+- 6e84ba8: schema 14 persists exact claimed launch-manifest SHA-256; legacy sessions retain NULL. Exact digest required on manifest-bound report import and expiry recovery; backup-v6 and migration/restore acceptance prepared, backup refuses open target sessions.
+- 9318ff0: shared manifest-bound broker/connector roles reused in controlled topology, no public launcher.
+- 7af825f: bounded offline OpenAPI 3.0/3.1 JSON preview (partial M2.6), scoped authenticated endpoint and UI; only exact configured GET paths and supported declarations, no execution, storage, external references or authorization changes.
+- 48833bb: independently verify controlled container role names/labels and exact IDs before removal/after cleanup.
+
+Observed local CPython 3.13.5 / pytest 9.0.2 tests, reconstructed isolated modules with matching Git blob hashes: /tmp/qaforge-lifecycle, PYTHONPATH=backend python -m pytest -q -p no:cacheprovider backend/tests/test_target_lifecycle.py -> 18 passed (0.69s); /tmp/qaforge-comparison, PYTHONPATH=backend python -m pytest -q -p no:cacheprovider -> 16 passed (0.05s); /tmp/qaforge-openapi, same command -> 20 passed (0.07s). Total 54 observed, including 14 previous lifecycle cases. Docker/PowerShell/PostgreSQL and installed frontend dependencies unavailable locally; integration, browser UI, full build and migration/restore remain unexecuted.
+
+Single disposable Windows reference-host gate from QAForge-durable-validation, detached at latest development branch:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite TargetLifecycleBatch -Port 18084
+```
+
+Expected 30 script checks / 80 pytest (78 unit + 2 Chromium UI); successful run, live cancellation, interrupted recovery, clean second report, comparison and preview, historical migration 9 through 14, schema-14 backup/restore and API recreation. Counts are planned, not observed. Keep persistent installation untouched.
+
+M2.3 remains open: general trusted host launcher, durable host journal and robust deadline handling, independently enforced actual public egress, general production cancellation/recovery and explicitly authorized staging target. M2.4 authentication/reset/SPA actions and M2.5 saved tests/suites/builds/regression execution remain pending. M2.6 execution/schema assertions and M2.7 broader build/environment comparison/coverage remain pending. No public execution, merge, release or persistent migration authorized. M1 formal closure remains separate.
+
 # Handoff template (append at each functional checkpoint)
 
 - Date, local commit, milestone and status:

@@ -4,7 +4,7 @@
 
 QAForge is a local-first autonomous QA platform that explores web applications, observes their state, detects reproducible technical defects and preserves evidence using deterministic algorithms. It requires no AI provider, model API keys or token billing at runtime.
 
-> **Development status — M1 closure pending; M2 development branch.** M0: 38 local tests reported passed. M1: latest reported full fixture gate 273 checks; subsequent Dashboard focused gate 5 checks / 1 Chromium case passed in 41.96 seconds. Current branch feature/m2-environments implements immutable synthetic environments, scoped histories, migration 010, schema-aware backups and recent cross-run findings/state intelligence. Five pure insights unit tests passed on exact committed code; new Windows/Docker, PostgreSQL, Chromium and frontend build gates pending. No real external targets, release, or completed M2 claim. See [current roadmap](docs/IMPLEMENTATION_PLAN.md), [closure review](docs/M1_CLOSURE_REVIEW.md) and [progress](docs/PROGRESS.md).
+> **Development status — M2 controlled development (2026-12-06).** M1 formal closure pending. Schema 14 development branch includes controlled lifecycle cancellation/recovery, manifest binding, offline OpenAPI preview and scoped observation comparison; previous TargetLifecycle accepted, new consolidated native gate pending. Public execution disabled. Persistent installation must not be upgraded before disposable validation and an independently verified backup.
 
 ## Quick start
 
@@ -391,3 +391,5 @@ Latest M2.3: owner TargetReportUI passed 5 focused checks. Trusted launch manife
 Latest M2.3: owner TargetLaunch passed 4 checks / 27 pytest. Manifest-driven controlled provisioning and reusable browser worker implemented, 6 new local tests passed. TargetProvision expected 6 focused checks / 6 pytest plus actual Chromium/native topology. General production launcher and actual external target still disabled. Schema unchanged; see docs/PROGRESS.md.
 
 Latest M2.3: owner TargetProvision accepted (6 checks / 6 pytest, 44.12s). Trusted host terminal control now makes the controlled broker wait for verified browser exit rather than a fixed request count. 14 local tests passed; new TargetLifecycle gate (7 checks / 38 pytest expected) pending. General connector, whole-run cancellation/recovery and public execution remain disabled. See docs/PROGRESS.md.
+
+Latest M2 batch: previous TargetLifecycle accepted (7 checks / 38 pytest, 46.09s). Controlled cancellation/recovery, shared roles, schema-14 manifest binding, offline contract preview and report comparison implemented. 54 local module tests passed; consolidated native gate pending: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite TargetLifecycleBatch -Port 18084` in QAForge-durable-validation. Expected 30 checks / 80 pytest. M2 is not complete; see docs/PROGRESS.md.
