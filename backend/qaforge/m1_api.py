@@ -430,6 +430,27 @@ def revoke_target(project_id: UUID, environment_id: UUID, target_id: UUID, body:
                             body.policy_sha256, approve=False)
 
 
+@app.post("/api/v1/projects/{project_id}/environments/{environment_id}/api-json-jobs",
+          status_code=202, dependencies=[Depends(authorize)])
+def start_api_json_job(project_id: UUID, environment_id: UUID, body: LibraryReplay,
+                       idempotency_key: UUID = Header(alias="Idempotency-Key")):
+    require_environment_filter(project_id, environment_id)
+    try:
+        return jobs.enqueue_api(idempotency_key, body.mode, project_id, environment_id)
+    except jobs.Conflict as exc:
+        raise HTTPException(409, detail=str(exc)) from exc
+    except ValueError:
+        raise HTTPException(422, detail="Invalid fixed API job") from None
+
+
+@app.get("/api/v1/projects/{project_id}/environments/{environment_id}/api-json-jobs",
+         dependencies=[Depends(authorize)])
+def api_json_jobs(project_id: UUID, environment_id: UUID):
+    require_environment_filter(project_id, environment_id)
+    return {"project_id": project_id, "environment_id": environment_id,
+            "items": jobs.list_api_jobs(project_id, environment_id)}
+
+
 @app.post("/api/v1/jobs", status_code=202, dependencies=[Depends(authorize)])
 def start_job(body: StartJob, idempotency_key: UUID = Header(alias="Idempotency-Key")):
     try:

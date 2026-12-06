@@ -92,6 +92,12 @@ try {
         return $items.Count
     }
     try {
+        if ($job.job_kind -ceq 'api_json') {
+            if ($job.mode -cnotin @('clean','defective') -or $job.api_contract_sha256 -cnotmatch '^[a-f0-9]{64}$' -or
+                $null -ne $job.replay_plan -or $job.max_actions -ne 3 -or $job.max_states -ne 1 -or
+                $job.max_requests -ne 3 -or $job.seconds -ne 5) { throw 'Invalid fixed API job claim' }
+            $workerArgs = @('create','--name',$container,'--init','--network','none','--cap-drop','ALL','--security-opt','no-new-privileges','--pids-limit','64','--memory','256m','--pull','never','-e','PYTHONPATH=/app/backend',$WorkerImage,'python','-m','qaforge.api_json_job','--mode',[string]$job.mode,'--contract-sha256',[string]$job.api_contract_sha256,'--output','/tmp/export/report.json')
+        } elseif ($job.job_kind -ceq 'browser') {
         $workerArgs = @('create','--name',$container,'--init','--network','none','--cap-drop','ALL','--security-opt','no-new-privileges','--pids-limit','256','--memory','2g','--shm-size','512m','--pull','never','-e','PYTHONPATH=/app/backend',$WorkerImage,'python','-m','qaforge.supervisor','--output','/tmp/export/report.json','--seconds',[string]$job.seconds,'--max-actions',[string]$job.max_actions,'--max-states',[string]$job.max_states,'--max-requests',[string]$job.max_requests,'--activity')
         if ($job.scope_version -eq 'http-demo-form-v1' -and ($null -eq $job.replay_plan -or $job.replay_plan.kind -ceq 'form')) { $workerArgs += '--forms' }
         elseif ($job.scope_version -cnotin @('http-demo-v1','http-demo-form-v1')) { throw 'Unsupported fixture scope' }
@@ -106,6 +112,7 @@ try {
                 $workerArgs += @('--replay-step', [string]$step)
             }
         }
+        } else { throw 'Unknown dispatcher job kind' }
         # Creation is inert. A lost host cannot later launch a container by name:
         # start is a separate command addressing only the immutable Docker ID.
         $createdId = & docker.exe @workerArgs
@@ -132,9 +139,11 @@ try {
             $info = & docker.exe inspect --format '{{json .State}}' $container
             if ($LASTEXITCODE -ne 0) { throw "Container inspection failed" }
             $info = $info | ConvertFrom-Json
-            $activityCount = Sync-Activity $activityCount (-not $info.Running -and $info.ExitCode -eq 0)
+            if ($job.job_kind -ceq 'browser') {
+                $activityCount = Sync-Activity $activityCount (-not $info.Running -and $info.ExitCode -eq 0)
+            }
             if (-not $info.Running) {
-                if ($info.ExitCode -in @(0,2)) {
+                if ($info.ExitCode -eq 0 -or ($job.job_kind -ceq 'browser' -and $info.ExitCode -eq 2)) {
                     New-Item -ItemType Directory -Path $folder -Force | Out-Null
                     & docker.exe cp "$($container):/tmp/export/." $folder
                     if ($LASTEXITCODE -ne 0) { throw "Report export failed" }
@@ -167,7 +176,7 @@ try {
             if ($null -ne $report) {
                 $final = Invoke-RestMethod -Uri "$base/jobs/$id" -Headers $headers -TimeoutSec 5
                 # Only full exploration jobs have a fixture_runs row and PNG bundle.
-                if ($final.status -eq 'completed' -and $null -eq $job.replay_plan -and $null -eq $final.source_run_id) {
+                if ($final.status -eq 'completed' -and $job.job_kind -ceq 'browser' -and $null -eq $job.replay_plan -and $null -eq $final.source_run_id) {
                     try { & ./scripts/Import-M1Evidence.ps1 -Project $Project -RunId $id -Folder $folder }
                     catch { Write-Warning "Report saved, evidence import failed; local PNG files retained at $folder" }
                 }

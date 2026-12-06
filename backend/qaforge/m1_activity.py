@@ -19,9 +19,9 @@ def ingest(job_id, token, items):
     with store.connect() as conn:
         jobs._lock(conn)
         jobs._expire(conn)
-        row = conn.execute("SELECT status,lease_token,max_actions,replay_plan, (SELECT scope_version FROM fixture_projects WHERE id=fixture_jobs.project_id) AS scope_version FROM fixture_jobs WHERE id=%s",
+        row = conn.execute("SELECT status,lease_token,max_actions,replay_plan,job_kind, (SELECT scope_version FROM fixture_projects WHERE id=fixture_jobs.project_id) AS scope_version FROM fixture_jobs WHERE id=%s",
                            (job_id,)).fetchone()
-        if not row or row["status"] not in {"running","cancelling"} or row["lease_token"] != token:
+        if not row or row["job_kind"] != "browser" or row["status"] not in {"running","cancelling"} or row["lease_token"] != token:
             raise ValueError("Stale activity lease")
         existing = conn.execute(
             "SELECT sequence,payload FROM fixture_job_activity WHERE job_id=%s ORDER BY sequence",

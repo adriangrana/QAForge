@@ -16,11 +16,12 @@ from .semantic import SEMANTIC_VERSION
 from .frontier import validate_worker_frontier
 from .observation_policy import validate_completed_envelope
 from .budgets import normalize, DEFAULTS
+from . import api_json_job
 from .project_policy import DEFAULT_PROJECT, SCOPES, FORM_SCOPE
 
 LEASE_SECONDS = 120
 LOCK = 716392
-PUBLIC = "id, mode, status, created_at, updated_at, failure_code, source_run_id, source_state_id, replay_result, max_actions, max_states, max_requests, seconds, project_id, environment_id, frontier"
+PUBLIC = "id, mode, status, created_at, updated_at, failure_code, source_run_id, source_state_id, replay_result, max_actions, max_states, max_requests, seconds, project_id, environment_id, frontier, job_kind, api_contract_sha256, api_result, api_result_sha256"
 
 
 class Conflict(ValueError):
@@ -74,11 +75,28 @@ def enqueue(key: UUID, mode: str, *, source_run_id: UUID | None = None, source_s
                                budget=budget, project_id=project_id, environment_id=environment_id)
 
 
+def enqueue_api(key, mode, project_id, environment_id):
+    if not key.int or project_id is None or environment_id is None:
+        raise ValueError("Explicit scoped API job identity required")
+    with store.connect() as conn:
+        _lock(conn)
+        _expire(conn)
+        return _enqueue_locked(conn, key, mode, project_id=project_id, environment_id=environment_id,
+                               job_kind="api_json")
+
+
 def _enqueue_locked(conn, key, mode, *, source_run_id=None, source_state_id=None, budget=None,
-                    project_id=None, environment_id=None):
+                    project_id=None, environment_id=None, job_kind="browser"):
     """Caller owns queue advisory lock and transaction; no independent commit."""
     if mode not in {"clean", "defective"}:
         raise ValueError("Invalid fixture mode")
+    if job_kind not in ("browser", "api_json"):
+        raise ValueError("Unknown job kind")
+    contract_digest = None
+    if job_kind == "api_json":
+        if source_run_id is not None or source_state_id is not None or budget is not None:
+            raise ValueError("Fixed synthetic API job only")
+        contract_digest = api_json_job.preset_digest()
     plan = None
     if source_run_id is not None:
         source = conn.execute("SELECT report,project_id,environment_id FROM fixture_runs WHERE id=%s", (source_run_id,)).fetchone()
@@ -110,12 +128,18 @@ def _enqueue_locked(conn, key, mode, *, source_run_id=None, source_state_id=None
         raise ValueError("Environment not found or unsupported scope")
     if plan is not None and plan.get("kind") == "form" and environment["scope_version"] != FORM_SCOPE:
         raise ValueError("Form replay outside approved environment scope")
-    budget = normalize({**{k: environment[k] for k in DEFAULTS}, **(budget or {})})
+    if job_kind == "api_json":
+        budget = api_json_job.BUDGET.copy()
+        if any(environment[k] < v for k,v in budget.items()):
+            raise Conflict("Environment budget insufficient for fixed API contract")
+    else:
+        budget = normalize({**{k: environment[k] for k in DEFAULTS}, **(budget or {})})
     existing = conn.execute(
         f"SELECT {PUBLIC} FROM fixture_jobs WHERE idempotency_key=%s", (key,)
     ).fetchone()
     if existing:
-        if (existing["mode"] != mode or existing["source_run_id"] != source_run_id
+        if (existing["job_kind"] != job_kind or existing["api_contract_sha256"] != contract_digest
+                or existing["mode"] != mode or existing["source_run_id"] != source_run_id
                 or existing["source_state_id"] != source_state_id or existing["project_id"] != project_id
                 or existing["environment_id"] != environment_id
                 or any(existing[k] != v for k,v in budget.items())):
@@ -126,10 +150,11 @@ def _enqueue_locked(conn, key, mode, *, source_run_id=None, source_state_id=None
         raise Conflict("Queue full")
     row = conn.execute(
         f"""INSERT INTO fixture_jobs (id,idempotency_key,mode,status,source_run_id,source_state_id,replay_plan,
-            max_actions,max_states,max_requests,seconds,project_id,environment_id)
-            VALUES (%s,%s,%s,'queued',%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING {PUBLIC}""",
+            max_actions,max_states,max_requests,seconds,project_id,environment_id,job_kind,api_contract_sha256)
+            VALUES (%s,%s,%s,'queued',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING {PUBLIC}""",
         (uuid4(), key, mode, source_run_id, source_state_id, Jsonb(plan) if plan is not None else None,
-         budget["max_actions"], budget["max_states"], budget["max_requests"], budget["seconds"], project_id, environment_id),
+         budget["max_actions"], budget["max_states"], budget["max_requests"], budget["seconds"], project_id, environment_id,
+         job_kind, contract_digest),
     ).fetchone()
     _event(conn, row["id"], "queued", "operator_requested")
     return row
@@ -152,6 +177,16 @@ def list_jobs(limit: int, project_id: UUID | None = None, environment_id: UUID |
             f"SELECT {PUBLIC} FROM fixture_jobs WHERE (%s::uuid IS NULL OR project_id=%s) AND (%s::uuid IS NULL OR environment_id=%s) ORDER BY created_at DESC,id DESC LIMIT %s",
             (project_id, project_id, environment_id, environment_id, limit),
         ).fetchall()
+
+
+def list_api_jobs(project_id, environment_id):
+    with store.connect() as conn:
+        _lock(conn)
+        _expire(conn)
+        return conn.execute(
+            f"""SELECT {PUBLIC} FROM fixture_jobs
+                WHERE project_id=%s AND environment_id=%s AND job_kind='api_json'
+                ORDER BY created_at DESC,id DESC LIMIT 50""", (project_id,environment_id)).fetchall()
 
 
 def events(job_id: UUID, after: int):
@@ -193,7 +228,7 @@ def claim():
         ).fetchone():
             return None
         job = conn.execute(
-            "SELECT id,mode,replay_plan,max_actions,max_states,max_requests,seconds,project_id,environment_id, (SELECT scope_version FROM fixture_environments WHERE id=fixture_jobs.environment_id AND project_id=fixture_jobs.project_id) AS scope_version FROM fixture_jobs WHERE status='queued' ORDER BY created_at,id LIMIT 1"
+            "SELECT id,mode,replay_plan,job_kind,api_contract_sha256,max_actions,max_states,max_requests,seconds,project_id,environment_id, (SELECT scope_version FROM fixture_environments WHERE id=fixture_jobs.environment_id AND project_id=fixture_jobs.project_id) AS scope_version FROM fixture_jobs WHERE status='queued' ORDER BY created_at,id LIMIT 1"
         ).fetchone()
         if not job:
             return None
@@ -233,7 +268,7 @@ def finish(job_id: UUID, token: UUID, report: dict | None, *, stopped: bool):
         _lock(conn)
         _expire(conn)
         row = conn.execute(
-            "SELECT status,mode,lease_token,replay_plan,max_actions,max_states,max_requests,seconds,project_id,environment_id FROM fixture_jobs WHERE id=%s", (job_id,)
+            "SELECT status,mode,lease_token,replay_plan,job_kind,api_contract_sha256,max_actions,max_states,max_requests,seconds,project_id,environment_id FROM fixture_jobs WHERE id=%s", (job_id,)
         ).fetchone()
         if not row or row["lease_token"] != token or row["status"] not in {"running","cancelling"}:
             raise Conflict("Stale or unknown lease")
@@ -241,6 +276,21 @@ def finish(job_id: UUID, token: UUID, report: dict | None, *, stopped: bool):
             return _transition(conn, job_id, "cancelled", "worker_stopped")
         if report is None:
             return _transition(conn, job_id, "failed", "worker_failed", "worker_failed")
+        if row["job_kind"] == "api_json":
+            try:
+                result = api_json_job.validate_result(report, row["mode"], row["api_contract_sha256"])
+                digest = api_json_job.result_digest(result)
+            except (ValueError, TypeError):
+                return _transition(conn, job_id, "failed", "invalid_api_report", "invalid_api_report")
+            completed = conn.execute(
+                f"""UPDATE fixture_jobs SET status='completed', updated_at=clock_timestamp(),
+                    lease_token=NULL,lease_until=NULL,api_result=%s,api_result_sha256=%s
+                    WHERE id=%s RETURNING {PUBLIC}""",
+                (Jsonb(result), digest, job_id)).fetchone()
+            _event(conn, job_id, "completed", "api_contract_committed")
+            return completed
+        if row["job_kind"] != "browser":
+            raise ValueError("Unknown job kind")
         supervisor, worker = report.get("supervisor"), report.get("worker")
         if not isinstance(supervisor, dict):
             raise ValueError("Invalid supervisor report")
