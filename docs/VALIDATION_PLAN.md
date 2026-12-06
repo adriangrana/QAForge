@@ -90,3 +90,6 @@ Owner TargetFirewall passed 17 pytest / 2 checks in 17.56s, native counters acce
 
 
 TargetConnector owner reported 61 pytest / 1 check in 5.91s, exact HEAD not printed. New TargetTopology expected 3 script checks / 1 Chromium pytest plus native connector, upstream, broker and kernel assertions; not executed by agent. Disposable internal networks only, no public DNS/traffic, no repeat backup or readiness required for this focused increment. Full acceptance still pending.
+
+
+Owner TargetTopology passed 3 checks / 1 Chromium pytest in 45.45s, actual kernel accept=16/drop=3. Schema-13 observation normalizer 20 local cases passed in 0.06s. TargetReports expected 7 checks / 21 pytest: fresh schema, actual controlled Chromium result, trusted import, conflict and project scoping, nonempty archive verification and service restart. Pending Docker run. Historical migration and shared backup regression updated but not included in this focused gate. No production external acceptance.

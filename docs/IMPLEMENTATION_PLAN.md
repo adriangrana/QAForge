@@ -159,3 +159,6 @@ M2.3 owner TargetFirewall passed 17 pytest / 2 checks with actual kernel accept/
 
 
 M2.3 TargetConnector owner acceptance passed 61 pytest / 1 check. Combined TargetTopology fixture prepared; next verify one complete kernel-restricted split run before production provisioning, authorized real target and report/UI integration. No schema or live execution change.
+
+
+M2.3 TargetTopology owner passed 3 checks / 1 Chromium pytest, actual kernel counters 16 accepted / 3 denied. Schema-13 controlled observation report persistence and scoped read API implemented, 20 pure tests passed. TargetReports expects 7 checks / 21 pytest, pending. Next dashboard view, production launch and authorized real target.

@@ -144,3 +144,6 @@ Owner kernel firewall gate passed in disposable internal network. New immutable 
 
 
 TargetConnector owner gate passed 61 pytest. New combined topology installs native policy before starting connector, checks zero capabilities and denied canary, separates DB/browser/connector mounts and server key, verifies actual cross-container TLS with fixture certificate. Test-only private mapping and synthetic hosts are never a production path. No public traffic or production launcher; combined gate unexecuted.
+
+
+Static reports must be minimized and structurally validated against trusted scope, session and consumed-attempt count. No raw document, unapproved path, arbitrary attribute or confirmed-finding label. Structural validation alone is not proof of authenticity; only trusted supervisor imports its own isolated browser result. No HTTP write endpoint, source kind controlled_fixture only, idempotent insert and project/environment scoped read. New DB and API gate pending.

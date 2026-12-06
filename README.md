@@ -377,3 +377,6 @@ Latest M2.3: owner TargetFirewall passed actual kernel control. New private per-
 
 
 Latest M2.3: owner TargetConnector passed 61 pytest. Combined TargetTopology harness prepared (3 checks / 1 Chromium pytest expected plus native process and firewall assertions), not yet executed. No new migration or production external execution. See docs/PROGRESS.md.
+
+
+Latest M2.3: owner combined TargetTopology passed. Schema-13 controlled observation report persistence and scoped read API implemented, 20 local pure tests passed. TargetReports pending (7 checks / 21 pytest expected). No dashboard live-run activation or persistent migration. See docs/PROGRESS.md.

@@ -82,3 +82,6 @@ Before external connection, separately review the concrete public IPv4 destinati
 
 
 External connector must receive only exact committed reservation ordinal, reviewed numeric IP and exact allowed path over private session-specific IPC. Derive hostname/GET/443 from trusted immutable plan; deny replay, mismatched plan and malformed frames. No DNS, DB, browser access or direct fallback. Never restart connector in same session. Independently enforce OS egress and hard deadline before live use.
+
+
+Persist one minimized static observation report per completed session, enforce approved path graph and bounded BFS/attempt accounting, maintain source provenance and immutable digest/idempotency. Expose read-only scoped list/detail; do not infer confirmed defects or completeness. No raw content or public upload. Controlled fixture reports must be distinguished from actual live reports.

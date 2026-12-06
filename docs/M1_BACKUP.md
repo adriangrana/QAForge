@@ -89,3 +89,6 @@ Schema 12 on feature/m2-durable-admission adds target_read_sessions as tenth tab
 
 
 Owner schema-12 disposable restore acceptance passed at a622d2a: 27 checks, 220 pytest, all ten table fingerprints matched, session ledger retained after restart. New static pipeline does not change schema. Persistent backup and upgrade still require explicit owner evidence; do not downgrade a migrated volume.
+
+
+Schema 13 development adds target_static_reports as eleventh table, backup manifest qaforge-m2-backup-v5 and verification qaforge-m2-backup-verification-v5, backwards verifier support 9–12. Nonempty actual observation archive gate pending; history migration and shared backup regression pending. No persistent upgrade approved.
