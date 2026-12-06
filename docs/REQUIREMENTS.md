@@ -104,3 +104,7 @@ Controlled cancellation must prevent further reservations and success reports an
 ### M2.5 first test library slice
 
 Saved tests must retain source report identity, source scope and canonical replay-plan digest. Only confirmed replayable cases are eligible. Explicit save, individual export and bounded replay are supported; no claim of general regression suites or external test support.
+
+### M2.5 suite increment
+
+A suite groups 1–10 distinct saved tests from a single environment, has immutable ordered membership and explicitly selected fixture mode. Launch all or none under queue capacity and scoped provenance. History must report actual individual results; incomplete outcomes are not passes. Native acceptance pending.

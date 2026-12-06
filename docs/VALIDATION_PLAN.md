@@ -116,3 +116,9 @@ Command: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test
 Actual local CPython 3.13.5 execution: PYTHONPATH=backend python -m pytest -q -p no:cacheprovider backend/tests/test_test_library_model.py -> 16 passed in 0.06s. Both locally reconstructed files matched committed Git blobs 9349e44115a2dd9e9f74735d02b08c9b209632d3 and 84f15563f02dc56d9bb804e7049e0b3f711d11bf. These pure tests use explicit stub planners; native exporter, DB, frontend, actual replay and migration/backup gates remain unexecuted locally. Docker and PowerShell unavailable; repository direct clone unavailable, connector commits used.
 
 Command: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite TestLibrary -Port 18084`. Expected 13 checks / 17 pytest. Native save and export, scope refusal, clean and defective replay, historical migration, nonempty backup and API recreation. No full M2 acceptance claim.
+
+### TestSuites focused validation (pending)
+
+Local pure tests actually executed in a reconstructed isolated directory: PYTHONPATH=backend python -m pytest -q -p no:cacheprovider backend/tests/test_suite_model.py -> 23 passed in 0.09s. git hash-object matched committed blobs 10feee703f4b69c957da298e0a38cbade80b9f0f and 478f37f05e6bda9c75058a578d92842bcebead0a. No Docker or PowerShell executable in the local environment; frontend build, PostgreSQL and real dispatcher gate remain pending.
+
+Command: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite TestSuites -Port 18084`. Expected 13 script checks / 24 pytest. Real saved cases, responsive UI, scope refusal, global queue rollback, group idempotency, three real member replays and one queued member cancellation, schema-15 saved case migration, nonempty schema-16 backup restore, API recreation.

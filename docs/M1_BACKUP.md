@@ -103,3 +103,7 @@ Migration 014 adds nullable launch_manifest_sha256 to existing target_read_sessi
 ### Schema 15 development checkpoint
 
 Migration 015 adds fixture_saved_tests as the twelfth table with scoped source FK. Backup manifest qaforge-m2-backup-v7, verification qaforge-m2-backup-verification-v7, backwards verifier support schemas 9–14. Owner schema-14 batch backup/migration accepted; schema-15 nonempty backup/migration remains pending. No persistent upgrade approved.
+
+### Schema 16 development checkpoint
+
+Migration 016 adds fixture_test_suites, fixture_suite_members, fixture_suite_runs and fixture_suite_run_jobs; sixteen fingerprinted tables, backup-v8 and verification-v8, backwards support schemas 9–15. Native migration preserves a real schema-15 saved test and creates empty suite tables; native backup gate restores nonempty suites and linked jobs. Owner schema-15 TestLibrary acceptance passed; schema-16 native gate pending. No persistent upgrade approved.

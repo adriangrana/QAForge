@@ -520,3 +520,11 @@ Owner reported TargetLifecycleBatch PASS on Windows/Docker: 78 pytest in 0.82s, 
 Actual local CPython 3.13.5 execution: PYTHONPATH=backend python -m pytest -q -p no:cacheprovider backend/tests/test_test_library_model.py -> 16 passed in 0.06s. Both locally reconstructed files matched committed Git blobs 9349e44115a2dd9e9f74735d02b08c9b209632d3 and 84f15563f02dc56d9bb804e7049e0b3f711d11bf. These pure tests use explicit stub planners; native exporter, DB, frontend, actual replay and migration/backup gates remain unexecuted locally. Docker and PowerShell unavailable; repository direct clone unavailable, connector commits used.
 
 Next: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite TestLibrary -Port 18084` from the disposable worktree. Expected 13 checks / 17 pytest. Keep persistent installation untouched.
+
+### TestLibrary owner acceptance and next suite gate
+
+Owner reported TestLibrary PASS: 13 script checks in 79.39s after frontend scope-key fix 59ee197. Full output, exact HEAD and separate pytest timings not supplied; this accepts the focused gate, not full M1/M2. Its script covers real navigation/form replays, export, UI, scope, schema-15 migration and nonempty restore.
+
+Local pure tests actually executed in a reconstructed isolated directory: PYTHONPATH=backend python -m pytest -q -p no:cacheprovider backend/tests/test_suite_model.py -> 23 passed in 0.09s. git hash-object matched committed blobs 10feee703f4b69c957da298e0a38cbade80b9f0f and 478f37f05e6bda9c75058a578d92842bcebead0a. No Docker or PowerShell executable in the local environment; frontend build, PostgreSQL and real dispatcher gate remain pending.
+
+Next: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite TestSuites -Port 18084` in disposable validation worktree. Expected 13 checks / 24 pytest; not full M2 acceptance.

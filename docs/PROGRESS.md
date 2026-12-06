@@ -765,6 +765,24 @@ Expected 13 script checks, 16 unit pytest and 1 native Chromium UI pytest. Genui
 
 Owner reported Docker API frontend build stopped at TypeScript TS2304 (`main.tsx:377`, `scopeKey` unavailable in Dashboard). No library acceptance checks ran. Corrected the component key to use Dashboard's existing projectId/environmentId directly, preserving scope remount behavior. No schema or runtime policy change. Re-run only TestLibrary; native compilation and acceptance remain pending.
 
+## M2.5 TestLibrary accepted; Test suites increment — 2026-12-06
+
+Owner reported TestLibrary PASS: 13 script checks in 79.39s after frontend scope-key fix 59ee197. Full output, exact HEAD and separate pytest timings not supplied; this accepts the focused gate, not full M1/M2. Its script covers real navigation/form replays, export, UI, scope, schema-15 migration and nonempty restore.
+
+M2.5 immutable Test suites: ordered 1–10 saved test IDs per suite, up to 20 suites per environment, explicit clean/defective fixture mode, scoped composite FKs for membership and job identity. A suite launch is a single transaction under the existing queue advisory lock, using the existing validated enqueue implementation and rechecking saved provenance. Queue capacity and any invalid member abort the entire group. Retried create/launch keys preserve exact identities. Group history presents each job and aggregates actual replay evidence as queued/in_progress/terminal with not_observed/reproduced/incomplete outcome. Failed/cancelled/inconclusive members prevent an all-clear. No new external action authority, custom scripts, suite editing/deletion, suite-wide cancel, scheduling or build identity.
+
+Commits 56f119d (schema 16 and atomic queue/backend), ef978c2 (UI and pure suite model tests), 03d05ea (reference-host acceptance and migration/backup compatibility).
+
+Local pure tests actually executed in a reconstructed isolated directory: PYTHONPATH=backend python -m pytest -q -p no:cacheprovider backend/tests/test_suite_model.py -> 23 passed in 0.09s. git hash-object matched committed blobs 10feee703f4b69c957da298e0a38cbade80b9f0f and 478f37f05e6bda9c75058a578d92842bcebead0a. No Docker or PowerShell executable in the local environment; frontend build, PostgreSQL and real dispatcher gate remain pending.
+
+Next focused gate, disposable validation worktree only:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite TestSuites -Port 18084
+```
+
+Expected 13 script checks (3 setup/source + 10 suite checks) / 24 pytest (23 pure and 1 native API/Chromium case). Includes queue capacity rollback with 19 unclaimed jobs, invalid/foreign membership refusal, idempotent suite and run creation, real two-member clean replay, partial cancellation with reproduced member, migration of a genuine schema-15 saved test, backup-v8 restore and API recreation. Do not upgrade persistent workspace. General M2.3 launcher/public egress, M2.4 auth/SPA, build-aware regression history, complete API testing remain pending.
+
 # Handoff template (append at each functional checkpoint)
 
 - Date, local commit, milestone and status:

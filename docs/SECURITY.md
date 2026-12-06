@@ -166,3 +166,7 @@ Private Unix socket lifecycle, host terminal decisions and exact controlled cont
 ### Saved test provenance
 
 Schema 15 adds a composite source-scope foreign key and two SHA-256 bindings. Every saved case export/replay reconstructs and checks the original trusted fixture plan. No arbitrary scripts, credentials, or external scope. Existing queue and dispatcher isolation still apply. Library limits 100 saved cases/environment and 50 recent discovery reports; no edit/delete in this slice. Native scope/idempotency acceptance pending.
+
+### M2.5 suite boundaries
+
+Composite FKs and trusted source validation prevent cross-environment group membership and execution-job substitution. Atomic queue launch preserves existing capacity, budgets and isolation. No automatic retries or new external permission. Existing job cancellation remains available; suite-wide cancellation not implemented. Reference-host atomic rollback and restoration tests pending.
