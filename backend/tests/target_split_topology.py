@@ -42,7 +42,7 @@ def no_credentials():
     assert "QAFORGE_API_TOKEN" not in os.environ
 
 
-def upstream():
+def upstream(clean=False):
     from target_firewall_control import assert_unprivileged
     assert_unprivileged()
     no_credentials()
@@ -55,7 +55,7 @@ def upstream():
         listener.listen(2)
         listener.settimeout(80)
         print("Split TLS upstream ready", flush=True)
-        for path, status, body in (("/", b"200 OK", HOME), ("/catalog", b"404 Not Found", CATALOG)):
+        for path, status, body in (("/", b"200 OK", HOME), ("/catalog", b"200 OK" if clean else b"404 Not Found", CATALOG)):
             peer, _ = listener.accept()
             with peer:
                 peer.settimeout(5)
@@ -200,8 +200,8 @@ def broker(intent, binding, manifest=None, expected_terminal='completed'):
 
 def main():
     args = sys.argv[1:]
-    if args == ["upstream"]:
-        upstream()
+    if args in (["upstream"], ["upstream-clean"]):
+        upstream(clean=args == ["upstream-clean"])
     elif len(args) == 8 and args[0] == "connector":
         intent, binding = identities(args[1:6])
         outcome = run_bounded(connector_worker, (intent,binding,args[6],args[7]), seconds=45)

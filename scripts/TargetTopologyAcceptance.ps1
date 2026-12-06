@@ -15,11 +15,12 @@ function Wait-QAForgeSplitExit {
 
 # Disposable integrated split connector gate; never a production launcher.
 function Invoke-QAForgeTargetTopologyAcceptance {
-    param([string]$Project,[string]$Root,[string]$WorkerImage,[string]$Base,[hashtable]$Headers,[guid]$ProjectId,[switch]$PersistReport,[switch]$VerifyDashboard,[switch]$ManifestRun,[switch]$CancelRun,[switch]$RecoveryRun)
+    param([string]$Project,[string]$Root,[string]$WorkerImage,[string]$Base,[hashtable]$Headers,[guid]$ProjectId,[switch]$PersistReport,[switch]$VerifyDashboard,[switch]$ManifestRun,[switch]$CancelRun,[switch]$RecoveryRun,[switch]$ComparisonRun)
     if ($Project -cnotmatch '^qaforge-m1-(test|focus)-[a-f0-9]{8}$') { throw 'Split topology requires a disposable project' }
     if ($VerifyDashboard -and -not $PersistReport) { throw 'Dashboard gate requires real persisted observations' }
     $abnormalRun = $CancelRun -or $RecoveryRun
     if ($CancelRun -and $RecoveryRun) { throw 'Choose exactly one abnormal lifecycle gate' }
+    if ($ComparisonRun -and (-not $ManifestRun -or -not $PersistReport -or $abnormalRun)) { throw 'Comparison requires completed manifest observation' }
     if ($abnormalRun -and (-not $ManifestRun -or $PersistReport -or $VerifyDashboard)) { throw 'Abnormal lifecycle requires isolated manifest mode without report import' }
     if ($ManifestRun -and (-not $abnormalRun -and (-not $PersistReport -or $VerifyDashboard))) { throw 'Manifest gate requires report persistence without unrelated UI/backup checks' }
     . ./scripts/TargetRecovery.ps1
@@ -92,7 +93,8 @@ function Invoke-QAForgeTargetTopologyAcceptance {
             if ($LASTEXITCODE -ne 0) { throw 'Manifest preflight denied' }
             Check $true "same canonical launch manifest staged once with verified digest and readonly mounts"
         }
-        $server = ((Docker run -d --name "$Project-split-upstream" @common --network $net --sysctl net.ipv4.ip_unprivileged_port_start=0 --mount "$($mounts.cert),readonly" $WorkerImage python $fixture upstream) -join '').Trim()
+        $upstreamRole = if ($ComparisonRun) { 'upstream-clean' } else { 'upstream' }
+        $server = ((Docker run -d --name "$Project-split-upstream" @common --network $net --sysctl net.ipv4.ip_unprivileged_port_start=0 --mount "$($mounts.cert),readonly" $WorkerImage python $fixture $upstreamRole) -join '').Trim()
         if ($server -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid upstream identity' }; $ids += $server
         $canary = ((Docker run -d --name "$Project-split-canary" @common --network $net --sysctl net.ipv4.ip_unprivileged_port_start=0 $WorkerImage python $control serve) -join '').Trim()
         if ($canary -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid canary identity' }; $ids += $canary
@@ -248,10 +250,12 @@ function Invoke-QAForgeTargetTopologyAcceptance {
             $again = Invoke-RestMethod -Uri "$reportBase/$sessionId" -Headers $Headers -TimeoutSec 10
             $list = Invoke-RestMethod -Uri $reportBase -Headers $Headers -TimeoutSec 10
             $states = @($first.report.states)
+            $catalogStatus = if ($ComparisonRun) { 200 } else { 404 }
+            $reportCount = if ($ComparisonRun) { 2 } else { 1 }
             if ($first.source_kind -ne 'controlled_fixture' -or $first.report.classification -ne 'observations_only' -or
                 $first.report.requests_used -ne 2 -or $states.Count -ne 2 -or $states[0].path -ne '/' -or $states[0].http_status -ne 200 -or
-                $states[1].path -ne '/catalog' -or $states[1].http_status -ne 404 -or
-                $first.report_sha256 -cne $again.report_sha256 -or $first.imported_at -ne $again.imported_at -or @($list.items).Count -ne 1 -or
+                $states[1].path -ne '/catalog' -or $states[1].http_status -ne $catalogStatus -or
+                $first.report_sha256 -cne $again.report_sha256 -or $first.imported_at -ne $again.imported_at -or @($list.items).Count -ne $reportCount -or
                 $list.items[0].session_id -ne $sessionId) { throw 'Persisted observation contract mismatch' }
             $changed = $payload | ConvertFrom-Json
             $changed.states[1].http_status = 500
@@ -263,8 +267,13 @@ function Invoke-QAForgeTargetTopologyAcceptance {
                 $conflictCode = $LASTEXITCODE
             } finally { $ErrorActionPreference = 'Stop' }
             if ($conflictCode -eq 0) { throw 'Changed report unexpectedly accepted' }
-            $other = @{Authorization=$Headers.Authorization; 'Idempotency-Key'=[guid]::NewGuid().ToString()}
-            $otherProject = Invoke-RestMethod -Method Post -Uri "$Base/projects" -Headers $other -ContentType 'application/json' -Body '{"name":"Report isolation control"}' -TimeoutSec 10
+            if ($ComparisonRun) {
+                $otherProject = @((Invoke-RestMethod -Uri "$Base/projects" -Headers $Headers -TimeoutSec 10).items | Where-Object { $_.name -ceq 'Report isolation control' })[0]
+                if (-not $otherProject) { throw 'Comparison isolation control project missing' }
+            } else {
+                $other = @{Authorization=$Headers.Authorization; 'Idempotency-Key'=[guid]::NewGuid().ToString()}
+                $otherProject = Invoke-RestMethod -Method Post -Uri "$Base/projects" -Headers $other -ContentType 'application/json' -Body '{"name":"Report isolation control"}' -TimeoutSec 10
+            }
             $otherBase = "$Base/projects/$($otherProject.id)/environments/$($otherProject.id)/static-reports"
             if (@((Invoke-RestMethod -Uri $otherBase -Headers $Headers -TimeoutSec 10).items).Count -ne 0) { throw 'Report leaked to other project' }
             $missing = $false

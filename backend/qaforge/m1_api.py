@@ -141,6 +141,19 @@ def static_reports(project_id: UUID, environment_id: UUID, limit: int = Query(de
     return {"items": target_reports.list_reports(project_id, environment_id, limit)}
 
 
+@app.get("/api/v1/projects/{project_id}/environments/{environment_id}/static-reports/compare",
+         dependencies=[Depends(authorize)])
+def static_report_comparison(project_id: UUID, environment_id: UUID, baseline_id: UUID, candidate_id: UUID):
+    require_environment_filter(project_id, environment_id)
+    try:
+        result = target_reports.compare_saved_reports(project_id, environment_id, baseline_id, candidate_id)
+    except ValueError:
+        raise HTTPException(409, detail="Static reports are not comparable") from None
+    if result is None:
+        raise HTTPException(404, detail="Static report not found")
+    return result
+
+
 @app.get("/api/v1/projects/{project_id}/environments/{environment_id}/static-reports/{session_id}",
          dependencies=[Depends(authorize)])
 def static_report(project_id: UUID, environment_id: UUID, session_id: UUID):

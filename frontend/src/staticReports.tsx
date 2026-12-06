@@ -69,6 +69,65 @@ function ObservationDetail({token,base,summary}:{token:string;base:string;summar
   </div>;
 }
 
+
+type Comparison = {
+  schema:"static-comparison-v1"; classification:"comparison_only"; source_kind:"controlled_fixture";
+  project_id:string; environment_id:string; origin:string;
+  baseline:{session_id:string;report_sha256:string;stop_reason:StopReason;requests_used:number};
+  candidate:{session_id:string;report_sha256:string;stop_reason:StopReason;requests_used:number};
+  status_changes:number; incomparable_pages:number; link_changes:number;
+  pages:{path:string;baseline:Observation|null;candidate:Observation|null;
+    status_comparison:"same_status"|"status_changed"|"not_comparable";
+    links_comparable:boolean;baseline_only_links:string[];candidate_only_links:string[]}[];
+};
+const comparisonLabels={same_status:"Same HTTP status",status_changed:"HTTP status changed",not_comparable:"Not comparable"};
+const observedStatus=(value:Observation|null)=>value===null?"Not observed":value.outcome==="unavailable"?"Unavailable":String(value.http_status);
+
+function CompareObservations({token,base,candidate,items}:{token:string;base:string;candidate:Summary;items:Summary[]}){
+  const [baselineId,setBaselineId]=useState(""),[result,setResult]=useState<Comparison|null>(null),[error,setError]=useState("");
+  const baseline=items.find(item=>item.session_id===baselineId);
+  useEffect(()=>{
+    const controller=new AbortController();
+    setResult(null);setError("");
+    if(!baseline)return()=>controller.abort();
+    const query=new URLSearchParams({baseline_id:baseline.session_id,candidate_id:candidate.session_id});
+    read<Comparison>(token,base+"/compare?"+query,controller.signal).then(data=>{
+      if(controller.signal.aborted)return;
+      if(data.schema!=="static-comparison-v1"||data.classification!=="comparison_only"||
+         data.source_kind!=="controlled_fixture"||data.project_id!==candidate.project_id||
+         data.environment_id!==candidate.environment_id||data.origin!==candidate.origin||
+         data.baseline.session_id!==baseline.session_id||data.baseline.report_sha256!==baseline.report_sha256||
+         data.candidate.session_id!==candidate.session_id||data.candidate.report_sha256!==candidate.report_sha256){
+        throw new Error("Unexpected comparison identity");
+      }
+      setResult(data);
+    }).catch(err=>{if(!controller.signal.aborted)setError(message(err));});
+    return()=>controller.abort();
+  },[token,base,baseline,candidate]);
+  const alternatives=items.filter(item=>item.session_id!==candidate.session_id&&item.origin===candidate.origin);
+  const current=result&&result.baseline.session_id===baselineId?result:null;
+  return <section className="panel" data-testid="static-comparison">
+    <h2>Compare observations</h2>
+    <p className="muted">Compare the selected candidate with another saved report from this environment. Identical scope and budgets are required. Changes are observations, not confirmed regressions or fixes.</p>
+    {!alternatives.length?<p>No other report for this origin is available.</p>:<label className="filter-label">Baseline observation report<select aria-label="Baseline observation report" value={baselineId} onChange={event=>{setBaselineId(event.target.value);setResult(null);setError("");}}>
+      <option value="">Choose a baseline</option>{alternatives.map(item=><option key={item.session_id} value={item.session_id}>{timestamp(item.imported_at)} · {item.session_id.slice(0,8)}</option>)}
+    </select></label>}
+    {error?<p role="alert" className="error">{error}</p>:baseline&&!current?<p role="status">Comparing saved observations…</p>:null}
+    {current&&<>
+      <div className="metrics"><div><span>HTTP status changes</span><strong data-testid="static-status-changes">{current.status_changes}</strong></div><div><span>Incomparable pages</span><strong>{current.incomparable_pages}</strong></div><div><span>Observed link differences</span><strong>{current.link_changes}</strong></div></div>
+      <p className="muted">A missing page or truncated link scan is not evidence that a defect or link disappeared.</p>
+      <div className="table-scroll"><table aria-label="Observation comparison"><thead><tr><th>Path</th><th>Baseline</th><th>Candidate</th><th>Comparison</th><th>Observed link differences</th></tr></thead><tbody>
+        {current.pages.map(page=><tr key={page.path}><td className="mono">{page.path}</td><td>{observedStatus(page.baseline)}</td><td>{observedStatus(page.candidate)}</td><td>{comparisonLabels[page.status_comparison]}</td><td>{!page.links_comparable?"Not comparable":<>
+          {page.baseline_only_links.map(link=><div key={"before:"+link}>Baseline only: <span className="mono">{link}</span></div>)}
+          {page.candidate_only_links.map(link=><div key={"after:"+link}>Candidate only: <span className="mono">{link}</span></div>)}
+          {!page.baseline_only_links.length&&!page.candidate_only_links.length?"No observed difference":null}
+        </>}</td></tr>)}
+        {!current.pages.length&&<tr><td colSpan={5}>Neither report contains page observations.</td></tr>}
+      </tbody></table></div>
+    </>}
+  </section>;
+}
+
 export function StaticReports({token,projectId,environmentId}:Props){
   const [items,setItems]=useState<Summary[]|null>(null),[selected,setSelected]=useState(""),[error,setError]=useState(""),[revision,setRevision]=useState(0);
   const base="/api/v1/projects/"+encodeURIComponent(projectId)+"/environments/"+encodeURIComponent(environmentId)+"/static-reports";
@@ -92,5 +151,6 @@ export function StaticReports({token,projectId,environmentId}:Props){
       {error?<p role="alert" className="error">{error}</p>:items===null?<p role="status">Loading static reports…</p>:items.length===0?<p className="empty" data-testid="static-reports-empty">No static observation reports in this environment.</p>:<label className="filter-label">Observation report<select aria-label="Observation report" value={summary?.session_id??""} onChange={event=>setSelected(event.target.value)}>{items.map(item=><option key={item.session_id} value={item.session_id}>{item.origin} · {timestamp(item.imported_at)} · {item.session_id.slice(0,8)}</option>)}</select></label>}
     </div><button onClick={()=>{setItems(null);setSelected("");setError("");setRevision(n=>n+1)}}>Refresh observations</button></section>
     {summary&&!error&&<ObservationDetail key={summary.session_id+"/"+revision} token={token} base={base} summary={summary}/>}
+    {summary&&items&&!error&&<CompareObservations key={summary.session_id+"/"+revision} token={token} base={base} candidate={summary} items={items}/>}
   </div>;
 }

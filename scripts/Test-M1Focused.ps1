@@ -100,7 +100,7 @@ try {
             Check ($formProject.scope.version -eq 'http-demo-form-v1' -and -not $formProject.scope.external_targets) "focused fixture project uses synthetic form scope"
             if ($Suite -in @('TargetProvision','TargetLifecycle','TargetLifecycleBatch')) {
                 if ($Suite -in @('TargetLifecycle','TargetLifecycleBatch')) {
-                    Docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 256m $workerImage python -m pytest -q -p no:cacheprovider backend/tests/test_target_lifecycle.py backend/tests/test_target_static_gateway.py | Tee-Object -FilePath (Join-Path $root 'target-lifecycle-unit.log')
+                    Docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 256m $workerImage python -m pytest -q -p no:cacheprovider backend/tests/test_target_lifecycle.py backend/tests/test_target_static_gateway.py backend/tests/test_target_comparison.py | Tee-Object -FilePath (Join-Path $root 'target-lifecycle-unit.log')
                     Check $true "trusted write-once terminal decisions, socket lifecycle and supervisor accounting"
                 } else {
                     Docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 256m $workerImage python -m pytest -q -p no:cacheprovider backend/tests/test_target_runtime.py | Tee-Object -FilePath (Join-Path $root 'manifest-runtime-unit.log')
@@ -117,6 +117,12 @@ try {
                     New-Item -ItemType Directory -Path $recoveryRoot -Force | Out-Null
                     Invoke-QAForgeTargetTopologyAcceptance -Project $project -Root $recoveryRoot -WorkerImage $workerImage -Base $base -Headers $headers -ProjectId $formProject.id -ManifestRun -RecoveryRun
                     Check $true "interrupted topology fully cleaned before disposable project teardown"
+                    $comparisonRoot = Join-Path $root 'comparison-clean'
+                    New-Item -ItemType Directory -Path $comparisonRoot -Force | Out-Null
+                    Invoke-QAForgeTargetTopologyAcceptance -Project $project -Root $comparisonRoot -WorkerImage $workerImage -Base $base -Headers $headers -ProjectId $formProject.id -PersistReport -ManifestRun -ComparisonRun
+                    $storage = "$($project)_storage"
+                    Docker run --rm --init --network $storage --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m -e QAFORGE_API_TOKEN -e QAFORGE_UI_TEST_URL=http://api:8000 $workerImage python -m pytest -q -p no:cacheprovider backend/tests/static_comparison_ui_acceptance.py | Tee-Object -FilePath (Join-Path $root 'static-comparison-ui.log')
+                    Check $true "actual persisted Chromium reports compared through scoped API and responsive dashboard"
                 }
             } elseif ($Suite -eq 'TargetLaunch') {
                 Docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 256m $workerImage python -m pytest -q -p no:cacheprovider backend/tests/test_target_launch.py | Tee-Object -FilePath (Join-Path $root 'launch-plan-unit.log')

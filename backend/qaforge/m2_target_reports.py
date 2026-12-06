@@ -10,6 +10,7 @@ from . import m2_target_sessions as sessions
 from .target_session import SessionIntent, approved_policy
 from .target_launch import MAX_PLAN_BYTES, decode_plan
 from .target_report import MAX_REPORT_BYTES, normalize_report, report_digest
+from .target_comparison import compare_reports
 
 
 def import_controlled_report(intent, payload, *, start_path, max_pages):
@@ -56,6 +57,22 @@ def get_report(project_id, environment_id, session_id):
                JOIN target_read_policies t ON t.id=s.target_id
                WHERE s.project_id=%s AND s.environment_id=%s AND r.session_id=%s""",
             (project_id, environment_id, session_id)).fetchone()
+
+
+def compare_saved_reports(project_id, environment_id, baseline_id, candidate_id):
+    """Read two exact, scoped persisted observations in one DB transaction."""
+    with store.connect() as conn:
+        rows = conn.execute(
+            """SELECT r.*,s.project_id,s.environment_id,s.policy_sha256,s.max_requests,
+                      s.seconds,s.requests_used,s.close_reason,t.origin,t.paths
+               FROM target_static_reports r JOIN target_read_sessions s ON s.id=r.session_id
+               JOIN target_read_policies t ON t.id=s.target_id
+               WHERE s.project_id=%s AND s.environment_id=%s AND r.session_id IN (%s,%s)""",
+            (project_id, environment_id, baseline_id, candidate_id)).fetchall()
+    by_id = {row["session_id"]: row for row in rows}
+    if baseline_id not in by_id or candidate_id not in by_id:
+        return None
+    return compare_reports(by_id[baseline_id], by_id[candidate_id])
 
 
 def main():
