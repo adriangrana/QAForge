@@ -913,6 +913,24 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused
 
 Expected 1 script check / 75 pytest (30 new, 45 prior). Runtime container --network none, no Compose, DB, migration, backup or Chromium. Schema 19 unchanged. Next increment: a distinct durable JSON launch manifest and controlled split-container acceptance with independent kernel egress and actual committed reservation accounting, exact member execution and minimized observations. Keep persistent installation untouched and public execution disabled. M2 remains incomplete.
 
+## M2.6 ApiTlsTransport accepted; controlled JSON launch and split topology — 2026-12-06
+
+Owner ApiTlsTransport PASS: 75 pytest in 5.68s, one focused script check in 20.42s, artifact qaforge-m1-focus-f753e75f. Exact HEAD not included in the pasted output. This accepts the isolated runtime JSON transport and prior HTML connector regression controls, not the independent firewall topology, durable JSON admission or full M2.
+
+M2.6 controlled JSON launch increment: distinct canonical controlled-json-launch-v1 manifest with preparation/expiry, exact canonical contract, scoped session/approval and egress binding, fixed fixture-only origin/address, budget and contract digest. The JSON connector profile is bound to the complete launch manifest hash, not the untimed probe hash. Trusted preparation/check are nonmutating; atomic fresh JSON claim reuses target_read_sessions.launch_manifest_sha256 and the existing advisory/environment/target/session locks, no schema migration. Dedicated reserve_json/still_valid_json enforce the exact claimed manifest, next canonical contract member and committed ordinal; duplicate/out-of-order requests and revoked/closed sessions fail closed. Existing generic internal ledger functions remain trusted legacy interfaces and are not an untrusted authorization boundary; the JSON harness exclusively uses the dedicated functions. No general launcher or public API added. The batch observes exactly one GET per contract member or fails without a completed batch, returning minimized status/outcome and digests only. The disposable native harness provisions a private internal TLS fixture network and separate DB-only broker, applies nftables before starting the connector, verifies positive canary baseline and blocked canary packets, stages the plan once read-only, executes two real TLS GETs and validates host-observed exit/cleanup and committed reservations. Native PG controls include nonmutating preflight, stale/revoked/duplicate claims, exactly one concurrent claim, live revocation and terminal refusal. JSON observations are retained as a minimized local acceptance artifact only, not imported into target_static_reports; static report ingestion is denied for this JSON manifest. No public traffic, arbitrary target launcher, persistent JSON report catalog, or generalized JSON-specific recovery/host journal yet. Schema 19 unchanged.
+
+Commits 18c8807 (manifest and ordered ledger), 04fbe85 (unit and role harness), e324d87 (disposable native gate), e3b0d00 (native concurrency/revocation controls), 245e746 (API control cleanup path).
+
+Observed locally: Python 3.13.5 py_compile succeeded for target_json_launch.py and m2_target_json_launch.py; exact reconstructed Git blob hashes d879a77ee0fb991b47f7fab609527f8d0f9baf0a and 1b27ec784319efd834fa9198837f59458bf5437b. Full source checkout unavailable (direct GitHub DNS failed); new pytest cases, PostgreSQL, PowerShell and Docker topology have not been executed locally. The previous owner 75 pytest remain accepted for the prior commit. Do not mark this increment accepted until native evidence is received.
+
+Next focused gate:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite ApiJsonLaunch -Port 18084
+```
+
+Expected 8 script checks (2 setup, 1 pytest, 5 topology) and 78 pytest (21 new launch cases, 30 prior JSON connector, 27 static launch). No Chromium execution, schema migration or backup repetition. Native topology uses a disposable database and the internal firewall-test network only. Do not upgrade persistent installation or enable real target execution. Next: persist and validate minimized JSON-specific reports and expose scoped read-only history, then close remaining generalized host/authorization gates. M2 remains incomplete.
+
 # Handoff template (append at each functional checkpoint)
 
 - Date, local commit, milestone and status:
