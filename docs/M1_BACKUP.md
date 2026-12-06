@@ -127,3 +127,7 @@ Schema 19 introduces fixture_api_contracts and nullable fixture_jobs.api_saved_c
 Owner ApiSavedContracts PASS at exact HEAD 229ce33: 58 Python tests in 2.35s and two native Chromium cases in 3.46s and 2.26s; 11 script checks in 303.37s; artifact qaforge-m1-focus-ca5303ff. Native frontend build, canonical save and scoped refusal, queued cancellation, actual saved health contract clean value_mismatch and defective matched (one GET each), built-in clean 3 matched, exact result hashes, schema 9–19 historical migration including built-in API result, nonempty backup-v11 restore and API recreation all verified. Not full M1/M2 acceptance.
 
 No new migration for scalar assertions. Persistent upgrade remains unauthorized pending its own verified backup and explicit approval.
+
+### Schema 20 development checkpoint
+
+Migration 020 introduces target_json_reports, no changes to historical session rows. Nineteen fingerprinted tables, backup-v12 / verification-v12; prior schema mappings preserved. Native schema 19->20 migration, actual report archive restore and API recreation pending. No upgrade of persistent installation approved.

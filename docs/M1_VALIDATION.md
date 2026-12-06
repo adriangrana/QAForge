@@ -592,3 +592,11 @@ Owner ApiTlsTransport PASS: 75 pytest in 5.68s, one focused script check in 20.4
 Observed locally: Python 3.13.5 py_compile succeeded for target_json_launch.py and m2_target_json_launch.py; exact reconstructed Git blob hashes d879a77ee0fb991b47f7fab609527f8d0f9baf0a and 1b27ec784319efd834fa9198837f59458bf5437b. Full source checkout unavailable (direct GitHub DNS failed); new pytest cases, PostgreSQL, PowerShell and Docker topology have not been executed locally. The previous owner 75 pytest remain accepted for the prior commit. Do not mark this increment accepted until native evidence is received.
 
 Next: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite ApiJsonLaunch -Port 18084` in disposable validation worktree. Expected 8 checks / 78 pytest.
+
+### ApiJsonLaunch owner acceptance and next TLS report gate
+
+Owner ApiJsonLaunch PASS at exact HEAD e169143: 78 pytest in 6.17s, eight script checks in 95.24s, artifact qaforge-m1-focus-2464a15a. Actual PostgreSQL preflight, concurrent claim and revocation, exact ordered committed reservations, write-once manifest, two real TLS GETs and SNI, kernel counters 16 accepted / 3 denied, role cleanup, terminal refusal and static import refusal verified. Focused acceptance only, not full M1/M2.
+
+New code and tests were reviewed against the repository. No new pytest, native PostgreSQL, PowerShell, Docker, backup or frontend build was executed locally: direct repository checkout/Docker are unavailable in the current environment. All results for the increment remain pending reference host acceptance; previous 78 pytest accepted only for e169143. No claim of successful schema 20 migration or report persistence yet.
+
+Next: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite ApiTlsReports -Port 18084`. Expected 14 checks / 28 pytest.

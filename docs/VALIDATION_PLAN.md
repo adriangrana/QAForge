@@ -170,3 +170,9 @@ Command: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test
 Observed locally: Python 3.13.5 py_compile succeeded for target_json_launch.py and m2_target_json_launch.py; exact reconstructed Git blob hashes d879a77ee0fb991b47f7fab609527f8d0f9baf0a and 1b27ec784319efd834fa9198837f59458bf5437b. Full source checkout unavailable (direct GitHub DNS failed); new pytest cases, PostgreSQL, PowerShell and Docker topology have not been executed locally. The previous owner 75 pytest remain accepted for the prior commit. Do not mark this increment accepted until native evidence is received.
 
 Command: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite ApiJsonLaunch -Port 18084`. Expected 8 checks / 78 pytest. No schema change. Not full acceptance.
+
+### ApiTlsReports focused validation
+
+New code and tests were reviewed against the repository. No new pytest, native PostgreSQL, PowerShell, Docker, backup or frontend build was executed locally: direct repository checkout/Docker are unavailable in the current environment. All results for the increment remain pending reference host acceptance; previous 78 pytest accepted only for e169143. No claim of successful schema 20 migration or report persistence yet.
+
+Command: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite ApiTlsReports -Port 18084`. Expected 14 checks / 28 pytest. No full milestone claim.

@@ -931,6 +931,24 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused
 
 Expected 8 script checks (2 setup, 1 pytest, 5 topology) and 78 pytest (21 new launch cases, 30 prior JSON connector, 27 static launch). No Chromium execution, schema migration or backup repetition. Native topology uses a disposable database and the internal firewall-test network only. Do not upgrade persistent installation or enable real target execution. Next: persist and validate minimized JSON-specific reports and expose scoped read-only history, then close remaining generalized host/authorization gates. M2 remains incomplete.
 
+## M2.6 ApiJsonLaunch accepted; controlled TLS JSON report history — 2026-12-06
+
+Owner ApiJsonLaunch PASS at exact HEAD e169143: 78 pytest in 6.17s, eight script checks in 95.24s, artifact qaforge-m1-focus-2464a15a. Actual PostgreSQL preflight, concurrent claim and revocation, exact ordered committed reservations, write-once manifest, two real TLS GETs and SNI, kernel counters 16 accepted / 3 denied, role cleanup, terminal refusal and static import refusal verified. Focused acceptance only, not full M1/M2.
+
+M2.6 persistent controlled TLS JSON reports: schema 20 adds separate target_json_reports keyed to the durable session. Only a trusted local importer with an explicit cleanup_verified acknowledgement accepts the exact canonical claimed JSON launch and completed session with all reserved members. Strict report envelope, exact ordered operation identity, legal status/outcome pairs, count consistency, and no extra fields. Exact retries are idempotent and changed reports refused; HTML reports are separate. A bounded private manifest is retained for read-time integrity validation and contains synthetic contract definitions, not upstream response bodies. Authenticated read-only list and detail endpoints are strictly scoped to project/environment, revalidate the canonical manifest, session and contract identities, report shape and digest, and never expose the private manifest. API testing shows recent controlled TLS JSON evidence and matched/mismatched operations. This is structural and provenance validation of trusted host observations, not independent proof of response contents or verified user identity. No external target execution, arbitrary URL launcher, HTTP import endpoint, raw body storage or new network authority. No historical report backfill.
+
+Commits e935482 (schema and read-only API), e4fc5c4 (API testing UI), ada6fe7 (native evidence and archive gate), 61f1148 (migration control), fcebaba (stored report tamper controls).
+
+New code and tests were reviewed against the repository. No new pytest, native PostgreSQL, PowerShell, Docker, backup or frontend build was executed locally: direct repository checkout/Docker are unavailable in the current environment. All results for the increment remain pending reference host acceptance; previous 78 pytest accepted only for e169143. No claim of successful schema 20 migration or report persistence yet.
+
+Next disposable focused gate:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite ApiTlsReports -Port 18084
+```
+
+Expected 14 script checks and 28 pytest (27 report validation cases and one native UI case). Uses one actual controlled JSON split topology, verified host cleanup, exact import retry and conflicts, read-time tamper refusal, scoped API/UI and 1440/1024/390 viewport controls, schema 19->20 with genuine historical policy/session rows, backup-v12 nonempty restore and API recreation. Schema 20 has 19 fingerprinted tables, supports prior archive schemas 9–19. No persistent installation upgrade until independent backup and explicit approval. Next: consolidate trusted host execution lifecycle and its recovery/security gates before any authorized real application pilot. M2 remains incomplete.
+
 # Handoff template (append at each functional checkpoint)
 
 - Date, local commit, milestone and status:
