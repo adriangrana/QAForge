@@ -31,7 +31,8 @@ function ObservationDetail({token,base,summary}:{token:string;base:string;summar
     read<Detail>(token,base+"/"+encodeURIComponent(summary.session_id),controller.signal).then(result=>{
       if(controller.signal.aborted)return;
       if(result.session_id!==summary.session_id||result.project_id!==summary.project_id||
-         result.environment_id!==summary.environment_id||result.report_sha256!==summary.report_sha256||
+         result.environment_id!==summary.environment_id||result.target_id!==summary.target_id||result.origin!==summary.origin||
+         result.report_sha256!==summary.report_sha256||
          result.source_kind!=="controlled_fixture"||result.report.source_kind!=="controlled_fixture"||
          result.report.version!=="static-observations-v1"||result.report.classification!=="observations_only"){
         throw new Error("Unexpected report identity or format");
@@ -39,7 +40,7 @@ function ObservationDetail({token,base,summary}:{token:string;base:string;summar
       setDetail(result);
     }).catch(error=>{if(!controller.signal.aborted)setError(message(error));});
     return()=>controller.abort();
-  },[token,base,summary.session_id,summary.project_id,summary.environment_id,summary.report_sha256,attempt]);
+  },[token,base,summary.session_id,summary.project_id,summary.environment_id,summary.target_id,summary.origin,summary.report_sha256,attempt]);
   if(error)return <section className="panel"><p role="alert" className="error">{error}</p><button onClick={()=>setAttempt(n=>n+1)}>Retry observation report</button></section>;
   if(!detail)return <section className="panel" role="status">Loading observations…</section>;
   const report=detail.report;

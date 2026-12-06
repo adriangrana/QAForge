@@ -162,3 +162,6 @@ M2.3 TargetConnector owner acceptance passed 61 pytest / 1 check. Combined Targe
 
 
 M2.3 TargetTopology owner passed 3 checks / 1 Chromium pytest, actual kernel counters 16 accepted / 3 denied. Schema-13 controlled observation report persistence and scoped read API implemented, 20 pure tests passed. TargetReports expects 7 checks / 21 pytest, pending. Next dashboard view, production launch and authorized real target.
+
+
+M2.3 owner TargetReports passed 7 checks / 21 pytest with actual nonempty schema-13 archive restore. Reports workspace static observations view implemented. TargetReportUI expected 5 checks / 2 Chromium pytest, pending. Next production launch/lifecycle and explicitly authorized external target, still disabled.

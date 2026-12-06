@@ -380,3 +380,6 @@ Latest M2.3: owner TargetConnector passed 61 pytest. Combined TargetTopology har
 
 
 Latest M2.3: owner combined TargetTopology passed. Schema-13 controlled observation report persistence and scoped read API implemented, 20 local pure tests passed. TargetReports pending (7 checks / 21 pytest expected). No dashboard live-run activation or persistent migration. See docs/PROGRESS.md.
+
+
+Latest M2.3: owner TargetReports passed 7 checks / 21 pytest including nonempty schema-13 restore. New Reports workspace static observations view implemented, TargetReportUI (5 checks / 2 Chromium pytest expected) pending. No new migration, persistent change or external activation. See docs/PROGRESS.md.

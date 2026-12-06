@@ -92,3 +92,6 @@ Owner schema-12 disposable restore acceptance passed at a622d2a: 27 checks, 220 
 
 
 Schema 13 development adds target_static_reports as eleventh table, backup manifest qaforge-m2-backup-v5 and verification qaforge-m2-backup-verification-v5, backwards verifier support 9–12. Nonempty actual observation archive gate pending; history migration and shared backup regression pending. No persistent upgrade approved.
+
+
+Owner TargetReports fresh schema-13 nonempty actual controlled observation archive restore verified and original report preserved after API restart. Historical migration and shared backup regression remain pending; no persistent schema-13 upgrade authorized. Dashboard slice unchanged schema.

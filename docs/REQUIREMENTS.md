@@ -85,3 +85,6 @@ External connector must receive only exact committed reservation ordinal, review
 
 
 Persist one minimized static observation report per completed session, enforce approved path graph and bounded BFS/attempt accounting, maintain source provenance and immutable digest/idempotency. Expose read-only scoped list/detail; do not infer confirmed defects or completeness. No raw content or public upload. Controlled fixture reports must be distinguished from actual live reports.
+
+
+Expose stored static observations in a distinct Reports view with exact scoped list/detail, observed pages/statuses, unavailable observations, request count, stop reason, observed links and original report JSON export. Explicitly label controlled provenance and no confirmed defects/coverage. Clear previous scope results and show empty/error states. No new menu destination or external execution activation required for this view.

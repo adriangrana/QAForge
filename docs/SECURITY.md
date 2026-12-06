@@ -147,3 +147,6 @@ TargetConnector owner gate passed 61 pytest. New combined topology installs nati
 
 
 Static reports must be minimized and structurally validated against trusted scope, session and consumed-attempt count. No raw document, unapproved path, arbitrary attribute or confirmed-finding label. Structural validation alone is not proof of authenticity; only trusted supervisor imports its own isolated browser result. No HTTP write endpoint, source kind controlled_fixture only, idempotent insert and project/environment scoped read. New DB and API gate pending.
+
+
+Static observation UI renders text-only persisted report fields and stored digest from same-origin authenticated GET endpoints; no target navigation, external fetch or write action. Validate scoped list and detail identity/source/version/digest, abort prior requests on scope changes. Controlled fixture provenance is explicit, statuses are not confirmed defects. Actual browser scope and network control pending.

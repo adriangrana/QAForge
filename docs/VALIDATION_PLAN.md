@@ -93,3 +93,6 @@ TargetConnector owner reported 61 pytest / 1 check in 5.91s, exact HEAD not prin
 
 
 Owner TargetTopology passed 3 checks / 1 Chromium pytest in 45.45s, actual kernel accept=16/drop=3. Schema-13 observation normalizer 20 local cases passed in 0.06s. TargetReports expected 7 checks / 21 pytest: fresh schema, actual controlled Chromium result, trusted import, conflict and project scoping, nonempty archive verification and service restart. Pending Docker run. Historical migration and shared backup regression updated but not included in this focused gate. No production external acceptance.
+
+
+Owner TargetReports passed 7 checks / 21 pytest in 58.48s, schema-13 nonempty archive restored, source report retained after restart. New TargetReportUI expected 5 checks / 2 Chromium pytest (actual report producer + dashboard reader) and native topology/import controls, no repeated backup. Production build/UI acceptance pending; not executed by agent. Full regression and historical migration pending.

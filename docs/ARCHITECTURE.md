@@ -264,3 +264,6 @@ TargetTopology fixture combines browser network-none, storage-only durable broke
 
 
 Schema 13: isolated static browser produces minimized typed observations; trusted supervisor validates exact BFS prefix, scope, durable attempt budget and completed session before inserting one immutable controlled-fixture report per session. Separate scoped read-only API; no general upload, confirmed-finding classification or live launcher. Combined topology accepted; report persistence gate pending.
+
+
+Schema-13 controlled report persistence accepted by owner. Reports workspace adds a read-only Static observations view alongside existing Fixture reports, using scoped list/detail API and actual target origin; no merge with fixture findings/coverage. Scope-keyed and abortable data requests, JSON export of exact persisted detail, explicit source provenance. UI acceptance pending; no new schema.
