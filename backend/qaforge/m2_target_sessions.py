@@ -16,7 +16,7 @@ def _lock(conn, intent):
         raise SessionDenied("Invalid session intent")
     # Same lock order as approval/revocation: environment, then target, then session.
     env = conn.execute(
-        """SELECT id,project_id,max_requests,seconds FROM fixture_environments
+        """SELECT id,project_id,max_requests,seconds,max_states FROM fixture_environments
            WHERE project_id=%s AND id=%s FOR UPDATE""",
         (intent.project_id, intent.environment_id)).fetchone()
     if env is None:
@@ -44,7 +44,15 @@ def open_fresh_session(intent: SessionIntent) -> dict:
     return _open(intent, fresh=True)
 
 
-def _open(intent: SessionIntent, *, fresh: bool) -> dict:
+def open_fresh_launch(plan) -> dict:
+    """Trusted manifest claim; cannot reuse an existing session."""
+    from .target_launch import LaunchPlan
+    if type(plan) is not LaunchPlan:
+        raise SessionDenied("Invalid launch manifest")
+    return _open(plan.intent, fresh=True, launch_plan=plan)
+
+
+def _open(intent: SessionIntent, *, fresh: bool, launch_plan=None) -> dict:
     with store.connect() as conn:
         # Serialize new session IDs across different target rows.
         conn.execute("SELECT pg_advisory_xact_lock(716395)")
@@ -56,6 +64,9 @@ def _open(intent: SessionIntent, *, fresh: bool) -> dict:
         if conn.execute("SELECT id FROM target_read_sessions WHERE id=%s", (intent.id,)).fetchone():
             raise SessionDenied("Session ID already used")
         now = _now(conn)
+        if launch_plan is not None:
+            from .target_launch import verify_ready
+            verify_ready(launch_plan, target, env, row, now=now)
         deadline = start_deadline(intent, target, env, now)
         return conn.execute(
             """INSERT INTO target_read_sessions
