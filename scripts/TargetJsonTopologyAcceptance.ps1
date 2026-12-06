@@ -20,8 +20,8 @@ function Invoke-QAForgeTargetJsonTopologyAcceptance {
     $common = @('--init','--user','10001:10001','--cap-drop','ALL','--security-opt','no-new-privileges','--pids-limit','64','--memory','256m','-e','PYTHONPATH=/app/backend')
     try {
         # The API container only executes trusted local fixture preparation and final checks.
-        Docker cp $fixture "$($apiId):/tmp/target_json_topology.py" | Out-Null
-        $lines = @(Docker exec $apiId python /tmp/target_json_topology.py prepare ($ProjectId.ToString()))
+        Docker cp $fixture "$($apiId):/home/qaforge/target_json_topology.py" | Out-Null
+        $lines = @(Docker exec $apiId python /home/qaforge/target_json_topology.py prepare ($ProjectId.ToString()))
         if ($lines.Count -ne 2 -or $lines[1] -cnotmatch '^[a-f0-9]{64}$') { throw 'JSON manifest preparation failed' }
         $planText = [string]$lines[0]
         $digest = [string]$lines[1]
@@ -97,7 +97,7 @@ function Invoke-QAForgeTargetJsonTopologyAcceptance {
         $ids = @()
         Check $true "exact JSON topology role containers removed before final verification"
         $envelope = @{plan=$planText;report=$report} | ConvertTo-Json -Depth 16 -Compress
-        $envelope | & docker.exe exec -i $apiId python /tmp/target_json_topology.py verify $digest
+        $envelope | & docker.exe exec -i $apiId python /home/qaforge/target_json_topology.py verify $digest
         if ($LASTEXITCODE -ne 0) { throw 'JSON durable verification failed' }
         Check $true "exact ordered durable reservations, canonical manifest and minimized real assertions verified; static import denied"
     } catch {
@@ -122,7 +122,7 @@ function Invoke-QAForgeTargetJsonTopologyAcceptance {
                 if ($vols.Count -gt 0) { Docker volume rm @vols | Out-Null }
             } finally {
                 try { if ($networkCreated) { Docker network rm $net | Out-Null } }
-                finally { Docker exec $apiId rm -f /tmp/target_json_topology.py | Out-Null }
+                finally { Docker exec $apiId rm -f /home/qaforge/target_json_topology.py | Out-Null }
             }
         }
     }
