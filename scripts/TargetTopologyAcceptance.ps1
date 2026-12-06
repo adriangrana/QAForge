@@ -1,7 +1,8 @@
 # Disposable integrated split connector gate; never a production launcher.
 function Invoke-QAForgeTargetTopologyAcceptance {
-    param([string]$Project,[string]$Root,[string]$WorkerImage,[string]$Base,[hashtable]$Headers,[guid]$ProjectId,[switch]$PersistReport)
+    param([string]$Project,[string]$Root,[string]$WorkerImage,[string]$Base,[hashtable]$Headers,[guid]$ProjectId,[switch]$PersistReport,[switch]$VerifyDashboard)
     if ($Project -cnotmatch '^qaforge-m1-(test|focus)-[a-f0-9]{8}$') { throw 'Split topology requires a disposable project' }
+    if ($VerifyDashboard -and -not $PersistReport) { throw 'Dashboard gate requires real persisted observations' }
     . ./scripts/TargetFirewallAcceptance.ps1
     $compose = @('compose','-f','compose.m1.yaml','-p',$Project)
     $storage = "$($Project)_storage"
@@ -131,6 +132,10 @@ function Invoke-QAForgeTargetTopologyAcceptance {
             $final = Invoke-RestMethod -Uri "$reportBase/$sessionId" -Headers $Headers -TimeoutSec 10
             Check ($final.report_sha256 -ceq $first.report_sha256) "actual Chromium observations persisted, idempotent and scope-filtered; changed report refused"
             $first | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath (Join-Path $Root 'persisted-static-report.json') -Encoding UTF8
+            if ($VerifyDashboard) {
+                Docker run --rm --init --network $storage --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m -e QAFORGE_API_TOKEN -e QAFORGE_UI_TEST_URL=http://api:8000 $WorkerImage python -m pytest -q -p no:cacheprovider backend/tests/static_reports_ui_acceptance.py | Tee-Object -FilePath (Join-Path $Root 'static-report-dashboard.log')
+                Check $true "real dashboard shows persisted static observations, JSON export and scope isolation"
+            } else {
             Docker @compose stop api
             $backup = & ./scripts/Backup-M1.ps1 -Project $Project -BackupRoot (Join-Path $Root 'static-report-backup')
             $manifest = Get-Content -Raw -LiteralPath (Join-Path $backup.folder 'manifest.json') | ConvertFrom-Json
@@ -142,6 +147,7 @@ function Invoke-QAForgeTargetTopologyAcceptance {
             Docker @compose up -d --wait
             $restored = Invoke-RestMethod -Uri "$reportBase/$sessionId" -Headers $Headers -TimeoutSec 10
             Check ($restored.report_sha256 -ceq $first.report_sha256) "source static report survives service restart"
+            }
         }
     } catch {
         $failure = $_
