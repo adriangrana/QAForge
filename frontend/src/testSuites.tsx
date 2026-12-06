@@ -3,13 +3,14 @@ type Mode="clean"|"defective";
 type Saved={id:string;label:string;kind:string;project_id:string;environment_id:string};
 type Suite={id:string;name:string;project_id:string;environment_id:string;members:{ordinal:number;test_id:string}[]};
 type Item={ordinal:number;test_id:string;job_id:string;status:string;replay_result:{outcome:string}|null;failure_code:string|null};
-type Run={id:string;suite_id:string;suite_name:string;mode:Mode;status:string;outcome:string|null;counts:Record<string,number>;total:number;items:Item[];project_id:string;environment_id:string};
+type Run={id:string;suite_id:string;suite_name:string;mode:Mode;build_ref:string|null;status:string;outcome:string|null;counts:Record<string,number>;total:number;items:Item[];project_id:string;environment_id:string};
 type Workspace={project_id:string;environment_id:string;suites:Suite[];runs:Run[];run_window:number;run_window_truncated:boolean};
 type Props={token:string;projectId:string;environmentId:string;newKey:()=>string;onOpenJob:(id:string)=>void};
 type Pending={path:string;body:string;key:string};
 export function TestSuites({token,projectId,environmentId,newKey,onOpenJob}:Props){
   const [data,setData]=useState<Workspace|null>(null),[tests,setTests]=useState<Saved[]>([]);
   const [name,setName]=useState(""),[ids,setIds]=useState<string[]>([]),[mode,setMode]=useState<Mode>("clean");
+  const [buildRef,setBuildRef]=useState("");
   const [busy,setBusy]=useState(false),[error,setError]=useState(""),[revision,setRevision]=useState(0),[pending,setPending]=useState<Pending|null>(null);
   const lock=useRef(false),mutation=useRef<AbortController|null>(null);
   const prefix="/api/v1/projects/"+encodeURIComponent(projectId)+"/environments/"+encodeURIComponent(environmentId);
@@ -66,13 +67,13 @@ export function TestSuites({token,projectId,environmentId,newKey,onOpenJob}:Prop
         <button className="primary" disabled={blocked||!data||!name.trim()||!ids.length||data.suites.length>=20}>Save suite</button>
       </form>
     </section>
-    <section className="panel"><h2>Saved suites</h2><label>Suite fixture mode<select value={mode} disabled={blocked} onChange={event=>setMode(event.target.value as Mode)}><option value="clean">Clean</option><option value="defective">Defective</option></select></label>
-      {data?.suites.map(suite=><article className="finding" key={suite.id} data-suite-id={suite.id}><h3>{suite.name}</h3><ol>{suite.members.map(m=><li key={m.test_id}>{label(m.test_id)}</li>)}</ol><button disabled={blocked} onClick={()=>submit("/test-suites/"+suite.id+"/runs",JSON.stringify({mode}))}>Run suite</button></article>)}
+    <section className="panel"><h2>Saved suites</h2><label>Build label (optional)<input maxLength={80} value={buildRef} disabled={blocked} onChange={event=>setBuildRef(event.target.value)} placeholder="e.g. build-2026.12.06"/></label><p className="muted">Operator label only, not verified build identity. Required for regression comparison.</p><label>Suite fixture mode<select value={mode} disabled={blocked} onChange={event=>setMode(event.target.value as Mode)}><option value="clean">Clean</option><option value="defective">Defective</option></select></label>
+      {data?.suites.map(suite=><article className="finding" key={suite.id} data-suite-id={suite.id}><h3>{suite.name}</h3><ol>{suite.members.map(m=><li key={m.test_id}>{label(m.test_id)}</li>)}</ol><button disabled={blocked||(buildRef!==""&&!/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(buildRef))} onClick={()=>submit("/test-suites/"+suite.id+"/runs",JSON.stringify({mode,build_ref:buildRef||null}))}>Run suite</button></article>)}
       {data&&!data.suites.length&&<p className="muted">No saved suites.</p>}
     </section>
     <section className="panel"><h2>Suite execution history</h2><p className="muted">Latest {data?.run_window??20} groups. Refresh to see dispatcher progress. Not observed is not proof of a general fix. Failed, cancelled or inconclusive members make a group incomplete.</p>
       {data?.run_window_truncated&&<p className="muted">Older executions are outside this history window.</p>}
-      {data?.runs.map(run=><article className="finding" key={run.id} data-suite-run={run.id}><h3>{run.suite_name} · {run.mode}</h3><p data-testid="suite-outcome">{run.status} · {run.outcome??"pending"}</p><p>{run.counts.not_observed} not observed · {run.counts.reproduced} reproduced · {run.counts.failed+run.counts.cancelled+run.counts.inconclusive} incomplete / {run.total}</p><div className="table-scroll"><table aria-label="Suite member results"><thead><tr><th>Test</th><th>Status</th><th>Observation</th><th>Job</th></tr></thead><tbody>
+      {data?.runs.map(run=><article className="finding" key={run.id} data-suite-run={run.id}><h3>{run.suite_name} · {run.mode} · {run.build_ref??"Unlabelled"}</h3><p data-testid="suite-outcome">{run.status} · {run.outcome??"pending"}</p><p>{run.counts.not_observed} not observed · {run.counts.reproduced} reproduced · {run.counts.failed+run.counts.cancelled+run.counts.inconclusive} incomplete / {run.total}</p><div className="table-scroll"><table aria-label="Suite member results"><thead><tr><th>Test</th><th>Status</th><th>Observation</th><th>Job</th></tr></thead><tbody>
         {run.items.map(item=><tr key={item.job_id}><td>{label(item.test_id)}</td><td>{item.status}</td><td>{item.replay_result?.outcome??item.failure_code??"—"}</td><td><button onClick={()=>onOpenJob(item.job_id)}>Open job</button></td></tr>)}
       </tbody></table></div></article>)}
       {data&&!data.runs.length&&<p className="muted">No suite executions.</p>}

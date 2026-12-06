@@ -27,6 +27,7 @@ from .regression_export import export_regression
 from .m2_insights import build_insights
 from . import m2_test_library as library
 from . import m2_test_suites as suites
+from . import m2_regressions as regressions
 from .openapi_preview import MAX_CONTRACT_BYTES, preview_contract
 from .target_scope import ProposedReadScope
 
@@ -206,12 +207,34 @@ def create_suite(project_id: UUID, environment_id: UUID, body: CreateSuite, idem
     return library_operation(suites.create, project_id, environment_id, idempotency_key, body.name, body.test_ids)
 
 
+class SuiteLaunch(LibraryReplay):
+    build_ref: str | None = Field(default=None, strict=True, max_length=80)
+
+
 @app.post("/api/v1/projects/{project_id}/environments/{environment_id}/test-suites/{suite_id}/runs",
           status_code=202, dependencies=[Depends(authorize)])
-def run_suite(project_id: UUID, environment_id: UUID, suite_id: UUID, body: LibraryReplay,
+def run_suite(project_id: UUID, environment_id: UUID, suite_id: UUID, body: SuiteLaunch,
               idempotency_key: UUID = Header(alias="Idempotency-Key")):
     require_environment_filter(project_id, environment_id)
-    return library_operation(suites.launch, project_id, environment_id, suite_id, idempotency_key, body.mode)
+    return library_operation(suites.launch, project_id, environment_id, suite_id, idempotency_key, body.mode, body.build_ref)
+
+
+@app.get("/api/v1/projects/{project_id}/environments/{environment_id}/regressions/{suite_id}", dependencies=[Depends(authorize)])
+def regression_workspace(project_id: UUID, environment_id: UUID, suite_id: UUID):
+    require_environment_filter(project_id, environment_id)
+    return library_operation(regressions.workspace, project_id, environment_id, suite_id)
+
+
+@app.put("/api/v1/projects/{project_id}/environments/{environment_id}/regressions/{suite_id}/baseline/{run_id}", dependencies=[Depends(authorize)])
+def regression_baseline(project_id: UUID, environment_id: UUID, suite_id: UUID, run_id: UUID):
+    require_environment_filter(project_id, environment_id)
+    return library_operation(regressions.save_baseline, project_id, environment_id, suite_id, run_id)
+
+
+@app.get("/api/v1/projects/{project_id}/environments/{environment_id}/regressions/{suite_id}/compare/{candidate_id}", dependencies=[Depends(authorize)])
+def regression_compare(project_id: UUID, environment_id: UUID, suite_id: UUID, candidate_id: UUID):
+    require_environment_filter(project_id, environment_id)
+    return library_operation(regressions.compare, project_id, environment_id, suite_id, candidate_id)
 
 
 @app.get("/api/v1/projects/{project_id}/environments/{environment_id}/static-reports",

@@ -2,6 +2,8 @@
 from . import m1_store as store, m1_jobs as jobs, m2_test_library as library
 from .suite_model import MAX_SUITES, RUN_WINDOW, validate_members, summarize
 from uuid import uuid4
+from .regression_model import validate_build_ref
+from .test_library_model import digest
 
 
 def _members(conn, suite):
@@ -55,7 +57,9 @@ def create(project, env, key, name, test_ids):
 def _run_view(conn, run):
     items = conn.execute(
         """SELECT m.ordinal,m.test_id,m.job_id,j.status,j.replay_result,j.failure_code,j.source_run_id,j.source_state_id,
-                  t.source_run_id AS expected_run,t.source_ref AS expected_ref,j.mode
+                  t.source_run_id AS expected_run,t.source_ref AS expected_ref,j.mode,
+                  j.max_actions,j.max_states,j.max_requests,j.seconds,j.replay_plan,
+                  t.plan_sha256,t.source_report_sha256
            FROM fixture_suite_run_jobs m JOIN fixture_jobs j ON j.id=m.job_id
            JOIN fixture_saved_tests t ON t.id=m.test_id
            WHERE m.run_id=%s ORDER BY m.ordinal""", (run["id"],)).fetchall()
@@ -65,12 +69,14 @@ def _run_view(conn, run):
         raise ValueError("Incomplete suite execution identity")
     for item in items:
         if (item.pop("expected_run") != item["source_run_id"] or item.pop("expected_ref") != item["source_state_id"]
-                or item.pop("mode") != run["mode"]):
+                or item.pop("mode") != run["mode"]
+                or digest(item.pop("replay_plan")) != item["plan_sha256"]):
             raise ValueError("Suite job provenance mismatch")
     return {**run, "suite_name": suite["name"], "items": items, **summarize(items)}
 
 
-def launch(project, env, suite_id, key, mode):
+def launch(project, env, suite_id, key, mode, build_ref=None):
+    validate_build_ref(build_ref)
     if not key.int or mode not in ("clean","defective"):
         raise ValueError("Invalid suite execution")
     with store.connect() as conn:
@@ -79,7 +85,7 @@ def launch(project, env, suite_id, key, mode):
         suite = _suite(conn, project, env, suite_id)
         existing = conn.execute("SELECT * FROM fixture_suite_runs WHERE id=%s", (key,)).fetchone()
         if existing:
-            if any(existing[k] != v for k,v in (("project_id",project),("environment_id",env),("suite_id",suite_id),("mode",mode))):
+            if any(existing[k] != v for k,v in (("project_id",project),("environment_id",env),("suite_id",suite_id),("mode",mode),("build_ref",build_ref))):
                 raise library.Conflict("Suite execution key already used")
             return _run_view(conn, existing)
         members = _members(conn, suite)
@@ -89,8 +95,8 @@ def launch(project, env, suite_id, key, mode):
         # queue-capacity, scope or provenance failure rolls back the entire group.
         saved = [library.read_saved(conn, project, env, m["test_id"])[0] for m in members]
         run = conn.execute(
-            "INSERT INTO fixture_suite_runs(id,project_id,environment_id,suite_id,mode) VALUES (%s,%s,%s,%s,%s) RETURNING *",
-            (key, project, env, suite_id, mode)).fetchone()
+            "INSERT INTO fixture_suite_runs(id,project_id,environment_id,suite_id,mode,build_ref) VALUES (%s,%s,%s,%s,%s,%s) RETURNING *",
+            (key, project, env, suite_id, mode, build_ref)).fetchone()
         for m, test in zip(members, saved):
             job = jobs._enqueue_locked(conn, uuid4(), mode, source_run_id=test["source_run_id"],
                                        source_state_id=test["source_ref"], project_id=project, environment_id=env)
