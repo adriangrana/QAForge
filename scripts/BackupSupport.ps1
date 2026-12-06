@@ -5,15 +5,16 @@ function Invoke-QAForgeDocker {
     return $result
 }
 
-function Get-QAForgeFingerprintTables([int]$SchemaVersion = 15) {
+function Get-QAForgeFingerprintTables([int]$SchemaVersion = 16) {
     $tables = @('qaforge_migrations','fixture_projects','fixture_runs','fixture_evidence',
                 'fixture_jobs','fixture_job_events','fixture_job_activity')
-    if ($SchemaVersion -notin @(9,10,11,12,13,14,15)) { throw 'Unsupported fingerprint schema version' }
+    if ($SchemaVersion -notin @(9,10,11,12,13,14,15,16)) { throw 'Unsupported fingerprint schema version' }
     if ($SchemaVersion -ge 10) { $tables += 'fixture_environments' }
     if ($SchemaVersion -ge 11) { $tables += 'target_read_policies' }
     if ($SchemaVersion -ge 12) { $tables += 'target_read_sessions' }
     if ($SchemaVersion -ge 13) { $tables += 'target_static_reports' }
     if ($SchemaVersion -ge 15) { $tables += 'fixture_saved_tests' }
+    if ($SchemaVersion -ge 16) { $tables += @('fixture_test_suites','fixture_suite_members','fixture_suite_runs','fixture_suite_run_jobs') }
     return $tables
 }
 
@@ -28,11 +29,12 @@ function Get-QAForgeDatabaseSchemaVersion([string]$Container) {
         '1,2,3,4,5,6,7,8,9,10,11,12,13' { return 13 }
         '1,2,3,4,5,6,7,8,9,10,11,12,13,14' { return 14 }
         '1,2,3,4,5,6,7,8,9,10,11,12,13,14,15' { return 15 }
+        '1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16' { return 16 }
         default { throw 'Unexpected database schema version' }
     }
 }
 
-function ConvertFrom-QAForgeFingerprintJson([string]$Json, [int]$SchemaVersion = 15) {
+function ConvertFrom-QAForgeFingerprintJson([string]$Json, [int]$SchemaVersion = 16) {
     $tables = @(Get-QAForgeFingerprintTables $SchemaVersion)
     try {
         # Windows PowerShell 5.1 emits a JSON array as one pipeline object,
@@ -81,7 +83,7 @@ function Get-QAForgeDatabaseFingerprint([string]$Container, [int]$SchemaVersion 
     return (ConvertFrom-QAForgeFingerprintJson ($raw -join '') $SchemaVersion)
 }
 
-function Get-QAForgeFingerprintJson($Items, [int]$SchemaVersion = 15) {
+function Get-QAForgeFingerprintJson($Items, [int]$SchemaVersion = 16) {
     # Never sort mixed OrderedDictionary / PSCustomObject inputs by an
     # adapted property. Normalize both representations in fixed schema order.
     $tables = @(Get-QAForgeFingerprintTables $SchemaVersion)

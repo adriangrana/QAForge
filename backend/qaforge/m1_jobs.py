@@ -65,6 +65,8 @@ def _expire(conn):
 
 
 def enqueue(key: UUID, mode: str, *, source_run_id: UUID | None = None, source_state_id: str | None = None, budget=None, project_id: UUID | None = None, environment_id: UUID | None = None):
+    if mode not in {"clean", "defective"}:
+        raise ValueError("Invalid fixture mode")
     with store.connect() as conn:
         _lock(conn)
         _expire(conn)

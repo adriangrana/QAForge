@@ -1,4 +1,4 @@
-"""Trusted acceptance-only v9->v10->v11->v12->v13->v14->v15 upgrade of a disposable separate database."""
+"""Trusted acceptance-only v9->v10->v11->v12->v13->v14->v15->v16 upgrade of a disposable separate database."""
 from __future__ import annotations
 
 import os
@@ -47,7 +47,7 @@ def main():
 
     os.environ["QAFORGE_DB_NAME"] = "qaforge_migration_control"
     migrations = sorted((Path(store.__file__).parent / "migrations").glob("*.sql"))
-    assert [int(p.name[:3]) for p in migrations] == list(range(1, 16))
+    assert [int(p.name[:3]) for p in migrations] == list(range(1, 17))
     with store.connect() as conn:
         assert conn.execute("SELECT count(*) AS n FROM pg_tables WHERE schemaname='public'").fetchone()["n"] == 0
         conn.execute("CREATE TABLE qaforge_migrations (version integer PRIMARY KEY)")
@@ -105,8 +105,21 @@ def main():
     payload = {"states": [{"path": "/catalog", "http_status": 200, "outcome": "observed", "links_truncated": False}],
                "observed_links": [], "stop_reason": "frontier_exhausted"}
     historical_report = import_controlled_report(intent, payload, start_path="/catalog", max_pages=2)
+    # Materialize a genuine saved test on schema 15 before adding suite tables.
+    with store.connect() as conn:
+        for version in (14, 15):
+            conn.execute(migrations[version-1].read_text())
+            conn.execute("INSERT INTO qaforge_migrations VALUES (%s)", (version,))
+    from qaforge import m2_test_library as library
+    candidates = library.list_library(project_id, project_id)["candidates"]
+    assert candidates
+    candidate = candidates[0]
+    saved = library.save(project_id, project_id, candidate["source_run_id"], candidate["source_ref"])
+    with store.connect() as conn:
+        before_library = conn.execute("SELECT * FROM fixture_saved_tests").fetchall()
     store.migrate()
     store.migrate()  # idempotent
+    assert library.list_library(project_id, project_id)["items"] == [saved]
     with store.connect() as conn:
         for table, column in tables:
             current = rows(conn, table, column, project_id if table == "fixture_projects" else source_id,
@@ -121,7 +134,9 @@ def main():
         assert conn.execute("SELECT to_jsonb(s) - 'launch_manifest_sha256' AS row FROM target_read_sessions s ORDER BY id").fetchall() == before_sessions
         assert conn.execute("SELECT launch_manifest_sha256 FROM target_read_sessions WHERE id=%s", (intent.id,)).fetchone()["launch_manifest_sha256"] is None
         assert conn.execute("SELECT * FROM target_static_reports WHERE session_id=%s", (intent.id,)).fetchone() == historical_report
-        assert conn.execute("SELECT count(*) AS n FROM fixture_saved_tests").fetchone()["n"] == 0
+        assert conn.execute("SELECT * FROM fixture_saved_tests").fetchall() == before_library
+        for table in ("fixture_test_suites", "fixture_suite_members", "fixture_suite_runs", "fixture_suite_run_jobs"):
+            assert conn.execute(sql.SQL("SELECT count(*) AS n FROM {}").format(sql.Identifier(table))).fetchone()["n"] == 0
         assert conn.execute("SELECT to_jsonb(t) AS row FROM target_read_policies t ORDER BY id").fetchall() == before_targets
         assert conn.execute("SELECT to_jsonb(e) AS row FROM fixture_environments e ORDER BY id").fetchall() == before_envs
         envs = conn.execute("SELECT * FROM fixture_environments ORDER BY id").fetchall()
@@ -129,7 +144,7 @@ def main():
         assert len(envs) == 3 and len(defaults) == 2 and all(e["id"] == e["project_id"] for e in defaults)
         assert next(e for e in envs if e["id"] == existing_env)["max_requests"] == 8
         assert next(e for e in envs if e["id"] == project_id)["scope_version"] == "http-demo-form-v1"
-        assert {r["version"] for r in conn.execute("SELECT version FROM qaforge_migrations")} == set(range(1, 16))
+        assert {r["version"] for r in conn.execute("SELECT version FROM qaforge_migrations")} == set(range(1, 17))
     for table in ("fixture_jobs", "fixture_runs"):
         try:
             with store.connect() as conn:
@@ -139,7 +154,7 @@ def main():
             pass
         else:
             raise AssertionError("cross-project environment foreign key not enforced")
-    print("Schema 9 -> 10 -> 11 -> 12 -> 13 -> 14 -> 15 migration control passed")
+    print("Schema 9 -> 10 -> 11 -> 12 -> 13 -> 14 -> 15 -> 16 migration control passed")
 
 
 if __name__ == "__main__":
