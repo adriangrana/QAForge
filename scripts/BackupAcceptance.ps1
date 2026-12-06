@@ -8,7 +8,7 @@ function Invoke-M1BackupAcceptance {
     $compose = @('compose','-f','compose.m1.yaml','-p',$Project)
     $retentionId = $RunId.ToString()
     $originalDetail = Invoke-RestMethod -Uri "$base/runs/$retentionId" -Headers $headers -TimeoutSec 10
-    # Seed and exercise durable session accounting before checking schema-12 archive integrity.
+    # Seed and exercise durable session accounting before checking schema-13 archive integrity.
     $targetBase = "$base/projects/$($originalDetail.project_id)/environments/$($originalDetail.environment_id)/targets"
     $targetHeaders = @{Authorization=$headers.Authorization; 'Idempotency-Key'=[guid]::NewGuid().ToString()}
     $target = Invoke-RestMethod -Method Post -Uri $targetBase -Headers $targetHeaders -ContentType 'application/json' -Body '{"origin":"https://example.com","paths":["/catalog"],"max_requests":3,"validity_hours":1}' -TimeoutSec 10
@@ -32,11 +32,11 @@ function Invoke-M1BackupAcceptance {
     Docker @compose stop api
     $backup = & ./scripts/Backup-M1.ps1 -Project $project -BackupRoot $backupRoot
     $backupManifest = Get-Content -Raw -LiteralPath (Join-Path $backup.folder 'manifest.json') | ConvertFrom-Json
-    Check ($backupManifest.schema -eq 'qaforge-m2-backup-v4' -and $backup.bytes -gt 0 -and
+    Check ($backupManifest.schema -eq 'qaforge-m2-backup-v5' -and $backup.bytes -gt 0 -and
         (Get-Item -LiteralPath $backup.archive).Length -eq $backup.bytes -and
         (Get-FileHash -LiteralPath $backup.archive -Algorithm SHA256).Hash -ieq $backup.sha256) "real PostgreSQL archive created with verified SHA-256"
-    Check (@($backupManifest.tables).Count -eq 10 -and
-        ($backupManifest.tables | Where-Object name -eq 'qaforge_migrations').rows -eq 12 -and
+    Check (@($backupManifest.tables).Count -eq 11 -and
+        ($backupManifest.tables | Where-Object name -eq 'qaforge_migrations').rows -eq 13 -and
         ($backupManifest.tables | Where-Object name -eq 'fixture_environments').rows -gt 0 -and
         ($backupManifest.tables | Where-Object name -eq 'target_read_policies').rows -gt 0 -and
         ($backupManifest.tables | Where-Object name -eq 'target_read_sessions').rows -eq 3 -and
@@ -46,9 +46,9 @@ function Invoke-M1BackupAcceptance {
     $verifiedBackup = & ./scripts/Test-M1Backup.ps1 -Folder $backup.folder
     Check ($verifiedBackup.verified -and $verifiedBackup.container_removed -and
         $verifiedBackup.archive_sha256 -eq $backup.sha256 -and
-        $verifiedBackup.schema_versions -eq '1,2,3,4,5,6,7,8,9,10,11,12') "archive restores transactionally into fresh isolated PostgreSQL and temporary container is removed"
+        $verifiedBackup.schema_versions -eq '1,2,3,4,5,6,7,8,9,10,11,12,13') "archive restores transactionally into fresh isolated PostgreSQL and temporary container is removed"
     . ./scripts/BackupSupport.ps1
-    Check ((Get-QAForgeFingerprintJson $verifiedBackup.tables) -ceq (Get-QAForgeFingerprintJson $backupManifest.tables)) "all ten restored table fingerprints match including full reports and PNG bytes"
+    Check ((Get-QAForgeFingerprintJson $verifiedBackup.tables) -ceq (Get-QAForgeFingerprintJson $backupManifest.tables)) "all eleven restored table fingerprints match including full reports and PNG bytes"
     $damaged = Join-Path $backupRoot 'damaged-control'
     New-Item -ItemType Directory -Path $damaged | Out-Null
     Copy-Item -LiteralPath $backup.archive -Destination (Join-Path $damaged 'database.dump')

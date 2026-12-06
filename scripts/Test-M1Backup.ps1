@@ -12,6 +12,7 @@ $schemaVersion = switch -CaseSensitive ($manifest.schema) {
     'qaforge-m2-backup-v2' { 10 }
     'qaforge-m2-backup-v3' { 11 }
     'qaforge-m2-backup-v4' { 12 }
+    'qaforge-m2-backup-v5' { 13 }
     default { throw 'Invalid backup manifest' }
 }
 if ($manifest.archive -cne 'database.dump' -or
@@ -47,7 +48,7 @@ try {
         throw 'Restored database differs from backup fingerprint'
     }
     $version = (1..$schemaVersion) -join ','
-    $resultSchema = switch ($schemaVersion) { 9 { 'qaforge-m1-backup-verification-v1' } 10 { 'qaforge-m2-backup-verification-v2' } 11 { 'qaforge-m2-backup-verification-v3' } 12 { 'qaforge-m2-backup-verification-v4' } }
+    $resultSchema = switch ($schemaVersion) { 9 { 'qaforge-m1-backup-verification-v1' } 10 { 'qaforge-m2-backup-verification-v2' } 11 { 'qaforge-m2-backup-verification-v3' } 12 { 'qaforge-m2-backup-verification-v4' } 13 { 'qaforge-m2-backup-verification-v5' } }
     $result = [ordered]@{schema=$resultSchema;archive_sha256=$manifest.sha256;schema_versions=$version;tables=$restored;verified=$true}
 }
 finally {

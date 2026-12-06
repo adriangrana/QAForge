@@ -20,6 +20,7 @@ from . import m1_activity as activity
 from . import m1_projects as projects
 from . import m1_environments as environments
 from . import m2_targets as targets
+from . import m2_target_reports as target_reports
 from .project_policy import SCOPE_VERSION
 from .regression_export import export_regression
 from .m2_insights import build_insights
@@ -131,6 +132,23 @@ def require_environment_filter(project_id: UUID | None, environment_id: UUID | N
             raise HTTPException(422, detail="Project required with environment")
         if environments.get(project_id, environment_id) is None:
             raise HTTPException(404, detail="Environment not found")
+
+
+@app.get("/api/v1/projects/{project_id}/environments/{environment_id}/static-reports",
+         dependencies=[Depends(authorize)])
+def static_reports(project_id: UUID, environment_id: UUID, limit: int = Query(default=50, ge=1, le=100)):
+    require_environment_filter(project_id, environment_id)
+    return {"items": target_reports.list_reports(project_id, environment_id, limit)}
+
+
+@app.get("/api/v1/projects/{project_id}/environments/{environment_id}/static-reports/{session_id}",
+         dependencies=[Depends(authorize)])
+def static_report(project_id: UUID, environment_id: UUID, session_id: UUID):
+    require_environment_filter(project_id, environment_id)
+    row = target_reports.get_report(project_id, environment_id, session_id)
+    if row is None:
+        raise HTTPException(404, detail="Static report not found")
+    return row
 
 
 @app.get("/api/v1/projects", dependencies=[Depends(authorize)])
