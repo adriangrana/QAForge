@@ -22,6 +22,7 @@ from . import m1_projects as projects
 from . import m1_environments as environments
 from . import m2_targets as targets
 from . import m2_target_reports as target_reports
+from . import m2_target_json_reports as json_reports
 from .project_policy import SCOPE_VERSION
 from .regression_export import export_regression
 from .m2_insights import build_insights
@@ -238,6 +239,30 @@ def regression_baseline(project_id: UUID, environment_id: UUID, suite_id: UUID, 
 def regression_compare(project_id: UUID, environment_id: UUID, suite_id: UUID, candidate_id: UUID):
     require_environment_filter(project_id, environment_id)
     return library_operation(regressions.compare, project_id, environment_id, suite_id, candidate_id)
+
+
+@app.get("/api/v1/projects/{project_id}/environments/{environment_id}/tls-json-reports",
+         dependencies=[Depends(authorize)])
+def tls_json_reports(project_id: UUID, environment_id: UUID, limit: int = Query(default=50, ge=1, le=50)):
+    require_environment_filter(project_id, environment_id)
+    try:
+        return {"project_id":project_id,"environment_id":environment_id,
+                "items":json_reports.list_reports(project_id,environment_id,limit)}
+    except (ValueError,TypeError):
+        raise HTTPException(409, detail="Invalid stored JSON evidence") from None
+
+
+@app.get("/api/v1/projects/{project_id}/environments/{environment_id}/tls-json-reports/{session_id}",
+         dependencies=[Depends(authorize)])
+def tls_json_report(project_id: UUID, environment_id: UUID, session_id: UUID):
+    require_environment_filter(project_id, environment_id)
+    try:
+        row=json_reports.get_report(project_id,environment_id,session_id)
+    except (ValueError,TypeError):
+        raise HTTPException(409, detail="Invalid stored JSON evidence") from None
+    if row is None:
+        raise HTTPException(404, detail="JSON report not found")
+    return row
 
 
 @app.get("/api/v1/projects/{project_id}/environments/{environment_id}/static-reports",
