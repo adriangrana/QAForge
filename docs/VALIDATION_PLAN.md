@@ -96,3 +96,6 @@ Owner TargetTopology passed 3 checks / 1 Chromium pytest in 45.45s, actual kerne
 
 
 Owner TargetReports passed 7 checks / 21 pytest in 58.48s, schema-13 nonempty archive restored, source report retained after restart. New TargetReportUI expected 5 checks / 2 Chromium pytest (actual report producer + dashboard reader) and native topology/import controls, no repeated backup. Production build/UI acceptance pending; not executed by agent. Full regression and historical migration pending.
+
+
+Owner TargetReportUI passed 5 checks in 55.06s (individual pytest summaries/exact HEAD not supplied). New TargetLaunch 27 local pure tests passed in 0.06s; expected 4 focused checks / 27 pytest plus real disposable DB preflight, CLI, concurrent claim and host artifact digest control. Pending reference host; no target network, backup or browser rerun required. Historical schema migration/full acceptance pending.

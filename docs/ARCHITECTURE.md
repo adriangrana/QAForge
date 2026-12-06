@@ -267,3 +267,6 @@ Schema 13: isolated static browser produces minimized typed observations; truste
 
 
 Schema-13 controlled report persistence accepted by owner. Reports workspace adds a read-only Static observations view alongside existing Fixture reports, using scoped list/detail API and actual target origin; no merge with fixture findings/coverage. Scope-keyed and abortable data requests, JSON export of exact persisted detail, explicit source provenance. UI acceptance pending; no new schema.
+
+
+Trusted static launch manifest: canonical bounded plan, exact session/policy/egress binding, reviewed addresses, budgets and preparation expiry, separate trusted host digest. Nonmutating prepare/check; atomic live revalidation and fresh ledger claim only at launch. Host retains exact artifact; no new DB schema or product execution yet. Production provisioning remains pending.

@@ -88,3 +88,6 @@ Persist one minimized static observation report per completed session, enforce a
 
 
 Expose stored static observations in a distinct Reports view with exact scoped list/detail, observed pages/statuses, unavailable observations, request count, stop reason, observed links and original report JSON export. Explicitly label controlled provenance and no confirmed defects/coverage. Clear previous scope results and show empty/error states. No new menu destination or external execution activation required for this view.
+
+
+A launch manifest must bind exact session/approval and reviewed egress set to the requested start route and constrained budgets, with short expiration and canonical integrity digest. Preparation is nonmutating; live revalidation and unique claim occur atomically at supervised launch. No DNS-derived auto-approval or automatic retries. Trusted host independently retains digest and exact manifest across processes.

@@ -165,3 +165,6 @@ M2.3 TargetTopology owner passed 3 checks / 1 Chromium pytest, actual kernel cou
 
 
 M2.3 owner TargetReports passed 7 checks / 21 pytest with actual nonempty schema-13 archive restore. Reports workspace static observations view implemented. TargetReportUI expected 5 checks / 2 Chromium pytest, pending. Next production launch/lifecycle and explicitly authorized external target, still disabled.
+
+
+M2.3 owner TargetReportUI passed 5 checks. Trusted manifest preparation/check and atomic claim implemented, 27 pure tests passed. TargetLaunch expects 4 checks / 27 pytest plus real DB controls, pending. Next actual host provisioning/lifecycle from verified manifest, approved public run and report ingestion. Schema unchanged.

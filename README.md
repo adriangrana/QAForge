@@ -383,3 +383,6 @@ Latest M2.3: owner combined TargetTopology passed. Schema-13 controlled observat
 
 
 Latest M2.3: owner TargetReports passed 7 checks / 21 pytest including nonempty schema-13 restore. New Reports workspace static observations view implemented, TargetReportUI (5 checks / 2 Chromium pytest expected) pending. No new migration, persistent change or external activation. See docs/PROGRESS.md.
+
+
+Latest M2.3: owner TargetReportUI passed 5 focused checks. Trusted launch manifest preparation/check and atomic claim implemented; 27 local tests passed. TargetLaunch expected 4 checks / 27 pytest plus disposable DB control. Production launch/provisioning and actual public target still disabled. No new migration. See docs/PROGRESS.md.

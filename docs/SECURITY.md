@@ -150,3 +150,6 @@ Static reports must be minimized and structurally validated against trusted scop
 
 
 Static observation UI renders text-only persisted report fields and stored digest from same-origin authenticated GET endpoints; no target navigation, external fetch or write action. Validate scoped list and detail identity/source/version/digest, abort prior requests on scope changes. Controlled fixture provenance is explicit, statuses are not confirmed defects. Actual browser scope and network control pending.
+
+
+Launch preflight binds reviewed IPv4, target policy and session identity, exact routes/budgets and short expiry. Verify canonical bytes against independently trusted expected digest and recheck approval/freshness atomically at claim. A hash is not permission, and the session ledger does not separately persist egress/manifest digest; trusted host must use the exact same plan for all processes. CLI only prepares/checks, no execution command. No public traffic or production activation.
