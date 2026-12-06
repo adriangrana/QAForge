@@ -158,7 +158,7 @@ function Invoke-QAForgeTargetTopologyAcceptance {
                     # Model an abrupt supervisor loss, not an orderly terminal decision.
                     Docker rm -f $broker | Out-Null
                     $ids = @($ids | Where-Object { $_ -cne $broker })
-                    Get-Content -Raw -LiteralPath 'backend/tests/target_recovery_control.py' | & docker.exe @compose exec -T api python - interrupted @identity
+                    Get-Content -Raw -LiteralPath 'backend/tests/target_recovery_control.py' | & docker.exe @compose exec -T api python - interrupted @identity $planDigest
                     if ($LASTEXITCODE -ne 0) { throw 'Interrupted session accounting verification failed' }
                     $ErrorActionPreference = 'Continue'
                     try {
@@ -176,7 +176,7 @@ function Invoke-QAForgeTargetTopologyAcceptance {
                     if ($remaining -gt 0) { Start-Sleep -Milliseconds ([int][math]::Ceiling($remaining*1000)) }
                     $planText | & docker.exe @compose exec -T api python -m qaforge.m2_target_launch recover-expired $planDigest cleanup-verified
                     if ($LASTEXITCODE -ne 0) { throw 'Expired session recovery failed' }
-                    Get-Content -Raw -LiteralPath 'backend/tests/target_recovery_control.py' | & docker.exe @compose exec -T api python - recovered @identity
+                    Get-Content -Raw -LiteralPath 'backend/tests/target_recovery_control.py' | & docker.exe @compose exec -T api python - recovered @identity $planDigest
                     if ($LASTEXITCODE -ne 0) { throw 'Recovered session accounting verification failed' }
                     Check $true "expired interrupted session marked failed idempotently; no report or reused budget"
                     return
@@ -245,6 +245,14 @@ function Invoke-QAForgeTargetTopologyAcceptance {
             $importPayload | & docker.exe @compose exec -T api python -m qaforge.m2_target_reports @importArgs
             if ($LASTEXITCODE -ne 0) { throw 'Trusted observation import failed' }
             $first = Invoke-RestMethod -Uri "$reportBase/$sessionId" -Headers $Headers -TimeoutSec 10
+            if ($ManifestRun) {
+                Docker cp $planPath "$($apiId):/tmp/qaforge-controlled-manifest.json" | Out-Null
+                try {
+                    Get-Content -Raw -LiteralPath 'backend/tests/target_manifest_binding_control.py' | & docker.exe @compose exec -T api python - $planDigest
+                    if ($LASTEXITCODE -ne 0) { throw 'Persisted manifest binding verification failed' }
+                    Check $true "claimed manifest digest persisted; alternate or omitted manifest cannot import report"
+                } finally { Docker exec $apiId rm -f /tmp/qaforge-controlled-manifest.json | Out-Null }
+            }
             $importPayload | & docker.exe @compose exec -T api python -m qaforge.m2_target_reports @importArgs
             if ($LASTEXITCODE -ne 0) { throw 'Idempotent report import failed' }
             $again = Invoke-RestMethod -Uri "$reportBase/$sessionId" -Headers $Headers -TimeoutSec 10
@@ -292,9 +300,9 @@ function Invoke-QAForgeTargetTopologyAcceptance {
             $manifest = Get-Content -Raw -LiteralPath (Join-Path $backup.folder 'manifest.json') | ConvertFrom-Json
             $verified = & ./scripts/Test-M1Backup.ps1 -Folder $backup.folder
             $verified | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $backup.folder 'verification.json') -Encoding UTF8
-            Check ($manifest.schema -eq 'qaforge-m2-backup-v5' -and @($manifest.tables).Count -eq 11 -and
+            Check ($manifest.schema -eq 'qaforge-m2-backup-v6' -and @($manifest.tables).Count -eq 11 -and
                 ($manifest.tables | Where-Object name -eq 'target_static_reports').rows -eq 1 -and $verified.verified -and
-                $verified.container_removed -and $verified.schema_versions -eq '1,2,3,4,5,6,7,8,9,10,11,12,13') "nonempty static report survives isolated schema-13 archive restore"
+                $verified.container_removed -and $verified.schema_versions -eq '1,2,3,4,5,6,7,8,9,10,11,12,13,14') "nonempty static report survives isolated schema-14 archive restore"
             Docker @compose up -d --wait
             $restored = Invoke-RestMethod -Uri "$reportBase/$sessionId" -Headers $Headers -TimeoutSec 10
             Check ($restored.report_sha256 -ceq $first.report_sha256) "source static report survives service restart"

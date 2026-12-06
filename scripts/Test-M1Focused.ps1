@@ -123,6 +123,35 @@ try {
                     $storage = "$($project)_storage"
                     Docker run --rm --init --network $storage --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m -e QAFORGE_API_TOKEN -e QAFORGE_UI_TEST_URL=http://api:8000 $workerImage python -m pytest -q -p no:cacheprovider backend/tests/static_comparison_ui_acceptance.py | Tee-Object -FilePath (Join-Path $root 'static-comparison-ui.log')
                     Check $true "actual persisted Chromium reports compared through scoped API and responsive dashboard"
+
+                    # A genuine fixture run supplies historical row material for
+                    # the separate schema 9 -> 14 migration control.
+                    $h = @{Authorization=$headers.Authorization; 'Idempotency-Key'=[guid]::NewGuid().ToString()}
+                    $body = @{mode='defective';project_id=$formProject.id} | ConvertTo-Json -Compress
+                    $job = Invoke-RestMethod -Method Post -Uri "$base/jobs" -Headers $h -ContentType 'application/json' -Body $body -TimeoutSec 10
+                    $jobId = ([guid]$job.id).ToString()
+                    $jobIds += $jobId
+                    & ./scripts/Invoke-M1Worker.ps1 -Project $project -ArtifactRoot $root -WorkerImage $workerImage -WarningAction Stop
+                    $detail = Invoke-RestMethod -Uri "$base/runs/$jobId" -Headers $headers -TimeoutSec 10
+                    Check ($detail.project_id -eq $formProject.id -and @($detail.report.worker.findings).Count -eq 2) "genuine fixture history available for migration control"
+                    Docker @compose exec -T db createdb -U qaforge qaforge_migration_control
+                    try {
+                        Get-Content -Raw -LiteralPath 'backend/tests/m2_migration_control.py' | & docker.exe @compose exec -T api python - $jobId
+                        Check ($LASTEXITCODE -eq 0) "schema 9 through 14 migration preserves genuine history and legacy unbound report"
+                    } finally { Docker @compose exec -T db dropdb -U qaforge qaforge_migration_control }
+                    Docker @compose stop api
+                    $backup = & ./scripts/Backup-M1.ps1 -Project $project -BackupRoot (Join-Path $root 'lifecycle-backup')
+                    $manifest = Get-Content -Raw -LiteralPath (Join-Path $backup.folder 'manifest.json') | ConvertFrom-Json
+                    $verified = & ./scripts/Test-M1Backup.ps1 -Folder $backup.folder
+                    $verified | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $backup.folder 'verification.json') -Encoding UTF8
+                    Check ($manifest.schema -eq 'qaforge-m2-backup-v6' -and @($manifest.tables).Count -eq 11 -and
+                        ($manifest.tables | Where-Object name -eq 'target_read_sessions').rows -eq 4 -and
+                        ($manifest.tables | Where-Object name -eq 'target_static_reports').rows -eq 2 -and
+                        $verified.verified -and $verified.container_removed -and
+                        $verified.schema_versions -eq '1,2,3,4,5,6,7,8,9,10,11,12,13,14') "schema 14 archive restores all terminal sessions and both genuine observation reports"
+                    Docker @compose up -d --wait
+                    $saved = Invoke-RestMethod -Uri "$base/projects/$($formProject.id)/environments/$($formProject.id)/static-reports" -Headers $headers -TimeoutSec 10
+                    Check (@($saved.items).Count -eq 2) "source static reports survive API recreation after verified backup"
                 }
             } elseif ($Suite -eq 'TargetLaunch') {
                 Docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 256m $workerImage python -m pytest -q -p no:cacheprovider backend/tests/test_target_launch.py | Tee-Object -FilePath (Join-Path $root 'launch-plan-unit.log')

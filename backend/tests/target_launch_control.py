@@ -99,6 +99,7 @@ def main():
     assert len(rows) == 1
     row = rows[0]
     assert row["id"] == intent.id and row["requests_used"] == 0 and row["closed_at"] is None
+    assert row["launch_manifest_sha256"] == digest
     denied(lambda: check_manifest(raw, digest))
     denied(lambda: claim_manifest(raw, digest))
     denied(lambda: prepare(intent))

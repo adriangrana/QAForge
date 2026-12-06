@@ -68,6 +68,14 @@ def _open(intent: SessionIntent, *, fresh: bool, launch_plan=None) -> dict:
             from .target_launch import verify_ready
             verify_ready(launch_plan, target, env, row, now=now)
         deadline = start_deadline(intent, target, env, now)
+        if launch_plan is not None:
+            return conn.execute(
+                """INSERT INTO target_read_sessions
+                   (id,project_id,environment_id,target_id,policy_sha256,max_requests,seconds,created_at,deadline_at,launch_manifest_sha256)
+                   VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *""",
+                (intent.id, intent.project_id, intent.environment_id, intent.target_id,
+                 intent.policy_sha256, intent.max_requests, intent.seconds, now, deadline, launch_plan.digest)).fetchone()
+        # Legacy fixture import/control path; never considered manifest-bound.
         return conn.execute(
             """INSERT INTO target_read_sessions
                (id,project_id,environment_id,target_id,policy_sha256,max_requests,seconds,created_at,deadline_at)
@@ -124,7 +132,7 @@ def close(intent: SessionIntent, reason: str) -> dict:
             (now, reason, intent.id)).fetchone()
 
 
-def recover_expired(intent: SessionIntent, *, cleanup_verified: bool) -> dict:
+def recover_expired(intent: SessionIntent, *, cleanup_verified: bool, expected_manifest_sha256: str) -> dict:
     """Trusted host acknowledgement after exact container absence was verified.
 
     Expiry denies further admission independently. Recovery never creates a
@@ -135,8 +143,9 @@ def recover_expired(intent: SessionIntent, *, cleanup_verified: bool) -> dict:
         raise SessionDenied("Verified host cleanup required")
     with store.connect() as conn:
         _, _, row = _lock(conn, intent)
-        if row is None:
-            raise SessionDenied("Session missing")
+        if (row is None or row.get("launch_manifest_sha256") is None
+                or row["launch_manifest_sha256"] != expected_manifest_sha256):
+            raise SessionDenied("Manifest-bound session missing or mismatched")
         now = _now(conn)
         if now < row["deadline_at"]:
             raise SessionDenied("Session has not expired")

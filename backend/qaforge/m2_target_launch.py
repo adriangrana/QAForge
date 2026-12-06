@@ -96,7 +96,7 @@ def main():
             print("Manifest ready (preflight only; external execution disabled)")
         elif len(args) == 3 and args[0] == "recover-expired" and args[2] == "cleanup-verified":
             plan = decode_plan(raw, args[1])
-            sessions.recover_expired(plan.intent, cleanup_verified=True)
+            sessions.recover_expired(plan.intent, cleanup_verified=True, expected_manifest_sha256=plan.digest)
             print("Expired session marked failed after trusted cleanup acknowledgement")
         else:
             raise ValueError("Unsupported launch operation")

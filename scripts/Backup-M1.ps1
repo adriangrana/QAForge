@@ -26,6 +26,10 @@ try {
     $image = ((Invoke-QAForgeDocker inspect --format '{{.Image}}' $db) -join '').Trim()
     if ($image -cnotmatch '^sha256:[a-f0-9]{64}$') { throw 'Unexpected database image identity' }
     $schemaVersion = Get-QAForgeDatabaseSchemaVersion $db
+    if ($schemaVersion -ge 12) {
+        $openTargets = ((Invoke-QAForgeDocker exec $db psql -X -qAt -v ON_ERROR_STOP=1 -U qaforge -d qaforge -c "SELECT count(*) FROM target_read_sessions WHERE closed_at IS NULL;") -join '').Trim()
+        if ($openTargets -cne '0') { throw 'Backup requires all target sessions to be terminal and host cleanup reconciled' }
+    }
     $before = @(Get-QAForgeDatabaseFingerprint $db $schemaVersion)
     $nonce = [guid]::NewGuid().ToString('N')
     $root = Join-Path ([IO.Path]::GetFullPath($BackupRoot)) "m1-backup-$nonce"
@@ -42,7 +46,7 @@ try {
     $size = (Get-Item -LiteralPath $archive).Length
     if ($size -le 0) { throw 'Empty backup archive' }
     $manifest = [ordered]@{
-        schema= $(switch ($schemaVersion) { 9 { 'qaforge-m1-backup-v1' } 10 { 'qaforge-m2-backup-v2' } 11 { 'qaforge-m2-backup-v3' } 12 { 'qaforge-m2-backup-v4' } 13 { 'qaforge-m2-backup-v5' } })
+        schema= $(switch ($schemaVersion) { 9 { 'qaforge-m1-backup-v1' } 10 { 'qaforge-m2-backup-v2' } 11 { 'qaforge-m2-backup-v3' } 12 { 'qaforge-m2-backup-v4' } 13 { 'qaforge-m2-backup-v5' } 14 { 'qaforge-m2-backup-v6' } })
         project=$Project
         created_utc=[DateTime]::UtcNow.ToString('o')
         postgres_image_id=$image

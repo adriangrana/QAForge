@@ -1,4 +1,4 @@
-"""Trusted acceptance-only v9->v10->v11->v12->v13 upgrade of a disposable separate database."""
+"""Trusted acceptance-only v9->v10->v11->v12->v13->v14 upgrade of a disposable separate database."""
 from __future__ import annotations
 
 import os
@@ -47,7 +47,7 @@ def main():
 
     os.environ["QAFORGE_DB_NAME"] = "qaforge_migration_control"
     migrations = sorted((Path(store.__file__).parent / "migrations").glob("*.sql"))
-    assert [int(p.name[:3]) for p in migrations] == list(range(1, 14))
+    assert [int(p.name[:3]) for p in migrations] == list(range(1, 15))
     with store.connect() as conn:
         assert conn.execute("SELECT count(*) AS n FROM pg_tables WHERE schemaname='public'").fetchone()["n"] == 0
         conn.execute("CREATE TABLE qaforge_migrations (version integer PRIMARY KEY)")
@@ -96,6 +96,15 @@ def main():
     sessions.close(intent, "completed")
     with store.connect() as conn:
         before_sessions = conn.execute("SELECT to_jsonb(s) AS row FROM target_read_sessions s ORDER BY id").fetchall()
+    # Actual v13 observation is retained byte-for-byte; historical sessions must
+    # not be retroactively assigned an invented launch digest.
+    with store.connect() as conn:
+        conn.execute(migrations[12].read_text())
+        conn.execute("INSERT INTO qaforge_migrations VALUES (13)")
+    from qaforge.m2_target_reports import import_controlled_report
+    payload = {"states": [{"path": "/catalog", "http_status": 200, "outcome": "observed", "links_truncated": False}],
+               "observed_links": [], "stop_reason": "frontier_exhausted"}
+    historical_report = import_controlled_report(intent, payload, start_path="/catalog", max_pages=2)
     store.migrate()
     store.migrate()  # idempotent
     with store.connect() as conn:
@@ -109,8 +118,9 @@ def main():
         for table in ("fixture_jobs", "fixture_runs"):
             assert conn.execute(sql.SQL("SELECT environment_id FROM {} WHERE id=%s").format(sql.Identifier(table)),
                                 (source_id,)).fetchone()["environment_id"] == project_id
-        assert conn.execute("SELECT to_jsonb(s) AS row FROM target_read_sessions s ORDER BY id").fetchall() == before_sessions
-        assert conn.execute("SELECT count(*) AS n FROM target_static_reports").fetchone()["n"] == 0
+        assert conn.execute("SELECT to_jsonb(s) - 'launch_manifest_sha256' AS row FROM target_read_sessions s ORDER BY id").fetchall() == before_sessions
+        assert conn.execute("SELECT launch_manifest_sha256 FROM target_read_sessions WHERE id=%s", (intent.id,)).fetchone()["launch_manifest_sha256"] is None
+        assert conn.execute("SELECT * FROM target_static_reports WHERE session_id=%s", (intent.id,)).fetchone() == historical_report
         assert conn.execute("SELECT to_jsonb(t) AS row FROM target_read_policies t ORDER BY id").fetchall() == before_targets
         assert conn.execute("SELECT to_jsonb(e) AS row FROM fixture_environments e ORDER BY id").fetchall() == before_envs
         envs = conn.execute("SELECT * FROM fixture_environments ORDER BY id").fetchall()
@@ -118,7 +128,7 @@ def main():
         assert len(envs) == 3 and len(defaults) == 2 and all(e["id"] == e["project_id"] for e in defaults)
         assert next(e for e in envs if e["id"] == existing_env)["max_requests"] == 8
         assert next(e for e in envs if e["id"] == project_id)["scope_version"] == "http-demo-form-v1"
-        assert {r["version"] for r in conn.execute("SELECT version FROM qaforge_migrations")} == set(range(1, 14))
+        assert {r["version"] for r in conn.execute("SELECT version FROM qaforge_migrations")} == set(range(1, 15))
     for table in ("fixture_jobs", "fixture_runs"):
         try:
             with store.connect() as conn:
@@ -128,7 +138,7 @@ def main():
             pass
         else:
             raise AssertionError("cross-project environment foreign key not enforced")
-    print("Schema 9 -> 10 -> 11 -> 12 -> 13 migration control passed")
+    print("Schema 9 -> 10 -> 11 -> 12 -> 13 -> 14 migration control passed")
 
 
 if __name__ == "__main__":
