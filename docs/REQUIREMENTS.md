@@ -112,3 +112,7 @@ A suite groups 1–10 distinct saved tests from a single environment, has immuta
 ### M2.5 regression reference
 
 The operator may save one fully observed labelled run as immutable baseline per suite and compare exact compatible candidate evidence. Build labels are annotations only. Incomplete evidence must not imply a fix or successful regression. Native acceptance pending.
+
+### M2.6 first increment
+
+M2.6 API testing first vertical slice: read-only OpenAPI GET status assertions against existing manifest-bound completed controlled static observations. Uses the existing bounded JSON preview, exact scope and canonical report digest/structure check. Distinguishes declared, undeclared and unverified statuses; skipped operations counted without exposing excluded strings. No new target connection, no contract persistence, no arbitrary executable input. A declared 404 is not a healthy response and an unvisited path cannot pass. Response is bound to session, target, policy, manifest, report and exact raw contract SHA-256. This checks observed HTML document statuses (currently 200/404/500), not live JSON API calls or response schemas. UI appears in Test automation; requires a saved observation in a specific environment. Schema stays 17. Live API testing with JSON schema and business assertions remains a separate requirement. Native acceptance pending.

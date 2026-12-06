@@ -174,3 +174,7 @@ Composite FKs and trusted source validation prevent cross-environment group memb
 ### Regression evidence boundary
 
 Exact suite/run scope FK, original source hashes, actual queued plan digest and matching budgets protect comparison identity. No new request permission. Historical labels remain NULL, operator labels are not trusted as artifact identity. No baseline overwrites. Native acceptance pending.
+
+### Offline API status evidence boundary
+
+M2.6 API testing first vertical slice: read-only OpenAPI GET status assertions against existing manifest-bound completed controlled static observations. Uses the existing bounded JSON preview, exact scope and canonical report digest/structure check. Distinguishes declared, undeclared and unverified statuses; skipped operations counted without exposing excluded strings. No new target connection, no contract persistence, no arbitrary executable input. A declared 404 is not a healthy response and an unvisited path cannot pass. Response is bound to session, target, policy, manifest, report and exact raw contract SHA-256. This checks observed HTML document statuses (currently 200/404/500), not live JSON API calls or response schemas. UI appears in Test automation; requires a saved observation in a specific environment. Schema stays 17. Requests require the operator token, exact project/environment/session and bounded JSON body; invalid or missing evidence is refused. No user-supplied URLs are dialed and no raw excluded paths are returned. The native gate checks the admission ledger is unchanged.

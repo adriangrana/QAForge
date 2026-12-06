@@ -128,3 +128,9 @@ Command: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test
 Observed in container CPython 3.13.5: PYTHONPATH=backend python -m pytest -q -p no:cacheprovider backend/tests/test_regression_model.py -> 30 passed in 0.06s. Both locally reconstructed file hashes match Git blobs 74feab4adfab1677662fdcbabb1b28e0c50c5d98 and f51986d9cfc4cf9d408f9ac104a33c5c3cee1e48. Docker, PostgreSQL and PowerShell not available in local environment; complete TypeScript build and native acceptance not executed.
 
 Command: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite TestRegressions -Port 18084`. Expected 9 checks / 31 pytest. Controlled clean and defective groups, cancelled control, baseline immutability and scope, responsive UI, historical migration, nonempty backup and API recreation.
+
+### ApiStatusContracts focused validation (pending)
+
+Actually executed locally: PYTHONPATH=backend python -m pytest -q -p no:cacheprovider backend/tests/test_api_status_contract.py -> 19 passed in 0.06s. All six reconstructed files matched committed Git blobs: api_status_contract.py 90fb8a03ec77e5d8bcdb352911d3364c338c6be8, test_api_status_contract.py 61255aca73ec8997a9973e8e3495a8c246deba7d, openapi_preview.py d66d0d000f742f4db1930699134e44140770e97a, target_comparison.py 585257f395dbede5fe30c889bb41de09d70aa6f2, target_report.py 98a5e2d1bac5366119fcf647522a7387348c3e9a, target_scope.py 15d50794381059066db3410b359445e0979d960c. Docker and PowerShell not available in local environment; full TypeScript compilation and native integration remain pending.
+
+Command: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite ApiStatusContracts -Port 18084`. Expected 10 checks / 20 pytest. One genuine manifest-bound TLS fixture topology, status declaration mismatch, declared error control, invalid and foreign requests, responsive UI, no state mutation. Schema remains 17.

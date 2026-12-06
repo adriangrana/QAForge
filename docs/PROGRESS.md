@@ -805,6 +805,24 @@ Expected 9 script checks (3 setup/source + 6 regression checks) and 31 pytest (3
 
 Owner artifact qaforge-m1-focus-19f00e97: 30 pure tests passed (0.03s), four genuine member replays passed (both clean not_observed; both defective reproduced), and labelled groups including cancelled control persisted. Native UI failed at exact get_by_label("Regression suite") with 30s timeout; migration and backup checks did not execute. Reproduced locally using system Chromium with Playwright and a minimal HTML fixture: implicit wrapping label containing a select and its option texts returned count=0 for exact label; adding aria-label returned count=1 and select_option successfully selected the intended value. Corrected all three regression selectors (suite, baseline, candidate) with explicit accessible labels; added bounded assertions for exact accessible controls and suite option identity, retaining original exact label interactions and all acceptance checks. No schema, queue or regression logic changes. Full native TestRegressions gate still pending.
 
+## M2.5 Regressions accepted; M2.6 API status assertion increment — 2026-12-06
+
+Owner reported TestRegressions PASS: 30 pure pytest in 0.03s, 1 native Chromium pytest in 2.48s, 9 script checks in 87.54s; artifact qaforge-m1-focus-29945e3f. Both clean member replays not_observed, both defective reproduced, cancelled control, scoped immutable baseline and responsive UI, historical migration to schema 17, nonempty backup/restore and API recreation passed. Exact tested HEAD not in output; focused gate accepted as owner evidence, not full M1/M2.
+
+M2.6 API testing first vertical slice: read-only OpenAPI GET status assertions against existing manifest-bound completed controlled static observations. Uses the existing bounded JSON preview, exact scope and canonical report digest/structure check. Distinguishes declared, undeclared and unverified statuses; skipped operations counted without exposing excluded strings. No new target connection, no contract persistence, no arbitrary executable input. A declared 404 is not a healthy response and an unvisited path cannot pass. Response is bound to session, target, policy, manifest, report and exact raw contract SHA-256. This checks observed HTML document statuses (currently 200/404/500), not live JSON API calls or response schemas. UI appears in Test automation; requires a saved observation in a specific environment. Schema stays 17.
+
+Commits ff0c69b (scoped evidence checker, API and UI) and 42adff4 (focused native gate and model tests).
+
+Actually executed locally: PYTHONPATH=backend python -m pytest -q -p no:cacheprovider backend/tests/test_api_status_contract.py -> 19 passed in 0.06s. All six reconstructed files matched committed Git blobs: api_status_contract.py 90fb8a03ec77e5d8bcdb352911d3364c338c6be8, test_api_status_contract.py 61255aca73ec8997a9973e8e3495a8c246deba7d, openapi_preview.py d66d0d000f742f4db1930699134e44140770e97a, target_comparison.py 585257f395dbede5fe30c889bb41de09d70aa6f2, target_report.py 98a5e2d1bac5366119fcf647522a7387348c3e9a, target_scope.py 15d50794381059066db3410b359445e0979d960c. Docker and PowerShell not available in local environment; full TypeScript compilation and native integration remain pending.
+
+Next disposable focused gate:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite ApiStatusContracts -Port 18084
+```
+
+Expected 10 script checks and 20 pytest (19 pure, 1 native API/Chromium); one genuine manifest-bound TLS fixture observation topology, exact status assertion mismatch and declared-error control, authentication/scope/size refusals, responsive UI, unchanged saved report and durable admission ledger. No migration or backup repetition needed because schema 17 remains unchanged. This gate does not replace full acceptance. Direct controlled JSON API transport, bounded response assertions, durable host launcher/public execution gates, authenticated SPA, attested builds and broader lifecycle remain pending. Do not upgrade persistent installation.
+
 # Handoff template (append at each functional checkpoint)
 
 - Date, local commit, milestone and status:

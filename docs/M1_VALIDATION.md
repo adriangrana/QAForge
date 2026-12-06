@@ -536,3 +536,11 @@ Owner reported TestSuites PASS: 23 pure pytest in 0.03s, 1 native Chromium pytes
 Observed in container CPython 3.13.5: PYTHONPATH=backend python -m pytest -q -p no:cacheprovider backend/tests/test_regression_model.py -> 30 passed in 0.06s. Both locally reconstructed file hashes match Git blobs 74feab4adfab1677662fdcbabb1b28e0c50c5d98 and f51986d9cfc4cf9d408f9ac104a33c5c3cee1e48. Docker, PostgreSQL and PowerShell not available in local environment; complete TypeScript build and native acceptance not executed.
 
 Next: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite TestRegressions -Port 18084` in disposable validation worktree. Expected 9 checks / 31 pytest; not full M2 acceptance.
+
+### Regressions owner acceptance and next API status gate
+
+Owner reported TestRegressions PASS: 30 pure pytest in 0.03s, 1 native Chromium pytest in 2.48s, 9 script checks in 87.54s; artifact qaforge-m1-focus-29945e3f. Both clean member replays not_observed, both defective reproduced, cancelled control, scoped immutable baseline and responsive UI, historical migration to schema 17, nonempty backup/restore and API recreation passed. Exact tested HEAD not in output; focused gate accepted as owner evidence, not full M1/M2.
+
+Actually executed locally: PYTHONPATH=backend python -m pytest -q -p no:cacheprovider backend/tests/test_api_status_contract.py -> 19 passed in 0.06s. All six reconstructed files matched committed Git blobs: api_status_contract.py 90fb8a03ec77e5d8bcdb352911d3364c338c6be8, test_api_status_contract.py 61255aca73ec8997a9973e8e3495a8c246deba7d, openapi_preview.py d66d0d000f742f4db1930699134e44140770e97a, target_comparison.py 585257f395dbede5fe30c889bb41de09d70aa6f2, target_report.py 98a5e2d1bac5366119fcf647522a7387348c3e9a, target_scope.py 15d50794381059066db3410b359445e0979d960c. Docker and PowerShell not available in local environment; full TypeScript compilation and native integration remain pending.
+
+Next: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite ApiStatusContracts -Port 18084` in disposable validation worktree. Expected 10 checks / 20 pytest; not full M2 acceptance.
