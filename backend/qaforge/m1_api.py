@@ -25,6 +25,7 @@ from . import m2_target_reports as target_reports
 from .project_policy import SCOPE_VERSION
 from .regression_export import export_regression
 from .m2_insights import build_insights
+from . import m2_test_library as library
 from .openapi_preview import MAX_CONTRACT_BYTES, preview_contract
 from .target_scope import ProposedReadScope
 
@@ -135,6 +136,55 @@ def require_environment_filter(project_id: UUID | None, environment_id: UUID | N
             raise HTTPException(422, detail="Project required with environment")
         if environments.get(project_id, environment_id) is None:
             raise HTTPException(404, detail="Environment not found")
+
+
+
+def library_operation(operation, *args):
+    try:
+        return operation(*args)
+    except library.Missing as exc:
+        raise HTTPException(404, detail=str(exc)) from exc
+    except (library.Conflict, jobs.Conflict) as exc:
+        raise HTTPException(409, detail=str(exc)) from exc
+    except ValueError:
+        raise HTTPException(422, detail="Invalid or incompatible saved test source") from None
+
+
+class LibraryReplay(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mode: Literal["clean", "defective"]
+
+
+@app.get("/api/v1/projects/{project_id}/environments/{environment_id}/test-library", dependencies=[Depends(authorize)])
+def test_library(project_id: UUID, environment_id: UUID):
+    require_environment_filter(project_id, environment_id)
+    return library_operation(library.list_library, project_id, environment_id)
+
+
+@app.put("/api/v1/projects/{project_id}/environments/{environment_id}/test-library/sources/{source_run_id}/{source_ref}",
+         dependencies=[Depends(authorize)])
+def save_library_test(project_id: UUID, environment_id: UUID, source_run_id: UUID, source_ref: str):
+    require_environment_filter(project_id, environment_id)
+    return library_operation(library.save, project_id, environment_id, source_run_id, source_ref)
+
+
+@app.get("/api/v1/projects/{project_id}/environments/{environment_id}/test-library/{test_id}/regression", dependencies=[Depends(authorize)])
+def export_library_test(project_id: UUID, environment_id: UUID, test_id: UUID):
+    require_environment_filter(project_id, environment_id)
+    source = library_operation(library.export, project_id, environment_id, test_id)
+    return Response(source, media_type="text/plain", headers={
+        "Content-Disposition": f'attachment; filename="qaforge-test-{test_id}.spec.ts"',
+        "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'",
+    })
+
+
+@app.post("/api/v1/projects/{project_id}/environments/{environment_id}/test-library/{test_id}/replay",
+          status_code=202, dependencies=[Depends(authorize)])
+def replay_library_test(project_id: UUID, environment_id: UUID, test_id: UUID, body: LibraryReplay,
+                        idempotency_key: UUID = Header(alias="Idempotency-Key")):
+    require_environment_filter(project_id, environment_id)
+    return library_operation(library.replay, project_id, environment_id, test_id, idempotency_key, body.mode)
 
 
 @app.get("/api/v1/projects/{project_id}/environments/{environment_id}/static-reports",
