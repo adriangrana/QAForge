@@ -59,7 +59,14 @@ def fixture(mode, budget):
             self.reply(*data[self.path])
 
         def send_error(self, code, message=None, explain=None):
-            self.serve()
+            nonlocal used
+            if used >= budget:
+                audit["budget_denied"] += 1
+                self.reply(429, {})
+            else:
+                used += 1
+                audit["denied"] += 1
+                self.reply(403, {})
 
         do_GET = do_POST = do_HEAD = do_CONNECT = do_PUT = do_DELETE = do_OPTIONS = do_PATCH = serve
 

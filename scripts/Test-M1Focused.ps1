@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)]
-    [ValidateSet('Fingerprint','Regression','Navigation','Isolation','Observation','Cyclic','Resources','FormPolicy','Exports','Backup','Dashboard','Environments','TargetPolicy','UIProbe','Targets','TargetReadiness','GatewayBridge','TargetPipeline','TargetEgress','TargetFirewall','TargetConnector','TargetTopology','TargetReports','TargetReportUI','TargetLaunch','TargetProvision','TargetLifecycle','TargetLifecycleBatch','TestLibrary','TestSuites','TestRegressions','ApiStatusContracts')]
+    [ValidateSet('Fingerprint','Regression','Navigation','Isolation','Observation','Cyclic','Resources','FormPolicy','Exports','Backup','Dashboard','Environments','TargetPolicy','UIProbe','Targets','TargetReadiness','GatewayBridge','TargetPipeline','TargetEgress','TargetFirewall','TargetConnector','TargetTopology','TargetReports','TargetReportUI','TargetLaunch','TargetProvision','TargetLifecycle','TargetLifecycleBatch','TestLibrary','TestSuites','TestRegressions','ApiStatusContracts','ApiJsonContracts')]
     [string]$Suite,
     [ValidateRange(1024,65535)][int]$Port = 18082,
     [switch]$ColdBuild
@@ -65,6 +65,7 @@ try {
                 'TargetEgress' { $testArgs += @('backend/tests/test_target_egress.py','backend/tests/test_target_bound_gateway.py') }
                 'TargetFirewall' { $testArgs += 'backend/tests/test_target_firewall.py' }
                 'TargetConnector' { $testArgs += @('backend/tests/test_target_connector.py','backend/tests/test_target_connector_gateway.py','backend/tests/test_target_session_read.py','backend/tests/test_target_bound_gateway.py') }
+                'ApiJsonContracts' { $testArgs += 'backend/tests/test_api_json_contract.py' }
                 'Regression' { }
                 default { throw 'Unknown focused engine suite' }
             }
