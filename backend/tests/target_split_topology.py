@@ -20,7 +20,7 @@ from qaforge.target_deadline import Outcome, run_bounded
 from qaforge.target_egress import EgressBinding
 from qaforge.target_session import SessionDenied, SessionIntent
 from qaforge.target_runtime import PLAN_PATH, load_manifest
-from qaforge.target_lifecycle import TERMINAL_PATH, read_terminal, serve_until_terminal
+from qaforge.target_lifecycle import TERMINAL_PATH, read_terminal, serve_private_socket
 from qaforge.target_static_gateway import read_connector_static, supervise_session
 from target_pipeline_broker import ORIGIN, SCOPE, HOME, CATALOG, IPC_PATH
 
@@ -72,11 +72,12 @@ def upstream():
                     tls.sendall(b"HTTP/1.1 " + status + b"\r\nContent-Type: text/html; charset=utf-8\r\n"
                                 + b"Content-Length: " + str(len(body)).encode("ascii")
                                 + b"\r\nConnection: close\r\nSet-Cookie: fixture=canary\r\nX-Fixture-Private: canary\r\n\r\n" + body)
+            print("Split upstream completed one approved TLS read", flush=True)
     assert names == ["example.com", "example.com"]
     print("Split upstream verified two exact GETs and TLS SNI", flush=True)
 
 
-def connector_worker(intent, binding, actual, canary):
+def connector_worker(intent, binding, actual, canary, terminal=None):
     from target_firewall_control import assert_unprivileged, fixture_address, blocked, tcp
     from qaforge import target_transport as transport
     assert_unprivileged()
@@ -105,21 +106,29 @@ def connector_worker(intent, binding, actual, canary):
                                        SOCK_STREAM=socket.SOCK_STREAM)
     transport.ssl.create_default_context = lambda: context
     socket.getaddrinfo = no_dns
-    plan = ConnectorPlan(intent.id, binding.digest, SCOPE, binding.addresses, intent.max_requests)
+    plan = ConnectorPlan(intent.id, binding.digest, binding.policy.scope, binding.addresses, intent.max_requests)
     deadline = time.monotonic() + 40
     connector = Connector(plan, deadline=deadline)
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
-        listener.bind(CONNECTOR_PATH)
-        os.chmod(CONNECTOR_PATH, 0o600)
-        listener.listen(1)
-        print("Split restricted connector ready", flush=True)
-        for _ in range(2):
-            listener.settimeout(max(0.1, deadline-time.monotonic()))
-            peer, _ = listener.accept()
-            with peer:
-                connector.serve(peer)
-    assert dials == [(LOGICAL_IP, 443)] * 2
-    print("Split connector verified two pinned TLS dials; kernel canary blocked", flush=True)
+    if terminal is not None:
+        assert read_terminal(TERMINAL_PATH) is None
+        reason = serve_private_socket(CONNECTOR_PATH, connector.serve, deadline=deadline,
+                                      ready=lambda: print("Split restricted connector ready", flush=True))
+        assert reason == terminal
+    else:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+            listener.bind(CONNECTOR_PATH)
+            os.chmod(CONNECTOR_PATH, 0o600)
+            listener.listen(1)
+            print("Split restricted connector ready", flush=True)
+            for _ in range(2):
+                listener.settimeout(max(0.1, deadline-time.monotonic()))
+                peer, _ = listener.accept()
+                with peer:
+                    connector.serve(peer)
+    # Counts below are assertions of this synthetic acceptance, never a service stop condition.
+    expected = 1 if terminal == "cancelled" else 2
+    assert dials == [(LOGICAL_IP, 443)] * expected
+    print(f"Split connector verified {expected} pinned TLS dials; kernel canary blocked", flush=True)
 
 
 def broker_worker(intent, binding, connections=4):
@@ -135,15 +144,16 @@ def broker_worker(intent, binding, connections=4):
         return read_connector_static(intent, url, binding=binding,
                 expected_egress_sha256=binding.digest, socket_path=CONNECTOR_PATH,
                 deadline=deadline, reserve=sessions.reserve, still_valid=sessions.still_valid)
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
-        listener.bind(IPC_PATH)
-        os.chmod(IPC_PATH, 0o600)
-        listener.listen(2)
-        print("Split durable broker ready", flush=True)
-        if connections is None:
-            serve_until_terminal(listener, lambda peer: serve_connection(
-                peer, fetch, scope=binding.policy.scope, deadline=deadline), deadline=deadline)
-        else:
+    if connections is None:
+        serve_private_socket(IPC_PATH, lambda peer: serve_connection(
+            peer, fetch, scope=binding.policy.scope, deadline=deadline), deadline=deadline,
+            ready=lambda: print("Split durable broker ready", flush=True))
+    else:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+            listener.bind(IPC_PATH)
+            os.chmod(IPC_PATH, 0o600)
+            listener.listen(2)
+            print("Split durable broker ready", flush=True)
             for _ in range(connections):
                 listener.settimeout(max(0.1, deadline-time.monotonic()))
                 peer, _ = listener.accept()
@@ -151,7 +161,7 @@ def broker_worker(intent, binding, connections=4):
                     serve_connection(peer, fetch, scope=SCOPE, deadline=deadline)
 
 
-def broker(intent, binding, manifest=None):
+def broker(intent, binding, manifest=None, expected_terminal='completed'):
     from qaforge import m2_target_sessions as sessions
     from qaforge.project_policy import DEFAULT_PROJECT
     assert intent.project_id != DEFAULT_PROJECT and os.environ["QAFORGE_DB_NAME"] == "qaforge"
@@ -175,16 +185,17 @@ def broker(intent, binding, manifest=None):
         connections = None
     result = supervise_session(intent, broker_worker, (intent,binding,connections),
                                open_fresh=opener, close=sessions.close, terminal_reason=terminal_reason)
-    assert result is Outcome.COMPLETED, result.value
+    assert result is Outcome(expected_terminal), result.value
     row = sessions.open_session(intent)
-    assert row["requests_used"] == 2 and row["close_reason"] == "completed" and row["closed_at"] is not None
+    expected = 1 if expected_terminal == "cancelled" else 2
+    assert row["requests_used"] == expected and row["close_reason"] == expected_terminal and row["closed_at"] is not None
     try:
         sessions.open_fresh_session(intent)
     except SessionDenied:
         pass
     else:
         raise AssertionError("Closed session relaunched")
-    print("Split durable broker: exactly two reservations; session closed", flush=True)
+    print(f"Split durable broker: exactly {expected} reservations; session closed ({expected_terminal})", flush=True)
 
 
 def main():
@@ -197,17 +208,20 @@ def main():
         assert outcome is Outcome.COMPLETED, outcome.value
     elif len(args) == 6 and args[0] == "broker":
         broker(*identities(args[1:]))
-    elif len(args) in (2, 4) and args[0] in ("manifest-broker", "manifest-connector"):
+    elif len(args) in (2, 4, 5) and args[0] in ("manifest-broker", "manifest-connector", "manifest-cancel-broker"):
         plan = load_manifest(PLAN_PATH, args[1])
         # These fixture-only entrypoints still have the existing controlled
         # TLS upstream and two-document contract, never a public target.
         assert (plan.binding.policy.scope == SCOPE and plan.binding.addresses == (LOGICAL_IP,)
                 and plan.intent.max_requests == plan.max_pages == 2
                 and plan.intent.seconds == 35 and plan.start_path == "/")
-        if args[0] == "manifest-broker" and len(args) == 2:
-            broker(plan.intent, plan.binding, manifest=plan)
-        elif args[0] == "manifest-connector" and len(args) == 4:
-            outcome = run_bounded(connector_worker, (plan.intent,plan.binding,args[2],args[3]), seconds=45)
+        if args[0] in ("manifest-broker", "manifest-cancel-broker") and len(args) == 2:
+            broker(plan.intent, plan.binding, manifest=plan,
+                   expected_terminal="cancelled" if args[0] == "manifest-cancel-broker" else "completed")
+        elif args[0] == "manifest-connector" and len(args) in (4, 5):
+            terminal = args[4] if len(args) == 5 else "completed"
+            assert terminal in ("completed", "cancelled")
+            outcome = run_bounded(connector_worker, (plan.intent,plan.binding,args[2],args[3],terminal), seconds=45)
             assert outcome is Outcome.COMPLETED, outcome.value
         else:
             raise SystemExit("Invalid manifest fixture role")

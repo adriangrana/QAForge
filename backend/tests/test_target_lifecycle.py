@@ -92,3 +92,44 @@ def test_deadline_without_host_decision(tmp_path):
         with pytest.raises(TimeoutError):
             serve_until_terminal(listener, lambda peer: pytest.fail('unexpected peer'),
                                  deadline=time.monotonic()+0.12, path=tmp_path / 'terminal')
+
+
+@pytest.mark.parametrize('mode', [0o755, 0o770])
+def test_private_socket_refuses_shared_directory(tmp_path, mode):
+    from qaforge.target_lifecycle import serve_private_socket
+    shared = tmp_path / 'shared'
+    shared.mkdir()
+    shared.chmod(mode)
+    with pytest.raises(ValueError):
+        serve_private_socket(shared / 'socket', lambda peer: None,
+                             deadline=time.monotonic()+1, path=tmp_path / 'terminal')
+    assert not (shared / 'socket').exists()
+
+
+def test_private_socket_refuses_stale_entry(tmp_path):
+    from qaforge.target_lifecycle import serve_private_socket
+    shared = tmp_path / 'private'
+    shared.mkdir(mode=0o700)
+    address = shared / 'socket'
+    address.write_text('stale')
+    with pytest.raises(OSError):
+        serve_private_socket(address, lambda peer: None,
+                             deadline=time.monotonic()+1, path=tmp_path / 'terminal')
+    assert address.read_text() == 'stale'
+
+
+def test_private_socket_can_finish_without_connections(tmp_path):
+    from qaforge.target_lifecycle import serve_private_socket
+    from threading import Event
+    shared = tmp_path / 'private'
+    shared.mkdir(mode=0o700)
+    address, marker = shared / 'socket', tmp_path / 'terminal'
+    ready = Event()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(serve_private_socket, address, lambda peer: pytest.fail('unexpected peer'),
+                             deadline=time.monotonic()+3, path=marker, ready=ready.set)
+        assert ready.wait(1)
+        assert address.stat().st_mode & 0o777 == 0o600
+        assert not future.done()
+        publish_terminal(marker, 'completed')
+        assert future.result(timeout=2) == 'completed'

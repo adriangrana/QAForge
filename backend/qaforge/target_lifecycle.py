@@ -72,6 +72,25 @@ def serve_until_terminal(listener, serve, *, deadline, path=TERMINAL_PATH):
             serve(peer)
 
 
+def serve_private_socket(address, serve, *, deadline, path=TERMINAL_PATH, ready=lambda: None):
+    """Serve in a fresh role-private volume; never reuse an old socket.
+
+    The caller owns OS network/mount isolation and the absolute deadline.
+    The terminal file is not located in the shared IPC directory.
+    """
+    address = Path(address)
+    parent = os.lstat(address.parent)
+    if (not stat.S_ISDIR(parent.st_mode) or stat.S_IMODE(parent.st_mode) != 0o700
+            or parent.st_uid != os.geteuid()):
+        raise ValueError('Private socket directory required')
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+        listener.bind(str(address))
+        os.chmod(address, 0o600)
+        listener.listen(2)
+        ready()
+        return serve_until_terminal(listener, serve, deadline=deadline, path=path)
+
+
 def main():
     try:
         role, digest, reason = sys.argv[1:]

@@ -1,9 +1,25 @@
+# Bounded polling of exact owned container IDs; Docker CLI responsiveness is
+# still a prerequisite. Never use a name-pattern deletion or unbounded wait.
+function Wait-QAForgeSplitExit {
+    param([string]$Id,[Diagnostics.Stopwatch]$Clock,[int]$Limit)
+    if ($Id -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid split container identity' }
+    do {
+        if ($Clock.Elapsed.TotalSeconds -ge $Limit) { throw 'Split role exceeded host deadline' }
+        $running = ((Docker inspect --format '{{.State.Running}}' $Id) -join '').Trim()
+        if ($running -ceq 'false') { break }
+        if ($running -cne 'true') { throw 'Invalid split role state' }
+        Start-Sleep -Milliseconds 100
+    } while ($true)
+    if (((Docker inspect --format '{{.State.ExitCode}}' $Id) -join '').Trim() -cne '0') { throw 'Split role failed' }
+}
+
 # Disposable integrated split connector gate; never a production launcher.
 function Invoke-QAForgeTargetTopologyAcceptance {
-    param([string]$Project,[string]$Root,[string]$WorkerImage,[string]$Base,[hashtable]$Headers,[guid]$ProjectId,[switch]$PersistReport,[switch]$VerifyDashboard,[switch]$ManifestRun)
+    param([string]$Project,[string]$Root,[string]$WorkerImage,[string]$Base,[hashtable]$Headers,[guid]$ProjectId,[switch]$PersistReport,[switch]$VerifyDashboard,[switch]$ManifestRun,[switch]$CancelRun)
     if ($Project -cnotmatch '^qaforge-m1-(test|focus)-[a-f0-9]{8}$') { throw 'Split topology requires a disposable project' }
     if ($VerifyDashboard -and -not $PersistReport) { throw 'Dashboard gate requires real persisted observations' }
-    if ($ManifestRun -and (-not $PersistReport -or $VerifyDashboard)) { throw 'Manifest gate requires report persistence without unrelated UI/backup checks' }
+    if ($CancelRun -and (-not $ManifestRun -or $PersistReport -or $VerifyDashboard)) { throw 'Cancellation requires isolated manifest mode without report import' }
+    if ($ManifestRun -and (-not $CancelRun -and (-not $PersistReport -or $VerifyDashboard))) { throw 'Manifest gate requires report persistence without unrelated UI/backup checks' }
     . ./scripts/TargetFirewallAcceptance.ps1
     $compose = @('compose','-f','compose.m1.yaml','-p',$Project)
     $storage = "$($Project)_storage"
@@ -82,7 +98,8 @@ function Invoke-QAForgeTargetTopologyAcceptance {
         Docker run @setup $WorkerImage python $control apply $upstreamIp
         # The connector starts only after the policy was installed. No DB network or TLS key.
         $connectorArgs = @('connector') + $identity + @($upstreamIp,$canaryIp)
-        if ($ManifestRun) { $connectorArgs = @('manifest-connector',$planDigest,$upstreamIp,$canaryIp) }
+        $terminalReason = if ($CancelRun) { 'cancelled' } else { 'completed' }
+        if ($ManifestRun) { $connectorArgs = @('manifest-connector',$planDigest,$upstreamIp,$canaryIp,$terminalReason) }
         $connector = ((Docker run -d --name "$Project-split-connector" @common --network "container:$holder" --mount $mounts.connector --mount "$($mounts.trust),readonly" @planMountArgs $WorkerImage python $fixture @connectorArgs) -join '').Trim()
         if ($connector -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid connector identity' }; $ids += $connector
         $ready = $false
@@ -96,6 +113,7 @@ function Invoke-QAForgeTargetTopologyAcceptance {
         # The logical host record is synthetic, never public DNS.
         $brokerArgs = @('broker') + $identity
         if ($ManifestRun) { $brokerArgs = @('manifest-broker',$planDigest) }
+        if ($CancelRun) { $brokerArgs = @('manifest-cancel-broker',$planDigest) }
         $broker = ((Docker create --name "$Project-split-broker" @common --network $storage --add-host example.com.:1.1.1.1 --mount $mounts.ipc --mount "$($mounts.connector),readonly" @planMountArgs -e QAFORGE_DB_HOST=db -e QAFORGE_DB_NAME=qaforge -e QAFORGE_DB_USER=qaforge -e QAFORGE_DB_PASSWORD $apiImage python /tmp/target_split_topology.py @brokerArgs) -join '').Trim()
         if ($broker -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid broker identity' }; $ids += $broker
         Docker cp $fixture "$($broker):/tmp/target_split_topology.py" | Out-Null
@@ -110,9 +128,37 @@ function Invoke-QAForgeTargetTopologyAcceptance {
         }
         if (-not $ready) { throw 'Split broker failed readiness' }
         if ($ManifestRun) {
-            $browserId = ((Docker create --name "$Project-split-browser" --init --network none --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m --mount "$($mounts.ipc),readonly" @planMountArgs -e PYTHONPATH=/app/backend $WorkerImage python -m qaforge.target_runtime browser $planDigest) -join '').Trim()
+            $browserArgs = @('-m','qaforge.target_runtime','browser',$planDigest)
+            if ($CancelRun) { $browserArgs = @('backend/tests/target_cancel_browser.py',$planDigest) }
+            $browserId = ((Docker create --name "$Project-split-browser" --init --network none --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m --mount "$($mounts.ipc),readonly" @planMountArgs -e PYTHONPATH=/app/backend $WorkerImage python @browserArgs) -join '').Trim()
             if ($browserId -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid browser identity' }; $ids += $browserId
             Docker start $browserId | Out-Null
+            if ($CancelRun) {
+                do {
+                    $browserLog = (Docker logs $browserId) -join "`n"
+                    if ($browserLog -match 'Live Chromium reached cancellation barrier after approved read') { break }
+                    if ($executionClock.Elapsed.TotalSeconds -ge 20 -or ((Docker inspect --format '{{.State.Running}}' $browserId) -join '').Trim() -cne 'true') { throw 'Live cancellation barrier not reached' }
+                    Start-Sleep -Milliseconds 100
+                } while ($true)
+                if (((Docker top $browserId) -join "`n") -notmatch '(?i)(chrome|chromium)') { throw 'Expected actual live Chromium process' }
+                Check $true "actual live Chromium paused after one approved TLS read"
+                Docker exec $broker python -m qaforge.target_lifecycle signal $planDigest cancelled
+                Wait-QAForgeSplitExit -Id $broker -Clock $executionClock -Limit 28
+                Docker exec $connector python -m qaforge.target_lifecycle signal $planDigest cancelled
+                Wait-QAForgeSplitExit -Id $connector -Clock $executionClock -Limit 30
+                Docker logs $broker | Tee-Object -FilePath (Join-Path $Root 'cancel-broker.log')
+                Docker logs $connector | Tee-Object -FilePath (Join-Path $Root 'cancel-connector.log')
+                Docker rm -f $browserId | Out-Null
+                $ids = @($ids | Where-Object { $_ -cne $browserId })
+                if (((Docker ps -a --no-trunc --filter "id=$browserId" --format '{{.ID}}') -join '').Trim()) { throw 'Cancelled browser still present' }
+                Check $true "trusted cancellation closed broker and connector and removed exact live Chromium container"
+                Get-Content -Raw -LiteralPath 'backend/tests/target_cancel_control.py' | & docker.exe @compose exec -T api python - @identity
+                if ($LASTEXITCODE -ne 0) { throw 'Cancelled session DB verification failed' }
+                Check $true "cancelled durable session rejects new reads, relaunch, success close and report import"
+                Docker run @setup $WorkerImage python $control inspect | Tee-Object -FilePath (Join-Path $Root 'cancel-firewall-counters.log')
+                Check $true "independent kernel egress remained enforced during live cancellation"
+                return
+            }
             do {
                 $browserRunning = ((Docker inspect --format '{{.State.Running}}' $browserId) -join '').Trim()
                 if ($browserRunning -ceq 'false') { break }
@@ -125,6 +171,10 @@ function Invoke-QAForgeTargetTopologyAcceptance {
             if (((Docker inspect --format '{{.State.Running}}' $broker) -join '').Trim() -cne 'true') { throw 'Broker exited before trusted browser completion' }
             Docker exec $broker python -m qaforge.target_lifecycle signal $planDigest completed
             Check $true "broker stayed alive until the host verified successful browser exit and published terminal decision"
+            Wait-QAForgeSplitExit -Id $broker -Clock $executionClock -Limit 35
+            if (((Docker inspect --format '{{.State.Running}}' $connector) -join '').Trim() -cne 'true') { throw 'Connector exited before trusted terminal decision' }
+            Docker exec $connector python -m qaforge.target_lifecycle signal $planDigest completed
+            Wait-QAForgeSplitExit -Id $connector -Clock $executionClock -Limit 38
         } elseif ($PersistReport) {
             $browserId = ((Docker create --name "$Project-split-browser" --init --network none --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m --mount "$($mounts.ipc),readonly" -e QAFORGE_CONTROLLED_REPORT=1 $WorkerImage python -m pytest -q -p no:cacheprovider backend/tests/target_pipeline_acceptance.py) -join '').Trim()
             if ($browserId -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid browser identity' }; $ids += $browserId
@@ -218,6 +268,9 @@ function Invoke-QAForgeTargetTopologyAcceptance {
                 # Remove namespace users before the namespace holder.
                 [array]::Reverse($ids)
                 Docker rm -f @ids | Out-Null
+                foreach ($id in $ids) {
+                    if (((Docker ps -a --no-trunc --filter "id=$id" --format '{{.ID}}') -join '').Trim()) { throw 'Split container cleanup not verified' }
+                }
             }
         } finally {
             try {
