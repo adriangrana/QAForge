@@ -5,10 +5,10 @@ function Invoke-QAForgeDocker {
     return $result
 }
 
-function Get-QAForgeFingerprintTables([int]$SchemaVersion = 17) {
+function Get-QAForgeFingerprintTables([int]$SchemaVersion = 18) {
     $tables = @('qaforge_migrations','fixture_projects','fixture_runs','fixture_evidence',
                 'fixture_jobs','fixture_job_events','fixture_job_activity')
-    if ($SchemaVersion -notin @(9,10,11,12,13,14,15,16,17)) { throw 'Unsupported fingerprint schema version' }
+    if ($SchemaVersion -notin @(9,10,11,12,13,14,15,16,17,18)) { throw 'Unsupported fingerprint schema version' }
     if ($SchemaVersion -ge 10) { $tables += 'fixture_environments' }
     if ($SchemaVersion -ge 11) { $tables += 'target_read_policies' }
     if ($SchemaVersion -ge 12) { $tables += 'target_read_sessions' }
@@ -32,11 +32,12 @@ function Get-QAForgeDatabaseSchemaVersion([string]$Container) {
         '1,2,3,4,5,6,7,8,9,10,11,12,13,14,15' { return 15 }
         '1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16' { return 16 }
         '1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17' { return 17 }
+        '1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18' { return 18 }
         default { throw 'Unexpected database schema version' }
     }
 }
 
-function ConvertFrom-QAForgeFingerprintJson([string]$Json, [int]$SchemaVersion = 17) {
+function ConvertFrom-QAForgeFingerprintJson([string]$Json, [int]$SchemaVersion = 18) {
     $tables = @(Get-QAForgeFingerprintTables $SchemaVersion)
     try {
         # Windows PowerShell 5.1 emits a JSON array as one pipeline object,
@@ -85,7 +86,7 @@ function Get-QAForgeDatabaseFingerprint([string]$Container, [int]$SchemaVersion 
     return (ConvertFrom-QAForgeFingerprintJson ($raw -join '') $SchemaVersion)
 }
 
-function Get-QAForgeFingerprintJson($Items, [int]$SchemaVersion = 17) {
+function Get-QAForgeFingerprintJson($Items, [int]$SchemaVersion = 18) {
     # Never sort mixed OrderedDictionary / PSCustomObject inputs by an
     # adapted property. Normalize both representations in fixed schema order.
     $tables = @(Get-QAForgeFingerprintTables $SchemaVersion)

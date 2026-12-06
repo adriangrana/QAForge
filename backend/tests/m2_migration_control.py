@@ -1,4 +1,4 @@
-"""Trusted acceptance-only v9->v10->v11->v12->v13->v14->v15->v16->v17 upgrade of a disposable separate database."""
+"""Trusted acceptance-only v9->v10->v11->v12->v13->v14->v15->v16->v17->v18 upgrade of a disposable separate database."""
 from __future__ import annotations
 
 import os
@@ -18,7 +18,20 @@ def rows(conn, table, column, value, strip_environment=False):
         sql.SQL(" - 'environment_id'") if strip_environment else sql.SQL(""),
         sql.Identifier(table), sql.Identifier(column),
     )
-    return [item["row"] for item in conn.execute(query, (value,)).fetchall()]
+    result = [item["row"] for item in conn.execute(query, (value,)).fetchall()]
+    if table == "fixture_jobs":
+        for row in result:
+            # Browser rows must receive only the migration's default kind and NULL API fields.
+            if "job_kind" in row:
+                assert row.pop("job_kind") == "browser"
+                for field in ("api_contract_sha256", "api_result", "api_result_sha256"):
+                    assert row.pop(field) is None
+    return result
+
+
+def rows_in_new_schema(job_id):
+    with store.connect() as conn:
+        return rows(conn, "fixture_jobs", "id", job_id)[0]
 
 
 def main():
@@ -47,7 +60,7 @@ def main():
 
     os.environ["QAFORGE_DB_NAME"] = "qaforge_migration_control"
     migrations = sorted((Path(store.__file__).parent / "migrations").glob("*.sql"))
-    assert [int(p.name[:3]) for p in migrations] == list(range(1, 18))
+    assert [int(p.name[:3]) for p in migrations] == list(range(1, 19))
     with store.connect() as conn:
         assert conn.execute("SELECT count(*) AS n FROM pg_tables WHERE schemaname='public'").fetchone()["n"] == 0
         conn.execute("CREATE TABLE qaforge_migrations (version integer PRIMARY KEY)")
@@ -126,18 +139,36 @@ def main():
     group_id = uuid4()
     with store.connect() as conn:
         jobs._lock(conn)
-        job = jobs._enqueue_locked(conn, uuid4(), "clean", source_run_id=saved["source_run_id"],
-                                   source_state_id=saved["source_ref"], project_id=project_id, environment_id=project_id)
+        # Reconstruct a real validated replay using the v16 insert shape:
+        # the current queue deliberately requires v18 kind columns.
+        verified, worker = library.read_saved(conn, project_id, project_id, saved["id"])
+        ref = verified["source_ref"]
+        plan = ({"kind": "form", **jobs.form_replay_plan(worker, ref[5:])}
+                if ref.startswith("form:") else jobs.replay_plan(worker, ref))
+        limits = conn.execute("SELECT max_actions,max_states,max_requests,seconds FROM fixture_environments WHERE id=%s",
+                              (project_id,)).fetchone()
+        job = conn.execute(
+            """INSERT INTO fixture_jobs(id,idempotency_key,mode,status,source_run_id,source_state_id,replay_plan,
+                                        max_actions,max_states,max_requests,seconds,project_id,environment_id)
+               VALUES (%s,%s,'clean','queued',%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+            (uuid4(),uuid4(),verified["source_run_id"],ref,Jsonb(plan),
+             *(limits[k] for k in ("max_actions","max_states","max_requests","seconds")),project_id,project_id)).fetchone()
+        jobs._event(conn, job["id"], "queued", "operator_requested")
         conn.execute("INSERT INTO fixture_suite_runs(id,project_id,environment_id,suite_id,mode) VALUES (%s,%s,%s,%s,'clean')",
                      (group_id,project_id,project_id,suite["id"]))
         conn.execute("INSERT INTO fixture_suite_run_jobs(run_id,project_id,environment_id,suite_id,ordinal,test_id,job_id) VALUES (%s,%s,%s,%s,1,%s,%s)",
                      (group_id,project_id,project_id,suite["id"],saved["id"],job["id"]))
         before_groups = conn.execute("SELECT to_jsonb(r) AS row FROM fixture_suite_runs r").fetchall()
+        before_job = conn.execute("SELECT to_jsonb(j) AS row FROM fixture_jobs j WHERE id=%s", (job["id"],)).fetchone()["row"]
+    with store.connect() as conn:
+        conn.execute(migrations[16].read_text())
+        conn.execute("INSERT INTO qaforge_migrations VALUES (17)")
     store.migrate()
     store.migrate()  # idempotent
     historic = suites.workspace(project_id, project_id)["runs"][0]
     assert historic["id"] == group_id and historic["build_ref"] is None
     assert historic["items"][0]["job_id"] == job["id"]
+    assert rows_in_new_schema(job["id"]) == before_job
     assert library.list_library(project_id, project_id)["items"] == [saved]
     with store.connect() as conn:
         for table, column in tables:
@@ -163,7 +194,7 @@ def main():
         assert len(envs) == 3 and len(defaults) == 2 and all(e["id"] == e["project_id"] for e in defaults)
         assert next(e for e in envs if e["id"] == existing_env)["max_requests"] == 8
         assert next(e for e in envs if e["id"] == project_id)["scope_version"] == "http-demo-form-v1"
-        assert {r["version"] for r in conn.execute("SELECT version FROM qaforge_migrations")} == set(range(1, 18))
+        assert {r["version"] for r in conn.execute("SELECT version FROM qaforge_migrations")} == set(range(1, 19))
     for table in ("fixture_jobs", "fixture_runs"):
         try:
             with store.connect() as conn:
@@ -173,7 +204,7 @@ def main():
             pass
         else:
             raise AssertionError("cross-project environment foreign key not enforced")
-    print("Schema 9 -> 10 -> 11 -> 12 -> 13 -> 14 -> 15 -> 16 -> 17 migration control passed")
+    print("Schema 9 -> 10 -> 11 -> 12 -> 13 -> 14 -> 15 -> 16 -> 17 -> 18 migration control passed")
 
 
 if __name__ == "__main__":

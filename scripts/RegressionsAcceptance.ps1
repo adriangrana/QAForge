@@ -37,19 +37,19 @@ function Invoke-QAForgeRegressionsAcceptance {
     Docker @compose exec -T db createdb -U qaforge qaforge_migration_control
     try {
         Get-Content -Raw -LiteralPath 'backend/tests/m2_migration_control.py' | & docker.exe @compose exec -T api python - $SourceRunId
-        Check ($LASTEXITCODE -eq 0) "schema 9 through 17 preserves historical suite without fabricated label"
+        Check ($LASTEXITCODE -eq 0) "schema 9 through 18 preserves historical suite without fabricated label"
     } finally { Docker @compose exec -T db dropdb -U qaforge qaforge_migration_control }
     Docker @compose stop api
     $backup = & ./scripts/Backup-M1.ps1 -Project $Project -BackupRoot (Join-Path $Root 'regression-backup')
     $manifest = Get-Content -Raw -LiteralPath (Join-Path $backup.folder 'manifest.json') | ConvertFrom-Json
     $verified = & ./scripts/Test-M1Backup.ps1 -Folder $backup.folder
     $verified | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $backup.folder 'verification.json') -Encoding UTF8
-    Check ($manifest.schema -eq 'qaforge-m2-backup-v9' -and @($manifest.tables).Count -eq 17 -and
+    Check ($manifest.schema -eq 'qaforge-m2-backup-v10' -and @($manifest.tables).Count -eq 17 -and
         ($manifest.tables | Where-Object name -eq 'fixture_regression_baselines').rows -eq 1 -and
         ($manifest.tables | Where-Object name -eq 'fixture_suite_runs').rows -eq 3 -and
         ($manifest.tables | Where-Object name -eq 'fixture_suite_run_jobs').rows -eq 6 -and
         $verified.verified -and $verified.container_removed -and
-        $verified.schema_versions -eq '1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17') "schema 17 backup restores baseline and exact labelled suite jobs"
+        $verified.schema_versions -eq '1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18') "schema 18 backup restores baseline and exact labelled suite jobs"
     Docker @compose up -d --wait
     $after = Invoke-RestMethod -Uri "$prefix/regressions/$($suite.id)" -Headers $Headers -TimeoutSec 10
     Check ($after.baseline.build_ref -eq 'build-1' -and @($after.runs).Count -eq 3) "baseline and build labels survive API recreation"

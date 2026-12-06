@@ -1,4 +1,4 @@
-# Fast regression for v9 through v17 JSON parsing under the actual host PowerShell version.
+# Fast regression for v9 through v18 JSON parsing under the actual host PowerShell version.
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'BackupSupport.ps1')
 
@@ -12,7 +12,7 @@ function Expect-FingerprintRejection([string]$Json, [string]$Reason, [int]$Schem
     if (-not $rejected) { throw "Fingerprint parser accepted invalid input ($Reason)" }
 }
 
-foreach ($version in @(9,10,11,12,13,14,15,16,17)) {
+foreach ($version in @(9,10,11,12,13,14,15,16,17,18)) {
     $tables = @(Get-QAForgeFingerprintTables $version)
     $count = [math]::Min($version,13) - 2
     if ($version -ge 15) { $count++ }
@@ -44,4 +44,4 @@ foreach ($version in @(9,10,11,12,13,14,15,16,17)) {
     Expect-FingerprintRejection ($json.Replace(('a' * 64), 'bad')) 'malformed SHA-256' $version
     Expect-FingerprintRejection ($json.Replace('"rows":0', '"rows":-1')) 'invalid row count' $version
 }
-Write-Host "Fingerprint parser acceptance passed for schemas 9 through 17 (PowerShell $($PSVersionTable.PSVersion))"
+Write-Host "Fingerprint parser acceptance passed for schemas 9 through 18 (PowerShell $($PSVersionTable.PSVersion))"

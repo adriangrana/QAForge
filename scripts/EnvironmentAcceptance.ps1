@@ -83,7 +83,7 @@ function Invoke-QAForgeEnvironmentAcceptance {
     Docker @compose exec -T db createdb -U qaforge qaforge_migration_control
     try {
         Get-Content -Raw -LiteralPath 'backend/tests/m2_migration_control.py' | & docker.exe @compose exec -T api python - $sourceId
-        Check ($LASTEXITCODE -eq 0) "schema 9 through 17 real-history migration preserves jobs, reports, events, activity and evidence; cross-project FK rejects"
+        Check ($LASTEXITCODE -eq 0) "schema 9 through 18 real-history migration preserves jobs, reports, events, activity and evidence; cross-project FK rejects"
     } finally { Docker @compose exec -T db dropdb -U qaforge qaforge_migration_control }
 
     Docker run --rm --init --network "$($Project)_storage" --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m -e QAFORGE_API_TOKEN -e QAFORGE_UI_TEST_URL=http://api:8000 $WorkerImage python -m pytest -q -p no:cacheprovider backend/tests/environment_acceptance.py

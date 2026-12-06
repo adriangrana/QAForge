@@ -17,6 +17,7 @@ $schemaVersion = switch -CaseSensitive ($manifest.schema) {
     'qaforge-m2-backup-v7' { 15 }
     'qaforge-m2-backup-v8' { 16 }
     'qaforge-m2-backup-v9' { 17 }
+    'qaforge-m2-backup-v10' { 18 }
     default { throw 'Invalid backup manifest' }
 }
 if ($manifest.archive -cne 'database.dump' -or
@@ -52,7 +53,7 @@ try {
         throw 'Restored database differs from backup fingerprint'
     }
     $version = (1..$schemaVersion) -join ','
-    $resultSchema = switch ($schemaVersion) { 9 { 'qaforge-m1-backup-verification-v1' } 10 { 'qaforge-m2-backup-verification-v2' } 11 { 'qaforge-m2-backup-verification-v3' } 12 { 'qaforge-m2-backup-verification-v4' } 13 { 'qaforge-m2-backup-verification-v5' } 14 { 'qaforge-m2-backup-verification-v6' } 15 { 'qaforge-m2-backup-verification-v7' } 16 { 'qaforge-m2-backup-verification-v8' } 17 { 'qaforge-m2-backup-verification-v9' } }
+    $resultSchema = switch ($schemaVersion) { 9 { 'qaforge-m1-backup-verification-v1' } 10 { 'qaforge-m2-backup-verification-v2' } 11 { 'qaforge-m2-backup-verification-v3' } 12 { 'qaforge-m2-backup-verification-v4' } 13 { 'qaforge-m2-backup-verification-v5' } 14 { 'qaforge-m2-backup-verification-v6' } 15 { 'qaforge-m2-backup-verification-v7' } 16 { 'qaforge-m2-backup-verification-v8' } 17 { 'qaforge-m2-backup-verification-v9' } 18 { 'qaforge-m2-backup-verification-v10' } }
     $result = [ordered]@{schema=$resultSchema;archive_sha256=$manifest.sha256;schema_versions=$version;tables=$restored;verified=$true}
 }
 finally {
