@@ -121,3 +121,9 @@ Migration 018 adds job_kind, api_contract_sha256, api_result and api_result_sha2
 Owner reported ApiJsonJobs PASS: 45 focused Python tests in 1.30s, queue Chromium test in 2.15s, persisted result Chromium test in 1.85s, 13 script checks in 78.01s, artifact qaforge-m1-focus-a78499ef. Genuine browser source and clean/defective fixed JSON jobs, queued cancellation, exact digests, schema 9–18 migration, nonempty backup/restore and API recreation verified. This is focused owner evidence, not full M1/M2 acceptance.
 
 Schema 19 introduces fixture_api_contracts and nullable fixture_jobs.api_saved_contract_id with composite scope and digest FK. Prior jobs retain NULL binding and existing hashes. Eighteen fingerprinted tables, backup-v11 and verification-v11; backward support for schemas 9–18. Native schema 19 migration and nonempty catalog/linked jobs restore pending. No persistent installation upgrade approved.
+
+### Schema 19 disposable acceptance recorded
+
+Owner ApiSavedContracts PASS at exact HEAD 229ce33: 58 Python tests in 2.35s and two native Chromium cases in 3.46s and 2.26s; 11 script checks in 303.37s; artifact qaforge-m1-focus-ca5303ff. Native frontend build, canonical save and scoped refusal, queued cancellation, actual saved health contract clean value_mismatch and defective matched (one GET each), built-in clean 3 matched, exact result hashes, schema 9–19 historical migration including built-in API result, nonempty backup-v11 restore and API recreation all verified. Not full M1/M2 acceptance.
+
+No new migration for scalar assertions. Persistent upgrade remains unauthorized pending its own verified backup and explicit approval.

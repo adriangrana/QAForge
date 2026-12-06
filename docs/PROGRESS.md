@@ -877,6 +877,24 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused
 
 Expected 11 script checks (three setup/source plus eight feature checks) and 60 pytest (58 Python plus two native UI/API cases). Genuine historical browser source, scoped canonical saved contract and rejection controls, shared idempotency and queued cancellation, two actual saved-contract executions with inverted health assertion and one built-in compatibility execution, responsive persisted detail, migration preserving v18 built-in job and historical suite, nonempty backup-v11 restore and recreation. Schema 19 has 18 fingerprinted tables. Do not upgrade persistent installation before native acceptance and a separately verified backup. No public target execution authorized. M2 still incomplete.
 
+## M2.6 ApiSavedContracts accepted; scalar assertion extension — 2026-12-06
+
+Owner ApiSavedContracts PASS at exact HEAD 229ce33: 58 Python tests in 2.35s and two native Chromium cases in 3.46s and 2.26s; 11 script checks in 303.37s; artifact qaforge-m1-focus-ca5303ff. Native frontend build, canonical save and scoped refusal, queued cancellation, actual saved health contract clean value_mismatch and defective matched (one GET each), built-in clean 3 matched, exact result hashes, schema 9–19 historical migration including built-in API result, nonempty backup-v11 restore and API recreation all verified. Not full M1/M2 acceptance.
+
+M2.6 bounded scalar assertion extension: existing synthetic OpenAPI 3.1 subset now accepts integer minimum/maximum/exclusiveMinimum/exclusiveMaximum (integer bounds within ±10^12), string minLength/maxLength (0–256 Unicode code points), and homogeneous unique scalar enum of 1–16 members. Boolean is not integer. Rules with unknown keywords, invalid types, contradictory integer/string ranges, unsatisfiable const or enum intersection are rejected; regex, arbitrary expressions, decimals, nested schemas and full JSON Schema remain unsupported. Existing type/required/additionalProperties structural checks precede value checks. New rule violations map to existing value_mismatch classification, and prior contracts/results keep canonical bytes, digest and shape. Enum order is retained in canonical bytes. No change to fixture paths, host dispatcher, UI, DB schema 19 or external authorization.
+
+Commit 072a773 implements the bounded rule validator, integration and tests.
+
+Observed in CPython 3.13.5: PYTHONPATH=backend python -m pytest -q -p no:cacheprovider backend/tests/test_api_scalar_rules.py -> 48 passed in 0.62s. All seven reconstructed sources exactly match Git blobs: api_scalar_rules.py e9c947f1b5e7deb23435adbb2148b8ac7d1ec4ab, api_json_contract.py 212957cb751a430893a6183e9fc885f1645ec4e2, api_json_saved.py 21e3880fb65a49e9a5e6320881ec9a77e842f0a6, api_json_job.py fe1487beaa1d6e0e7ac8a0dd70b85772b47d2fd5, api_json_runner.py 4ec5479087d7ff7d291e762e784ed455723490f7, api_json_fixture.py 1bce621332135991456582297dbb9103e38cd698, test_api_scalar_rules.py b8c3a1f795a725df9fafe4cbf53b8fecf836cc7b. Genuine local loopback HTTP and completion validation; previous 58 Python controls not rerun here, Docker/Powershell unavailable. Native focused gate runs all 106 cases under network none; no Compose, DB, migration, backup or browser startup.
+
+Next focused gate:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite ApiScalarAssertions -Port 18084
+```
+
+Expected 1 script check / 106 pytest (48 new and 58 prior). Schema unchanged; no persistent installation change or external target authorization. Next M2 work: controlled manifest-bound JSON transport on the independently restricted TLS topology, then integrate exact authorized contracts with that execution boundary. External/general execution, authenticated SPA, finding lifecycle and M2 closure remain pending.
+
 # Handoff template (append at each functional checkpoint)
 
 - Date, local commit, milestone and status:
