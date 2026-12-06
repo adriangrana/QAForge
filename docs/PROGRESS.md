@@ -783,6 +783,24 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused
 
 Expected 13 script checks (3 setup/source + 10 suite checks) / 24 pytest (23 pure and 1 native API/Chromium case). Includes queue capacity rollback with 19 unclaimed jobs, invalid/foreign membership refusal, idempotent suite and run creation, real two-member clean replay, partial cancellation with reproduced member, migration of a genuine schema-15 saved test, backup-v8 restore and API recreation. Do not upgrade persistent workspace. General M2.3 launcher/public egress, M2.4 auth/SPA, build-aware regression history, complete API testing remain pending.
 
+## M2.5 TestSuites accepted; Regressions increment — 2026-12-06
+
+Owner reported TestSuites PASS: 23 pure pytest in 0.03s, 1 native Chromium pytest in 2.73s, 13 script checks in 82.15s, artifact qaforge-m1-focus-bdccd34c. Genuine clean navigation and form replays not_observed, defective form reproduced, one queued cancellation yields incomplete group, atomic capacity rollback, schema 9–16 migration and nonempty restore with exact group/job identities. Exact tested HEAD not included in output; focused gate accepted as owner evidence, not full M1/M2.
+
+M2.5 Regressions: optional operator-supplied ASCII build_ref on fixture suite runs, one immutable baseline per suite chosen explicitly from fully observed terminal labelled runs, scoped comparison against terminal labelled candidates, including incomplete ones. Comparison requires same ordered test membership, source report/plan hashes and execution budgets, and rechecks saved provenance and actual persisted job plan digest. Newly reproduced, no longer observed, unchanged and incomparable are distinct; failed/cancelled/diverged cases cannot establish absence. Old runs stay unlabelled. Build labels are not attested build identities; results compare synthetic fixture modes only, not real versions or proof of a fix. No baseline replacement, cross-environment comparison, real target execution or new worker authority.
+
+Commits 5ea0376 (schema 17 and backend), 8ac7eff (Regressions UI), 3603072 (focused integration/migration/backup acceptance).
+
+Observed in container CPython 3.13.5: PYTHONPATH=backend python -m pytest -q -p no:cacheprovider backend/tests/test_regression_model.py -> 30 passed in 0.06s. Both locally reconstructed file hashes match Git blobs 74feab4adfab1677662fdcbabb1b28e0c50c5d98 and f51986d9cfc4cf9d408f9ac104a33c5c3cee1e48. Docker, PostgreSQL and PowerShell not available in local environment; complete TypeScript build and native acceptance not executed.
+
+Next disposable focused gate:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite TestRegressions -Port 18084
+```
+
+Expected 9 script checks (3 setup/source + 6 regression checks) and 31 pytest (30 unit, 1 native API/Chromium). Real clean/defective labelled groups, cancelled group, immutable baseline, scoped comparison, migration preserving a genuine historical suite with NULL label and nonempty schema-17 backup/restore. No persistent upgrade or external execution authorized. M2.5 attested build identity and broader lifecycle still pending; M2.3 public egress/general trusted host launcher and M2.4 auth/SPA remain blocking, M2.6 actual API testing and broader M2.7 comparison pending.
+
 # Handoff template (append at each functional checkpoint)
 
 - Date, local commit, milestone and status:

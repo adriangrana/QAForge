@@ -122,3 +122,9 @@ Command: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test
 Local pure tests actually executed in a reconstructed isolated directory: PYTHONPATH=backend python -m pytest -q -p no:cacheprovider backend/tests/test_suite_model.py -> 23 passed in 0.09s. git hash-object matched committed blobs 10feee703f4b69c957da298e0a38cbade80b9f0f and 478f37f05e6bda9c75058a578d92842bcebead0a. No Docker or PowerShell executable in the local environment; frontend build, PostgreSQL and real dispatcher gate remain pending.
 
 Command: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite TestSuites -Port 18084`. Expected 13 script checks / 24 pytest. Real saved cases, responsive UI, scope refusal, global queue rollback, group idempotency, three real member replays and one queued member cancellation, schema-15 saved case migration, nonempty schema-16 backup restore, API recreation.
+
+### TestRegressions focused validation (pending)
+
+Observed in container CPython 3.13.5: PYTHONPATH=backend python -m pytest -q -p no:cacheprovider backend/tests/test_regression_model.py -> 30 passed in 0.06s. Both locally reconstructed file hashes match Git blobs 74feab4adfab1677662fdcbabb1b28e0c50c5d98 and f51986d9cfc4cf9d408f9ac104a33c5c3cee1e48. Docker, PostgreSQL and PowerShell not available in local environment; complete TypeScript build and native acceptance not executed.
+
+Command: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite TestRegressions -Port 18084`. Expected 9 checks / 31 pytest. Controlled clean and defective groups, cancelled control, baseline immutability and scope, responsive UI, historical migration, nonempty backup and API recreation.

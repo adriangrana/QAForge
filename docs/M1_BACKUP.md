@@ -107,3 +107,7 @@ Migration 015 adds fixture_saved_tests as the twelfth table with scoped source F
 ### Schema 16 development checkpoint
 
 Migration 016 adds fixture_test_suites, fixture_suite_members, fixture_suite_runs and fixture_suite_run_jobs; sixteen fingerprinted tables, backup-v8 and verification-v8, backwards support schemas 9–15. Native migration preserves a real schema-15 saved test and creates empty suite tables; native backup gate restores nonempty suites and linked jobs. Owner schema-15 TestLibrary acceptance passed; schema-16 native gate pending. No persistent upgrade approved.
+
+### Schema 17 development checkpoint
+
+Migration 017 adds nullable build_ref on fixture_suite_runs and fixture_regression_baselines as seventeenth table. Backup-v9 and verification-v9, backward support schemas 9–16. Historical suite retains NULL label. Owner schema-16 TestSuites gate passed; schema-17 native backup/migration gate pending. No persistent upgrade authorized.

@@ -170,3 +170,7 @@ Schema 15 adds a composite source-scope foreign key and two SHA-256 bindings. Ev
 ### M2.5 suite boundaries
 
 Composite FKs and trusted source validation prevent cross-environment group membership and execution-job substitution. Atomic queue launch preserves existing capacity, budgets and isolation. No automatic retries or new external permission. Existing job cancellation remains available; suite-wide cancellation not implemented. Reference-host atomic rollback and restoration tests pending.
+
+### Regression evidence boundary
+
+Exact suite/run scope FK, original source hashes, actual queued plan digest and matching budgets protect comparison identity. No new request permission. Historical labels remain NULL, operator labels are not trusted as artifact identity. No baseline overwrites. Native acceptance pending.

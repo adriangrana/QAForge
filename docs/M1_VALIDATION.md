@@ -528,3 +528,11 @@ Owner reported TestLibrary PASS: 13 script checks in 79.39s after frontend scope
 Local pure tests actually executed in a reconstructed isolated directory: PYTHONPATH=backend python -m pytest -q -p no:cacheprovider backend/tests/test_suite_model.py -> 23 passed in 0.09s. git hash-object matched committed blobs 10feee703f4b69c957da298e0a38cbade80b9f0f and 478f37f05e6bda9c75058a578d92842bcebead0a. No Docker or PowerShell executable in the local environment; frontend build, PostgreSQL and real dispatcher gate remain pending.
 
 Next: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite TestSuites -Port 18084` in disposable validation worktree. Expected 13 checks / 24 pytest; not full M2 acceptance.
+
+### TestSuites owner acceptance and next regression gate
+
+Owner reported TestSuites PASS: 23 pure pytest in 0.03s, 1 native Chromium pytest in 2.73s, 13 script checks in 82.15s, artifact qaforge-m1-focus-bdccd34c. Genuine clean navigation and form replays not_observed, defective form reproduced, one queued cancellation yields incomplete group, atomic capacity rollback, schema 9–16 migration and nonempty restore with exact group/job identities. Exact tested HEAD not included in output; focused gate accepted as owner evidence, not full M1/M2.
+
+Observed in container CPython 3.13.5: PYTHONPATH=backend python -m pytest -q -p no:cacheprovider backend/tests/test_regression_model.py -> 30 passed in 0.06s. Both locally reconstructed file hashes match Git blobs 74feab4adfab1677662fdcbabb1b28e0c50c5d98 and f51986d9cfc4cf9d408f9ac104a33c5c3cee1e48. Docker, PostgreSQL and PowerShell not available in local environment; complete TypeScript build and native acceptance not executed.
+
+Next: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite TestRegressions -Port 18084` in disposable validation worktree. Expected 9 checks / 31 pytest; not full M2 acceptance.

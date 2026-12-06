@@ -108,3 +108,7 @@ Saved tests must retain source report identity, source scope and canonical repla
 ### M2.5 suite increment
 
 A suite groups 1–10 distinct saved tests from a single environment, has immutable ordered membership and explicitly selected fixture mode. Launch all or none under queue capacity and scoped provenance. History must report actual individual results; incomplete outcomes are not passes. Native acceptance pending.
+
+### M2.5 regression reference
+
+The operator may save one fully observed labelled run as immutable baseline per suite and compare exact compatible candidate evidence. Build labels are annotations only. Incomplete evidence must not imply a fix or successful regression. Native acceptance pending.
