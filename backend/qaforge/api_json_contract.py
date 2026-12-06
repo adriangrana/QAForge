@@ -3,10 +3,11 @@ from hashlib import sha256
 import json
 import re
 
+from .api_scalar_rules import scalar as _scalar, validate_rule, matches
+
 ORIGIN = "http://qaforge-api.invalid"
 PATHS = ("/api/health", "/api/inventory", "/api/version")
 MAX_BYTES = 16384
-TYPES = {"string": str, "integer": int, "boolean": bool, "null": type(None)}
 
 
 def _pairs(pairs):
@@ -35,10 +36,6 @@ def parse(raw):
 def _object(value, required, optional=()):
     if type(value) is not dict or not set(required) <= value.keys() or value.keys() - set(required) - set(optional):
         raise ValueError("Unsupported contract object")
-
-
-def _scalar(value, name):
-    return type(value) is TYPES[name] and (name != "string" or len(value) <= 256)
 
 
 def compile_contract(raw):
@@ -80,10 +77,7 @@ def compile_contract(raw):
                     or type(schema.get("additionalProperties", True)) is not bool):
                 raise ValueError("Unsupported object schema")
             for rule in props.values():
-                _object(rule, ("type",), ("const",))
-                name = rule["type"]
-                if type(name) is not str or name not in TYPES or ("const" in rule and not _scalar(rule["const"], name)):
-                    raise ValueError("Unsupported scalar schema")
+                validate_rule(rule)
             compiled[int(code)] = schema
         operations.append((path, compiled))
     return sha256(raw).hexdigest(), operations
@@ -109,6 +103,6 @@ def assess(status, content_type, body, responses):
         return "schema_mismatch"
     if any(key in value and not _scalar(value[key], rule["type"]) for key, rule in props.items()):
         return "schema_mismatch"
-    if any(key in value and "const" in rule and value[key] != rule["const"] for key, rule in props.items()):
+    if any(key in value and not matches(value[key], rule) for key, rule in props.items()):
         return "value_mismatch"
     return "matched"
