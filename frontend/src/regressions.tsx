@@ -50,11 +50,11 @@ function RegressionDetail({token,base,suiteId,projectId,environmentId,onOpenJob}
     {!data&&!error&&<p role="status">Loading regression history…</p>}
     {data&&<>{data.window_truncated&&<p className="muted">Latest 20 executions; the saved baseline is retained outside this window.</p>}
       {data.baseline?<p data-testid="regression-baseline">Baseline: {display(data.baseline)}</p>:<>
-        <label>Baseline run<select value={selection} disabled={busy} onChange={e=>setSelection(e.target.value)}><option value="">Choose completed labelled run</option>{data.runs.filter(r=>data.eligible_baseline_ids.includes(r.id)).map(r=><option key={r.id} value={r.id}>{display(r)}</option>)}</select></label>
+        <label>Baseline run<select aria-label="Baseline run" value={selection} disabled={busy} onChange={e=>setSelection(e.target.value)}><option value="">Choose completed labelled run</option>{data.runs.filter(r=>data.eligible_baseline_ids.includes(r.id)).map(r=><option key={r.id} value={r.id}>{display(r)}</option>)}</select></label>
         <button disabled={busy||!selection} onClick={save}>Save immutable baseline</button>
         {!data.eligible_baseline_ids.length&&<p>No fully observed labelled run available. Run a suite with a build label first.</p>}
       </>}
-      {data.baseline&&<label>Candidate run<select value={candidate} onChange={e=>{setCandidate(e.target.value);setResult(null)}}><option value="">Choose terminal labelled run</option>{data.runs.filter(r=>r.id!==data.baseline?.id&&r.build_ref&&r.status==="terminal").map(r=><option key={r.id} value={r.id}>{display(r)}</option>)}</select></label>}
+      {data.baseline&&<label>Candidate run<select aria-label="Candidate run" value={candidate} onChange={e=>{setCandidate(e.target.value);setResult(null)}}><option value="">Choose terminal labelled run</option>{data.runs.filter(r=>r.id!==data.baseline?.id&&r.build_ref&&r.status==="terminal").map(r=><option key={r.id} value={r.id}>{display(r)}</option>)}</select></label>}
       {result&&result.candidate.id===candidate&&<div data-testid="regression-comparison"><p>{result.complete?"Complete comparison":"Incomplete comparison — no all-clear"}</p>
         <div className="metrics"><div><span>Newly reproduced</span><strong data-testid="regression-new">{result.counts.newly_reproduced}</strong></div><div><span>No longer observed</span><strong>{result.counts.no_longer_observed}</strong></div><div><span>Incomparable</span><strong data-testid="regression-incomparable">{result.counts.incomparable}</strong></div><div><span>Unchanged</span><strong>{result.counts.unchanged}</strong></div></div>
         <p className="muted">Not observed is not proof of a general fix. A failed, cancelled or inconclusive test cannot establish absence.</p>
@@ -77,6 +77,6 @@ export function Regressions({token,projectId,environmentId,onOpenJob}:Props){
   },[base,token,environmentId,projectId]);
   if(environmentId==="all")return <section className="panel empty"><h2>Select a specific environment</h2><p>Regression baselines are environment scoped.</p></section>;
   return <div data-testid="regressions"><section className="panel"><h2>Regression suites</h2>{error&&<p role="alert" className="error">{error}</p>}
-    {loaded&&!suites.length?<p>No saved suites.</p>:<label>Regression suite<select value={selected} onChange={e=>setSelected(e.target.value)}><option value="">Choose a suite</option>{suites.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>}
+    {loaded&&!suites.length?<p>No saved suites.</p>:<label>Regression suite<select aria-label="Regression suite" value={selected} onChange={e=>setSelected(e.target.value)}><option value="">Choose a suite</option>{suites.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>}
     </section>{selected&&<RegressionDetail key={selected} base={base} suiteId={selected} token={token} projectId={projectId} environmentId={environmentId} onOpenJob={onOpenJob}/>}</div>;
 }

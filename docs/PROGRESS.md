@@ -801,6 +801,10 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused
 
 Expected 9 script checks (3 setup/source + 6 regression checks) and 31 pytest (30 unit, 1 native API/Chromium). Real clean/defective labelled groups, cancelled group, immutable baseline, scoped comparison, migration preserving a genuine historical suite with NULL label and nonempty schema-17 backup/restore. No persistent upgrade or external execution authorized. M2.5 attested build identity and broader lifecycle still pending; M2.3 public egress/general trusted host launcher and M2.4 auth/SPA remain blocking, M2.6 actual API testing and broader M2.7 comparison pending.
 
+### TestRegressions owner UI failure and accessible select correction — 2026-12-06
+
+Owner artifact qaforge-m1-focus-19f00e97: 30 pure tests passed (0.03s), four genuine member replays passed (both clean not_observed; both defective reproduced), and labelled groups including cancelled control persisted. Native UI failed at exact get_by_label("Regression suite") with 30s timeout; migration and backup checks did not execute. Reproduced locally using system Chromium with Playwright and a minimal HTML fixture: implicit wrapping label containing a select and its option texts returned count=0 for exact label; adding aria-label returned count=1 and select_option successfully selected the intended value. Corrected all three regression selectors (suite, baseline, candidate) with explicit accessible labels; added bounded assertions for exact accessible controls and suite option identity, retaining original exact label interactions and all acceptance checks. No schema, queue or regression logic changes. Full native TestRegressions gate still pending.
+
 # Handoff template (append at each functional checkpoint)
 
 - Date, local commit, milestone and status:
