@@ -36,11 +36,12 @@ def import_controlled_report(intent, payload, *, start_path, max_pages):
 def list_reports(project_id, environment_id, limit):
     with store.connect() as conn:
         return conn.execute(
-            """SELECT r.session_id,s.target_id,s.project_id,s.environment_id,r.source_kind,r.imported_at,
+            """SELECT r.session_id,s.target_id,s.project_id,s.environment_id,t.origin,r.source_kind,r.imported_at,
                       r.report_sha256,r.report->>'stop_reason' AS stop_reason,
                       (r.report->>'observed_count')::int AS observed_count,
                       (r.report->>'unavailable_count')::int AS unavailable_count
                FROM target_static_reports r JOIN target_read_sessions s ON s.id=r.session_id
+               JOIN target_read_policies t ON t.id=s.target_id
                WHERE s.project_id=%s AND s.environment_id=%s
                ORDER BY r.imported_at DESC,r.session_id DESC LIMIT %s""",
             (project_id, environment_id, limit)).fetchall()
@@ -49,8 +50,9 @@ def list_reports(project_id, environment_id, limit):
 def get_report(project_id, environment_id, session_id):
     with store.connect() as conn:
         return conn.execute(
-            """SELECT r.*,s.project_id,s.environment_id,s.target_id FROM target_static_reports r
+            """SELECT r.*,s.project_id,s.environment_id,s.target_id,t.origin FROM target_static_reports r
                JOIN target_read_sessions s ON s.id=r.session_id
+               JOIN target_read_policies t ON t.id=s.target_id
                WHERE s.project_id=%s AND s.environment_id=%s AND r.session_id=%s""",
             (project_id, environment_id, session_id)).fetchone()
 

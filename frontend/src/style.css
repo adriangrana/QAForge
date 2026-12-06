@@ -295,3 +295,6 @@ td p { font-size: 12px; }
 .sidebar nav button.nav-child{padding-left:29px;font-size:12px}.sidebar nav button.nav-child .nav-symbol{width:15px;height:15px}@media(max-width:850px){.sidebar nav button.nav-child{padding-left:16px}}.target-config .section-head{flex-wrap:wrap}.target-config .section-head h2{margin-bottom:0}
 
 .creation-panel{grid-column:1/-1;grid-row:1}.creation-panel .form-stack{max-width:680px}
+
+/* Static reports retain observation semantics, independent from fixture defects. */
+.static-reports,.static-report-detail{display:grid;gap:16px;min-width:0}.static-reports .panel{min-width:0;overflow-wrap:anywhere}.static-reports .section-head{flex-wrap:wrap}.static-reports .table-scroll{max-height:420px}.static-reports table td{overflow-wrap:anywhere;white-space:normal}.static-reports .metrics{margin:0}.static-reports .technical-records dd{min-width:0;max-width:75%}

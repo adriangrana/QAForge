@@ -1,0 +1,95 @@
+import { useEffect, useState } from "react";
+
+type StopReason = "frontier_exhausted"|"page_limit"|"deadline";
+type Summary = {
+  session_id:string; target_id:string; project_id:string; environment_id:string;
+  origin:string; source_kind:"controlled_fixture"; imported_at:string; report_sha256:string;
+  stop_reason:StopReason; observed_count:number; unavailable_count:number;
+};
+type Observation = {path:string; http_status:200|404|500|null; outcome:"observed"|"unavailable"; links_truncated:boolean};
+type Detail = Omit<Summary,"stop_reason"|"observed_count"|"unavailable_count"> & {report:{
+  version:"static-observations-v1"; source_kind:"controlled_fixture"; classification:"observations_only";
+  states:Observation[]; observed_links:[string,string][]; stop_reason:StopReason;
+  requests_used:number; observed_count:number; unavailable_count:number; start_path:string; max_pages:number;
+}};
+type Props = {token:string; projectId:string; environmentId:string};
+const reasons:Record<StopReason,string>={frontier_exhausted:"Discovered frontier exhausted",page_limit:"Page limit reached",deadline:"Time limit reached"};
+const timestamp=(value:string)=>new Date(value).toLocaleString();
+
+async function read<T>(token:string,url:string,signal:AbortSignal):Promise<T>{
+  const response=await fetch(url,{headers:{Authorization:"Bearer "+token},cache:"no-store",signal});
+  if(!response.ok)throw new Error("Report request failed: HTTP "+response.status);
+  return response.json() as Promise<T>;
+}
+function message(error:unknown){return error instanceof Error?error.message:"Report request failed.";}
+
+function ObservationDetail({token,base,summary}:{token:string;base:string;summary:Summary}){
+  const [detail,setDetail]=useState<Detail|null>(null),[error,setError]=useState(""),[attempt,setAttempt]=useState(0);
+  useEffect(()=>{
+    const controller=new AbortController();
+    setDetail(null);setError("");
+    read<Detail>(token,base+"/"+encodeURIComponent(summary.session_id),controller.signal).then(result=>{
+      if(controller.signal.aborted)return;
+      if(result.session_id!==summary.session_id||result.project_id!==summary.project_id||
+         result.environment_id!==summary.environment_id||result.report_sha256!==summary.report_sha256||
+         result.source_kind!=="controlled_fixture"||result.report.source_kind!=="controlled_fixture"||
+         result.report.version!=="static-observations-v1"||result.report.classification!=="observations_only"){
+        throw new Error("Unexpected report identity or format");
+      }
+      setDetail(result);
+    }).catch(error=>{if(!controller.signal.aborted)setError(message(error));});
+    return()=>controller.abort();
+  },[token,base,summary.session_id,summary.project_id,summary.environment_id,summary.report_sha256,attempt]);
+  if(error)return <section className="panel"><p role="alert" className="error">{error}</p><button onClick={()=>setAttempt(n=>n+1)}>Retry observation report</button></section>;
+  if(!detail)return <section className="panel" role="status">Loading observations…</section>;
+  const report=detail.report;
+  function download(){
+    if(!detail)return;
+    const url=URL.createObjectURL(new Blob([JSON.stringify(detail,null,2)],{type:"application/json"}));
+    const anchor=document.createElement("a");
+    anchor.href=url;anchor.download="qaforge-static-"+detail.session_id+".json";
+    document.body.appendChild(anchor);anchor.click();anchor.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
+  return <div className="static-report-detail" data-testid="static-report-detail">
+    <div className="metrics"><div><span>Pages observed</span><strong data-testid="static-observed-count">{report.observed_count}</strong></div><div><span>Unavailable pages</span><strong>{report.unavailable_count}</strong></div><div><span>Requests consumed</span><strong>{report.requests_used}</strong></div></div>
+    <section className="panel"><div className="section-head"><div><h2>Static observation report</h2><p className="mono">{detail.origin}</p></div><button onClick={download}>Download observations JSON</button></div>
+      <p className="notice">Controlled fixture · Observations only. HTTP statuses are not confirmed defects. No application-wide coverage claim.</p>
+      <dl className="settings-limits"><div><dt>Stop reason</dt><dd>{reasons[report.stop_reason]}</dd></div><div><dt>Start route</dt><dd className="mono">{report.start_path}</dd></div><div><dt>Page limit</dt><dd>{report.max_pages}</dd></div><div><dt>Saved</dt><dd>{timestamp(detail.imported_at)}</dd></div></dl>
+      <div className="table-scroll"><table aria-label="Observed pages"><thead><tr><th>Path</th><th>HTTP status</th><th>Observation</th><th>Link scan</th></tr></thead><tbody>
+      {report.states.map(state=><tr key={state.path}><td className="mono">{state.path}</td><td>{state.http_status??"—"}</td><td>{state.outcome==="observed"?"Observed":"Unavailable"}</td><td>{state.outcome==="unavailable"?"Not observed":state.links_truncated?"Truncated":"Within scan limit"}</td></tr>)}
+      {!report.states.length&&<tr><td colSpan={4}>No page observations recorded.</td></tr>}
+      </tbody></table></div>
+    </section>
+    <section className="panel"><h2>Observed links</h2><p className="muted">Discovered exact routes, not verified clicks. A destination may not have been visited.</p>
+      <div className="table-scroll"><table aria-label="Observed links"><thead><tr><th>From</th><th>To</th></tr></thead><tbody>{report.observed_links.map(([from,to])=><tr key={JSON.stringify([from,to])}><td className="mono">{from}</td><td className="mono">{to}</td></tr>)}{!report.observed_links.length&&<tr><td colSpan={2}>No allowed links observed.</td></tr>}</tbody></table></div>
+      <details className="technical-records"><summary>Report identity</summary><dl className="settings-limits"><div><dt>Session</dt><dd className="mono">{detail.session_id}</dd></div><div><dt>Target policy</dt><dd className="mono">{detail.target_id}</dd></div><div><dt>Stored SHA-256</dt><dd className="mono" data-testid="static-report-digest">{detail.report_sha256}</dd></div></dl></details>
+    </section>
+  </div>;
+}
+
+export function StaticReports({token,projectId,environmentId}:Props){
+  const [items,setItems]=useState<Summary[]|null>(null),[selected,setSelected]=useState(""),[error,setError]=useState(""),[revision,setRevision]=useState(0);
+  const base="/api/v1/projects/"+encodeURIComponent(projectId)+"/environments/"+encodeURIComponent(environmentId)+"/static-reports";
+  useEffect(()=>{
+    const controller=new AbortController();
+    setItems(null);setSelected("");setError("");
+    if(environmentId==="all")return()=>controller.abort();
+    read<{items:Summary[]}>(token,base+"?limit=50",controller.signal).then(result=>{
+      if(controller.signal.aborted)return;
+      if(result.items.some(item=>item.project_id!==projectId||item.environment_id!==environmentId||item.source_kind!=="controlled_fixture")){
+        throw new Error("Unexpected report scope or source");
+      }
+      setItems(result.items);
+    }).catch(error=>{if(!controller.signal.aborted)setError(message(error));});
+    return()=>controller.abort();
+  },[token,base,projectId,environmentId,revision]);
+  if(environmentId==="all")return <section className="panel empty"><h2>Select a specific environment</h2><p>Static observation reports are scoped to one environment.</p></section>;
+  const summary=items?.find(item=>item.session_id===selected)??items?.[0];
+  return <div className="static-reports" data-testid="static-reports">
+    <section className="panel report-toolbar"><div><h2>Static observations</h2><p className="muted">Recent persisted observations (up to 50). Controlled fixtures only; external execution remains disabled.</p>
+      {error?<p role="alert" className="error">{error}</p>:items===null?<p role="status">Loading static reports…</p>:items.length===0?<p className="empty" data-testid="static-reports-empty">No static observation reports in this environment.</p>:<label className="filter-label">Observation report<select aria-label="Observation report" value={summary?.session_id??""} onChange={event=>setSelected(event.target.value)}>{items.map(item=><option key={item.session_id} value={item.session_id}>{item.origin} · {timestamp(item.imported_at)} · {item.session_id.slice(0,8)}</option>)}</select></label>}
+    </div><button onClick={()=>{setItems(null);setSelected("");setError("");setRevision(n=>n+1)}}>Refresh observations</button></section>
+    {summary&&!error&&<ObservationDetail key={summary.session_id+"/"+revision} token={token} base={base} summary={summary}/>}
+  </div>;
+}
