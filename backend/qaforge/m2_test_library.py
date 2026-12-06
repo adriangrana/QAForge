@@ -101,15 +101,20 @@ def save(project_id, environment_id, source_run_id, source_ref):
 
 def _read(project_id, environment_id, test_id):
     with store.connect() as conn:
-        saved = conn.execute("SELECT * FROM fixture_saved_tests WHERE project_id=%s AND environment_id=%s AND id=%s",
-                             (project_id, environment_id, test_id)).fetchone()
-        if saved is None:
-            raise Missing("Saved test not found")
-        source = _source(conn, project_id, environment_id, saved["source_run_id"])
-        worker = verified_worker(source)
-        item = _describe(worker, saved["source_ref"])
-        verify_saved(saved, source, item)
-        return saved, worker
+        return read_saved(conn, project_id, environment_id, test_id)
+
+
+def read_saved(conn, project_id, environment_id, test_id):
+    """Verify immutable saved provenance inside the caller's transaction."""
+    saved = conn.execute("SELECT * FROM fixture_saved_tests WHERE project_id=%s AND environment_id=%s AND id=%s",
+                         (project_id, environment_id, test_id)).fetchone()
+    if saved is None:
+        raise Missing("Saved test not found")
+    source = _source(conn, project_id, environment_id, saved["source_run_id"])
+    worker = verified_worker(source)
+    item = _describe(worker, saved["source_ref"])
+    verify_saved(saved, source, item)
+    return saved, worker
 
 
 def export(project_id, environment_id, test_id):

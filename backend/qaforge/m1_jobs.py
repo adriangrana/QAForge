@@ -65,65 +65,72 @@ def _expire(conn):
 
 
 def enqueue(key: UUID, mode: str, *, source_run_id: UUID | None = None, source_state_id: str | None = None, budget=None, project_id: UUID | None = None, environment_id: UUID | None = None):
-    if mode not in {"clean", "defective"}:
-        raise ValueError("Invalid fixture mode")
     with store.connect() as conn:
         _lock(conn)
         _expire(conn)
-        plan = None
-        if source_run_id is not None:
-            source = conn.execute("SELECT report,project_id,environment_id FROM fixture_runs WHERE id=%s", (source_run_id,)).fetchone()
-            if source is None or source_state_id is None:
-                raise ValueError("Source finding not found")
-            if project_id is not None and project_id != source["project_id"]:
-                raise ValueError("Source finding belongs to another project")
-            if environment_id is not None and environment_id != source["environment_id"]:
-                raise ValueError("Source finding belongs to another environment")
-            project_id = source["project_id"]
-            environment_id = source["environment_id"]
-            if source_state_id.startswith("form:"):
-                plan = {"kind": "form", **form_replay_plan(source["report"]["worker"], source_state_id[5:])}
-            else:
-                plan = replay_plan(source["report"]["worker"], source_state_id)
-        elif source_state_id is not None:
-            raise ValueError("Source run required")
-        if environment_id is not None and project_id is None:
-            raise ValueError("Project required with environment")
-        project_id = project_id or DEFAULT_PROJECT
-        environment_id = environment_id or project_id
-        environment = conn.execute(
-            """SELECT e.* FROM fixture_environments e JOIN fixture_projects p ON p.id=e.project_id
-               WHERE e.project_id=%s AND e.id=%s
-                 AND (e.scope_version=p.scope_version OR e.scope_version='http-demo-v1')""",
-            (project_id, environment_id),
-        ).fetchone()
-        if not environment or environment["scope_version"] not in SCOPES:
-            raise ValueError("Environment not found or unsupported scope")
-        if plan is not None and plan.get("kind") == "form" and environment["scope_version"] != FORM_SCOPE:
-            raise ValueError("Form replay outside approved environment scope")
-        budget = normalize({**{k: environment[k] for k in DEFAULTS}, **(budget or {})})
-        existing = conn.execute(
-            f"SELECT {PUBLIC} FROM fixture_jobs WHERE idempotency_key=%s", (key,)
-        ).fetchone()
-        if existing:
-            if (existing["mode"] != mode or existing["source_run_id"] != source_run_id
-                    or existing["source_state_id"] != source_state_id or existing["project_id"] != project_id
-                    or existing["environment_id"] != environment_id
-                    or any(existing[k] != v for k,v in budget.items())):
-                raise Conflict("Idempotency key already used with different configuration")
-            return existing
-        count = conn.execute("SELECT count(*) AS n FROM fixture_jobs WHERE status='queued'").fetchone()
-        if count["n"] >= 20:
-            raise Conflict("Queue full")
-        row = conn.execute(
-            f"""INSERT INTO fixture_jobs (id,idempotency_key,mode,status,source_run_id,source_state_id,replay_plan,
-                max_actions,max_states,max_requests,seconds,project_id,environment_id)
-                VALUES (%s,%s,%s,'queued',%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING {PUBLIC}""",
-            (uuid4(), key, mode, source_run_id, source_state_id, Jsonb(plan) if plan is not None else None,
-             budget["max_actions"], budget["max_states"], budget["max_requests"], budget["seconds"], project_id, environment_id),
-        ).fetchone()
-        _event(conn, row["id"], "queued", "operator_requested")
-        return row
+        return _enqueue_locked(conn, key, mode, source_run_id=source_run_id, source_state_id=source_state_id,
+                               budget=budget, project_id=project_id, environment_id=environment_id)
+
+
+def _enqueue_locked(conn, key, mode, *, source_run_id=None, source_state_id=None, budget=None,
+                    project_id=None, environment_id=None):
+    """Caller owns queue advisory lock and transaction; no independent commit."""
+    if mode not in {"clean", "defective"}:
+        raise ValueError("Invalid fixture mode")
+    plan = None
+    if source_run_id is not None:
+        source = conn.execute("SELECT report,project_id,environment_id FROM fixture_runs WHERE id=%s", (source_run_id,)).fetchone()
+        if source is None or source_state_id is None:
+            raise ValueError("Source finding not found")
+        if project_id is not None and project_id != source["project_id"]:
+            raise ValueError("Source finding belongs to another project")
+        if environment_id is not None and environment_id != source["environment_id"]:
+            raise ValueError("Source finding belongs to another environment")
+        project_id = source["project_id"]
+        environment_id = source["environment_id"]
+        if source_state_id.startswith("form:"):
+            plan = {"kind": "form", **form_replay_plan(source["report"]["worker"], source_state_id[5:])}
+        else:
+            plan = replay_plan(source["report"]["worker"], source_state_id)
+    elif source_state_id is not None:
+        raise ValueError("Source run required")
+    if environment_id is not None and project_id is None:
+        raise ValueError("Project required with environment")
+    project_id = project_id or DEFAULT_PROJECT
+    environment_id = environment_id or project_id
+    environment = conn.execute(
+        """SELECT e.* FROM fixture_environments e JOIN fixture_projects p ON p.id=e.project_id
+           WHERE e.project_id=%s AND e.id=%s
+             AND (e.scope_version=p.scope_version OR e.scope_version='http-demo-v1')""",
+        (project_id, environment_id),
+    ).fetchone()
+    if not environment or environment["scope_version"] not in SCOPES:
+        raise ValueError("Environment not found or unsupported scope")
+    if plan is not None and plan.get("kind") == "form" and environment["scope_version"] != FORM_SCOPE:
+        raise ValueError("Form replay outside approved environment scope")
+    budget = normalize({**{k: environment[k] for k in DEFAULTS}, **(budget or {})})
+    existing = conn.execute(
+        f"SELECT {PUBLIC} FROM fixture_jobs WHERE idempotency_key=%s", (key,)
+    ).fetchone()
+    if existing:
+        if (existing["mode"] != mode or existing["source_run_id"] != source_run_id
+                or existing["source_state_id"] != source_state_id or existing["project_id"] != project_id
+                or existing["environment_id"] != environment_id
+                or any(existing[k] != v for k,v in budget.items())):
+            raise Conflict("Idempotency key already used with different configuration")
+        return existing
+    count = conn.execute("SELECT count(*) AS n FROM fixture_jobs WHERE status='queued'").fetchone()
+    if count["n"] >= 20:
+        raise Conflict("Queue full")
+    row = conn.execute(
+        f"""INSERT INTO fixture_jobs (id,idempotency_key,mode,status,source_run_id,source_state_id,replay_plan,
+            max_actions,max_states,max_requests,seconds,project_id,environment_id)
+            VALUES (%s,%s,%s,'queued',%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING {PUBLIC}""",
+        (uuid4(), key, mode, source_run_id, source_state_id, Jsonb(plan) if plan is not None else None,
+         budget["max_actions"], budget["max_states"], budget["max_requests"], budget["seconds"], project_id, environment_id),
+    ).fetchone()
+    _event(conn, row["id"], "queued", "operator_requested")
+    return row
 
 
 def get(job_id: UUID):

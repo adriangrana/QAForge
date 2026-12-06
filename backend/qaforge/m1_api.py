@@ -26,6 +26,7 @@ from .project_policy import SCOPE_VERSION
 from .regression_export import export_regression
 from .m2_insights import build_insights
 from . import m2_test_library as library
+from . import m2_test_suites as suites
 from .openapi_preview import MAX_CONTRACT_BYTES, preview_contract
 from .target_scope import ProposedReadScope
 
@@ -185,6 +186,32 @@ def replay_library_test(project_id: UUID, environment_id: UUID, test_id: UUID, b
                         idempotency_key: UUID = Header(alias="Idempotency-Key")):
     require_environment_filter(project_id, environment_id)
     return library_operation(library.replay, project_id, environment_id, test_id, idempotency_key, body.mode)
+
+
+class CreateSuite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(strict=True, min_length=1, max_length=80)
+    test_ids: list[UUID] = Field(min_length=1, max_length=10)
+
+
+@app.get("/api/v1/projects/{project_id}/environments/{environment_id}/test-suites", dependencies=[Depends(authorize)])
+def test_suites(project_id: UUID, environment_id: UUID):
+    require_environment_filter(project_id, environment_id)
+    return library_operation(suites.workspace, project_id, environment_id)
+
+
+@app.post("/api/v1/projects/{project_id}/environments/{environment_id}/test-suites", status_code=201, dependencies=[Depends(authorize)])
+def create_suite(project_id: UUID, environment_id: UUID, body: CreateSuite, idempotency_key: UUID = Header(alias="Idempotency-Key")):
+    require_environment_filter(project_id, environment_id)
+    return library_operation(suites.create, project_id, environment_id, idempotency_key, body.name, body.test_ids)
+
+
+@app.post("/api/v1/projects/{project_id}/environments/{environment_id}/test-suites/{suite_id}/runs",
+          status_code=202, dependencies=[Depends(authorize)])
+def run_suite(project_id: UUID, environment_id: UUID, suite_id: UUID, body: LibraryReplay,
+              idempotency_key: UUID = Header(alias="Idempotency-Key")):
+    require_environment_filter(project_id, environment_id)
+    return library_operation(suites.launch, project_id, environment_id, suite_id, idempotency_key, body.mode)
 
 
 @app.get("/api/v1/projects/{project_id}/environments/{environment_id}/static-reports",
