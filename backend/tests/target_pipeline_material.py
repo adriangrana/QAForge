@@ -52,10 +52,20 @@ def generate_certificate(path):
 
 def main():
     args = sys.argv[1:]
-    if args in (["init", "/ipc"], ["init", "/cert"]):
+    if args in (["init", "/ipc"], ["init", "/cert"], ["init", "/connector"], ["init", "/trust"]):
         initialize(Path(args[1]))
     elif args == ["certificate", "/cert"]:
         generate_certificate(Path(args[1]))
+    elif args == ["certificate-and-trust"]:
+        generate_certificate(Path("/cert"))
+        trust = Path("/trust")
+        require_private(trust, UID)
+        if any(trust.iterdir()):
+            raise RuntimeError("Expected empty trust volume")
+        with (trust / "cert.pem").open("xb") as output:
+            output.write(Path("/cert/cert.pem").read_bytes())
+        (trust / "cert.pem").chmod(0o600)
+        assert sorted(p.name for p in trust.iterdir()) == ["cert.pem"]
     else:
         raise SystemExit("Invalid disposable fixture material operation")
 

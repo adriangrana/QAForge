@@ -14,6 +14,7 @@ def test_durable_tls_browser_pipeline():
     assert {name for _, name in socket.if_nameindex()} == {"lo"}
     assert "QAFORGE_DB_PASSWORD" not in os.environ and "QAFORGE_API_TOKEN" not in os.environ
     assert not os.path.exists("/cert/key.pem")
+    assert not os.path.exists("/connector/transport.sock") and not os.path.exists("/trust/cert.pem")
     def fetch(url):
         return request_document(IPC_PATH, url, deadline=time.monotonic()+5)
     with pytest.raises(BridgeDenied):
