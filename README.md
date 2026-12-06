@@ -389,3 +389,5 @@ Latest M2.3: owner TargetReportUI passed 5 focused checks. Trusted launch manife
 
 
 Latest M2.3: owner TargetLaunch passed 4 checks / 27 pytest. Manifest-driven controlled provisioning and reusable browser worker implemented, 6 new local tests passed. TargetProvision expected 6 focused checks / 6 pytest plus actual Chromium/native topology. General production launcher and actual external target still disabled. Schema unchanged; see docs/PROGRESS.md.
+
+Latest M2.3: owner TargetProvision accepted (6 checks / 6 pytest, 44.12s). Trusted host terminal control now makes the controlled broker wait for verified browser exit rather than a fixed request count. 14 local tests passed; new TargetLifecycle gate (7 checks / 38 pytest expected) pending. General connector, whole-run cancellation/recovery and public execution remain disabled. See docs/PROGRESS.md.

@@ -94,3 +94,5 @@ A launch manifest must bind exact session/approval and reviewed egress set to th
 
 
 All launch roles must independently verify one exact staged manifest and receive readonly configuration. The browser worker uses manifest scope/start/budgets, requests sandboxed Chromium and outputs only minimized typed observations after its own successful close. Import is bound to the same plan. Host must enforce complete process/container deadlines and cleanup; controlled fixed-count fixture is not sufficient for production whole-run status.
+
+Whole-run completion must be independent of request count and tied to a trusted host terminal decision after verifying browser exit. A browser cannot publish that decision through its IPC volume. Terminal publication is write-once; missing/invalid decision or failed/timed-out worker must not be reported as completed. Cancelled accounting exists but full native host cancellation and verified cleanup remain outstanding.
