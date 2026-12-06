@@ -8,11 +8,51 @@ type Target = {
 };
 type Props = {token:string; projectId:string; environmentId:string; maxRequests:number; newKey:()=>string};
 
+
+type ContractPreview = {schema:"openapi-get-preview-v1";origin:string;target_id:string;policy_sha256:string;
+  execution_enabled:false;persisted:false;eligible:{path:string;method:"GET";declared_statuses:number[]}[];
+  skipped:{outside_scope:number;non_get:number;unsupported_operation:number;authentication_or_parameters:number;unsupported_responses:number}};
+function OpenApiPreview({token,base,target}:{token:string;base:string;target:Target}){
+  const [raw,setRaw]=useState(""),[result,setResult]=useState<ContractPreview|null>(null),[error,setError]=useState(""),[busy,setBusy]=useState(false);
+  const pending=useRef<AbortController|null>(null);
+  useEffect(()=>()=>pending.current?.abort(),[base,token,target.id]);
+  async function submit(event:FormEvent){
+    event.preventDefault();if(pending.current||!raw.trim())return;
+    if(new TextEncoder().encode(raw).length>262144){setError("Contract exceeds 256 KiB.");return;}
+    const controller=new AbortController();pending.current=controller;setBusy(true);setError("");setResult(null);
+    try{
+      const response=await fetch(base+"/"+encodeURIComponent(target.id)+"/openapi-preview",{method:"POST",
+        headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:raw,cache:"no-store",signal:controller.signal});
+      if(!response.ok)throw new Error("Contract preview failed: HTTP "+response.status);
+      const data:ContractPreview=await response.json();
+      if(data.schema!=="openapi-get-preview-v1"||data.target_id!==target.id||data.policy_sha256!==target.policy_sha256||
+         data.origin!==target.origin||data.execution_enabled!==false||data.persisted!==false)throw new Error("Unexpected preview identity");
+      if(!controller.signal.aborted)setResult(data);
+    }catch(err){if(!controller.signal.aborted)setError(err instanceof Error?err.message:"Contract preview unavailable");}
+    finally{if(pending.current===controller){pending.current=null;if(!controller.signal.aborted)setBusy(false);}}
+  }
+  return <form className="form-stack" onSubmit={submit} data-testid="openapi-preview">
+    <p className="muted">OpenAPI 3.0/3.1 JSON, up to 256 KiB. Only exact configured GET routes without credentials or parameters are eligible for preview. Nothing is saved or executed; do not paste secrets.</p>
+    <label>OpenAPI JSON<textarea rows={5} maxLength={262144} value={raw} disabled={busy} onChange={event=>{setRaw(event.target.value);setResult(null);setError("");}}/></label>
+    <button type="submit" disabled={busy||!raw.trim()}>{busy?"Analyzing…":"Preview contract"}</button>
+    {error&&<p role="alert" className="error">{error}</p>}
+    {result&&<div data-testid="openapi-result">
+      <p className="notice">Preview only · {result.eligible.length} eligible GET operations. No network requests.</p>
+      <div className="table-scroll"><table aria-label="Contract GET operations"><thead><tr><th>Method</th><th>Path</th><th>Declared HTTP statuses</th></tr></thead><tbody>
+        {result.eligible.map(operation=><tr key={operation.path}><td>GET</td><td className="mono">{operation.path}</td><td>{operation.declared_statuses.join(", ")}</td></tr>)}
+        {!result.eligible.length&&<tr><td colSpan={3}>No compatible exact GET operations.</td></tr>}
+      </tbody></table></div>
+      <p className="muted">Excluded: outside scope {result.skipped.outside_scope} · non-GET {result.skipped.non_get} · unsupported operation {result.skipped.unsupported_operation} · authentication/parameters {result.skipped.authentication_or_parameters} · unsupported responses {result.skipped.unsupported_responses}.</p>
+    </div>}
+  </form>;
+}
+
 export function TargetConfiguration({token,projectId,environmentId,maxRequests,newKey}:Props) {
   const base="/api/v1/projects/"+encodeURIComponent(projectId)+"/environments/"+encodeURIComponent(environmentId)+"/targets";
   const [items,setItems]=useState<Target[]>([]),[loaded,setLoaded]=useState(false),[error,setError]=useState("");
   const [origin,setOrigin]=useState(""),[paths,setPaths]=useState("/"),[budget,setBudget]=useState(Math.min(20,maxRequests)),[hours,setHours]=useState(24);
   const [busy,setBusy]=useState(false),[confirmed,setConfirmed]=useState<string|null>(null),[showForm,setShowForm]=useState(false);
+  const [previewTarget,setPreviewTarget]=useState<string|null>(null);
   const active=useRef(false),lock=useRef(false),refreshSequence=useRef(0),pending=useRef<{key:string;body:string}|null>(null);
   async function request<T>(suffix:string,options:RequestInit={}):Promise<T>{
     const headers=new Headers(options.headers);headers.set("Authorization","Bearer "+token);
@@ -88,6 +128,8 @@ export function TargetConfiguration({token,projectId,environmentId,maxRequests,n
       {target.status==="draft"&&<><label className="target-confirm"><input type="checkbox" checked={confirmed===target.id} disabled={busy} onChange={e=>setConfirmed(e.target.checked?target.id:null)}/> I am authorized to test this exact origin and these read-only routes.</label>
       <button disabled={busy||confirmed!==target.id} onClick={()=>change(target,"approve")}>Approve read policy</button></>}
       {target.status!=="revoked"&&<button disabled={busy} onClick={()=>change(target,"revoke")}>Revoke policy</button>}
+      <button type="button" onClick={()=>setPreviewTarget(id=>id===target.id?null:target.id)}>{previewTarget===target.id?"Close OpenAPI preview":"Preview OpenAPI contract"}</button>
+      {previewTarget===target.id&&<OpenApiPreview key={target.id} token={token} base={base} target={target}/>}
     </div>)}
     {error&&<p role="alert" className="error">{error}</p>}
     <p className="muted">Policies cannot be edited or renewed in place. Create a new draft for a different scope or validity. Maximum 20 records per environment.</p>

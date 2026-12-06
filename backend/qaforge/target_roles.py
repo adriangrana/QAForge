@@ -1,4 +1,4 @@
-"""Reusable manifest-bound static roles; no Docker, DNS or public launcher.
+"""Reusable manifest-bound static roles; no Docker or public launcher.
 
 The trusted host must independently provision the exact OS isolation before
 calling either role. Neither role opens an approval or accepts browser-supplied

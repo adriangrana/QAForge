@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse, FileResponse, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.concurrency import run_in_threadpool
 
 from . import m1_store as store
 from . import m1_jobs as jobs
@@ -24,6 +25,8 @@ from . import m2_target_reports as target_reports
 from .project_policy import SCOPE_VERSION
 from .regression_export import export_regression
 from .m2_insights import build_insights
+from .openapi_preview import MAX_CONTRACT_BYTES, preview_contract
+from .target_scope import ProposedReadScope
 
 
 @asynccontextmanager
@@ -259,6 +262,30 @@ def create_target(project_id: UUID, environment_id: UUID, body: CreateTarget,
                   idempotency_key: UUID = Header(alias="Idempotency-Key")):
     return target_operation(targets.create, project_id, environment_id, idempotency_key,
                             body.origin, body.paths, body.max_requests, body.validity_hours)
+
+
+@app.post("/api/v1/projects/{project_id}/environments/{environment_id}/targets/{target_id}/openapi-preview",
+          dependencies=[Depends(authorize)])
+async def target_openapi_preview(project_id: UUID, environment_id: UUID, target_id: UUID, request: Request):
+    # Stream with a hard size bound; no automatic body parser, no raw error echo.
+    if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
+        raise HTTPException(415, detail="OpenAPI JSON required")
+    items = await run_in_threadpool(target_operation, targets.list_targets, project_id, environment_id)
+    target = next((item for item in items if item["id"] == target_id), None)
+    if target is None:
+        raise HTTPException(404, detail="Target not found")
+    raw = bytearray()
+    async for chunk in request.stream():
+        if len(raw) + len(chunk) > MAX_CONTRACT_BYTES:
+            raise HTTPException(413, detail="Contract exceeds size limit")
+        raw.extend(chunk)
+    try:
+        result = await run_in_threadpool(preview_contract, bytes(raw),
+                                         ProposedReadScope(target["origin"], tuple(target["paths"])))
+    except ValueError:
+        raise HTTPException(422, detail="Unsupported bounded OpenAPI JSON contract") from None
+    return {**result, "target_id": target_id, "project_id": project_id, "environment_id": environment_id,
+            "policy_sha256": target["policy_sha256"]}
 
 
 @app.post("/api/v1/projects/{project_id}/environments/{environment_id}/targets/{target_id}/approve",
