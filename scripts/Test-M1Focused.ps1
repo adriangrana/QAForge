@@ -113,6 +113,10 @@ try {
                     New-Item -ItemType Directory -Path $cancelRoot | Out-Null
                     Invoke-QAForgeTargetTopologyAcceptance -Project $project -Root $cancelRoot -WorkerImage $workerImage -Base $base -Headers $headers -ProjectId $formProject.id -ManifestRun -CancelRun
                     Check $true "live cancellation topology fully cleaned before disposable project teardown"
+                    $recoveryRoot = Join-Path $root 'interrupted-recovery'
+                    New-Item -ItemType Directory -Path $recoveryRoot -Force | Out-Null
+                    Invoke-QAForgeTargetTopologyAcceptance -Project $project -Root $recoveryRoot -WorkerImage $workerImage -Base $base -Headers $headers -ProjectId $formProject.id -ManifestRun -RecoveryRun
+                    Check $true "interrupted topology fully cleaned before disposable project teardown"
                 }
             } elseif ($Suite -eq 'TargetLaunch') {
                 Docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 256m $workerImage python -m pytest -q -p no:cacheprovider backend/tests/test_target_launch.py | Tee-Object -FilePath (Join-Path $root 'launch-plan-unit.log')

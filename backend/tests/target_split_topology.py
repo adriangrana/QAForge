@@ -214,7 +214,7 @@ def main():
         # TLS upstream and two-document contract, never a public target.
         assert (plan.binding.policy.scope == SCOPE and plan.binding.addresses == (LOGICAL_IP,)
                 and plan.intent.max_requests == plan.max_pages == 2
-                and plan.intent.seconds == 35 and plan.start_path == "/")
+                and plan.intent.seconds in (20, 35) and plan.start_path == "/")
         if args[0] in ("manifest-broker", "manifest-cancel-broker") and len(args) == 2:
             broker(plan.intent, plan.binding, manifest=plan,
                    expected_terminal="cancelled" if args[0] == "manifest-cancel-broker" else "completed")

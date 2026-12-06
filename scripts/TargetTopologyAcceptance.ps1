@@ -15,11 +15,14 @@ function Wait-QAForgeSplitExit {
 
 # Disposable integrated split connector gate; never a production launcher.
 function Invoke-QAForgeTargetTopologyAcceptance {
-    param([string]$Project,[string]$Root,[string]$WorkerImage,[string]$Base,[hashtable]$Headers,[guid]$ProjectId,[switch]$PersistReport,[switch]$VerifyDashboard,[switch]$ManifestRun,[switch]$CancelRun)
+    param([string]$Project,[string]$Root,[string]$WorkerImage,[string]$Base,[hashtable]$Headers,[guid]$ProjectId,[switch]$PersistReport,[switch]$VerifyDashboard,[switch]$ManifestRun,[switch]$CancelRun,[switch]$RecoveryRun)
     if ($Project -cnotmatch '^qaforge-m1-(test|focus)-[a-f0-9]{8}$') { throw 'Split topology requires a disposable project' }
     if ($VerifyDashboard -and -not $PersistReport) { throw 'Dashboard gate requires real persisted observations' }
-    if ($CancelRun -and (-not $ManifestRun -or $PersistReport -or $VerifyDashboard)) { throw 'Cancellation requires isolated manifest mode without report import' }
-    if ($ManifestRun -and (-not $CancelRun -and (-not $PersistReport -or $VerifyDashboard))) { throw 'Manifest gate requires report persistence without unrelated UI/backup checks' }
+    $abnormalRun = $CancelRun -or $RecoveryRun
+    if ($CancelRun -and $RecoveryRun) { throw 'Choose exactly one abnormal lifecycle gate' }
+    if ($abnormalRun -and (-not $ManifestRun -or $PersistReport -or $VerifyDashboard)) { throw 'Abnormal lifecycle requires isolated manifest mode without report import' }
+    if ($ManifestRun -and (-not $abnormalRun -and (-not $PersistReport -or $VerifyDashboard))) { throw 'Manifest gate requires report persistence without unrelated UI/backup checks' }
+    . ./scripts/TargetRecovery.ps1
     . ./scripts/TargetFirewallAcceptance.ps1
     $compose = @('compose','-f','compose.m1.yaml','-p',$Project)
     $storage = "$($Project)_storage"
@@ -42,8 +45,9 @@ function Invoke-QAForgeTargetTopologyAcceptance {
     $planText = $null
     $planDigest = $null
     if ($ManifestRun) {
+        $duration = if ($RecoveryRun) { 20 } else { 35 }
         $request = @{session_id=$identity[3];project_id=$pidText;environment_id=$pidText;target_id=$target.id;
-            policy_sha256=$target.policy_sha256;max_requests=2;seconds=35;addresses=@('1.1.1.1');start_path='/';max_pages=2;confirmed=$true}
+            policy_sha256=$target.policy_sha256;max_requests=2;seconds=$duration;addresses=@('1.1.1.1');start_path='/';max_pages=2;confirmed=$true}
         $lines = @(($request | ConvertTo-Json -Compress) | & docker.exe @compose exec -T api python -m qaforge.m2_target_launch prepare)
         if ($LASTEXITCODE -ne 0 -or $lines.Count -ne 2 -or $lines[1] -cnotmatch '^[a-f0-9]{64}$') { throw 'Manifest preparation failed' }
         $planText = [string]$lines[0]
@@ -57,6 +61,11 @@ function Invoke-QAForgeTargetTopologyAcceptance {
     $fixture = 'backend/tests/target_split_topology.py'
     $material = 'backend/tests/target_pipeline_material.py'
     $common = @('--init','--user','10001:10001','--cap-drop','ALL','--security-opt','no-new-privileges','--pids-limit','64','--memory','256m','-e','PYTHONPATH=/app/backend')
+    $runLabels = @()
+    if ($ManifestRun) {
+        $runLabels = @('--label',"qaforge.static.session=$($identity[3])",'--label',"qaforge.static.manifest=$planDigest",'--label',"qaforge.static.project=$Project")
+        $common += $runLabels
+    }
     try {
         Docker network create --internal $net | Out-Null
         $networkCreated = $true
@@ -98,7 +107,7 @@ function Invoke-QAForgeTargetTopologyAcceptance {
         Docker run @setup $WorkerImage python $control apply $upstreamIp
         # The connector starts only after the policy was installed. No DB network or TLS key.
         $connectorArgs = @('connector') + $identity + @($upstreamIp,$canaryIp)
-        $terminalReason = if ($CancelRun) { 'cancelled' } else { 'completed' }
+        $terminalReason = if ($abnormalRun) { 'cancelled' } else { 'completed' }
         if ($ManifestRun) { $connectorArgs = @('manifest-connector',$planDigest,$upstreamIp,$canaryIp,$terminalReason) }
         $connector = ((Docker run -d --name "$Project-split-connector" @common --network "container:$holder" --mount $mounts.connector --mount "$($mounts.trust),readonly" @planMountArgs $WorkerImage python $fixture @connectorArgs) -join '').Trim()
         if ($connector -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid connector identity' }; $ids += $connector
@@ -113,7 +122,7 @@ function Invoke-QAForgeTargetTopologyAcceptance {
         # The logical host record is synthetic, never public DNS.
         $brokerArgs = @('broker') + $identity
         if ($ManifestRun) { $brokerArgs = @('manifest-broker',$planDigest) }
-        if ($CancelRun) { $brokerArgs = @('manifest-cancel-broker',$planDigest) }
+        if ($abnormalRun) { $brokerArgs = @('manifest-cancel-broker',$planDigest) }
         $broker = ((Docker create --name "$Project-split-broker" @common --network $storage --add-host example.com.:1.1.1.1 --mount $mounts.ipc --mount "$($mounts.connector),readonly" @planMountArgs -e QAFORGE_DB_HOST=db -e QAFORGE_DB_NAME=qaforge -e QAFORGE_DB_USER=qaforge -e QAFORGE_DB_PASSWORD $apiImage python /tmp/target_split_topology.py @brokerArgs) -join '').Trim()
         if ($broker -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid broker identity' }; $ids += $broker
         Docker cp $fixture "$($broker):/tmp/target_split_topology.py" | Out-Null
@@ -129,19 +138,47 @@ function Invoke-QAForgeTargetTopologyAcceptance {
         if (-not $ready) { throw 'Split broker failed readiness' }
         if ($ManifestRun) {
             $browserArgs = @('-m','qaforge.target_runtime','browser',$planDigest)
-            if ($CancelRun) { $browserArgs = @('backend/tests/target_cancel_browser.py',$planDigest) }
-            $browserId = ((Docker create --name "$Project-split-browser" --init --network none --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m --mount "$($mounts.ipc),readonly" @planMountArgs -e PYTHONPATH=/app/backend $WorkerImage python @browserArgs) -join '').Trim()
+            if ($abnormalRun) { $browserArgs = @('backend/tests/target_cancel_browser.py',$planDigest) }
+            $browserId = ((Docker create --name "$Project-split-browser" --init --network none --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m --mount "$($mounts.ipc),readonly" @planMountArgs @runLabels -e PYTHONPATH=/app/backend $WorkerImage python @browserArgs) -join '').Trim()
             if ($browserId -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid browser identity' }; $ids += $browserId
             Docker start $browserId | Out-Null
-            if ($CancelRun) {
+            if ($abnormalRun) {
+                $barrierLimit = if ($RecoveryRun) { 12 } else { 20 }
                 do {
                     $browserLog = (Docker logs $browserId) -join "`n"
                     if ($browserLog -match 'Live Chromium reached cancellation barrier after approved read') { break }
-                    if ($executionClock.Elapsed.TotalSeconds -ge 20 -or ((Docker inspect --format '{{.State.Running}}' $browserId) -join '').Trim() -cne 'true') { throw 'Live cancellation barrier not reached' }
+                    if ($executionClock.Elapsed.TotalSeconds -ge $barrierLimit -or ((Docker inspect --format '{{.State.Running}}' $browserId) -join '').Trim() -cne 'true') { throw 'Live cancellation barrier not reached' }
                     Start-Sleep -Milliseconds 100
                 } while ($true)
                 if (((Docker top $browserId) -join "`n") -notmatch '(?i)(chrome|chromium)') { throw 'Expected actual live Chromium process' }
                 Check $true "actual live Chromium paused after one approved TLS read"
+                if ($RecoveryRun) {
+                    # Model an abrupt supervisor loss, not an orderly terminal decision.
+                    Docker rm -f $broker | Out-Null
+                    $ids = @($ids | Where-Object { $_ -cne $broker })
+                    Get-Content -Raw -LiteralPath 'backend/tests/target_recovery_control.py' | & docker.exe @compose exec -T api python - interrupted @identity
+                    if ($LASTEXITCODE -ne 0) { throw 'Interrupted session accounting verification failed' }
+                    $ErrorActionPreference = 'Continue'
+                    try {
+                        $planText | & docker.exe @compose exec -T api python -m qaforge.m2_target_launch recover-expired $planDigest cleanup-verified 2>&1 | Out-String | Set-Content -LiteralPath (Join-Path $Root 'early-recovery-denial.log')
+                        $earlyRecovery = $LASTEXITCODE
+                    } finally { $ErrorActionPreference = 'Stop' }
+                    if ($earlyRecovery -eq 0) { throw 'Unexpired recovery incorrectly allowed' }
+                    Check $true "abrupt broker loss leaves spent attempt durable; premature recovery denied"
+                    Docker run @setup $WorkerImage python $control inspect | Tee-Object -FilePath (Join-Path $Root 'recovery-firewall-counters.log')
+                    Remove-QAForgeOwnedSplitContainers -Project $Project -SessionId ([guid]$identity[3]) -Digest $planDigest
+                    $ids = @()
+                    Check $true "interrupted session role containers discovered by exact identity and removed"
+                    # The DB clock is authoritative; allow startup/claim offset without busy waiting.
+                    $remaining = 23 - $executionClock.Elapsed.TotalSeconds
+                    if ($remaining -gt 0) { Start-Sleep -Milliseconds ([int][math]::Ceiling($remaining*1000)) }
+                    $planText | & docker.exe @compose exec -T api python -m qaforge.m2_target_launch recover-expired $planDigest cleanup-verified
+                    if ($LASTEXITCODE -ne 0) { throw 'Expired session recovery failed' }
+                    Get-Content -Raw -LiteralPath 'backend/tests/target_recovery_control.py' | & docker.exe @compose exec -T api python - recovered @identity
+                    if ($LASTEXITCODE -ne 0) { throw 'Recovered session accounting verification failed' }
+                    Check $true "expired interrupted session marked failed idempotently; no report or reused budget"
+                    return
+                }
                 Docker exec $broker python -m qaforge.target_lifecycle signal $planDigest cancelled
                 Wait-QAForgeSplitExit -Id $broker -Clock $executionClock -Limit 28
                 Docker exec $connector python -m qaforge.target_lifecycle signal $planDigest cancelled

@@ -77,7 +77,7 @@ def prepare_request(raw):
 
 
 def main():
-    """Only prepare/check; no command that starts or claims an external run."""
+    """Trusted prepare/check/recovery; never starts or claims an external run."""
     try:
         # Permit a single terminal newline introduced by a trusted host pipe.
         raw = sys.stdin.buffer.read(MAX_PLAN_BYTES + 3)
@@ -94,6 +94,10 @@ def main():
         elif len(args) == 2 and args[0] == "check":
             check_manifest(raw, args[1])
             print("Manifest ready (preflight only; external execution disabled)")
+        elif len(args) == 3 and args[0] == "recover-expired" and args[2] == "cleanup-verified":
+            plan = decode_plan(raw, args[1])
+            sessions.recover_expired(plan.intent, cleanup_verified=True)
+            print("Expired session marked failed after trusted cleanup acknowledgement")
         else:
             raise ValueError("Unsupported launch operation")
     except Exception:

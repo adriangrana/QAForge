@@ -122,3 +122,28 @@ def close(intent: SessionIntent, reason: str) -> dict:
         return conn.execute(
             "UPDATE target_read_sessions SET closed_at=%s,close_reason=%s WHERE id=%s RETURNING *",
             (now, reason, intent.id)).fetchone()
+
+
+def recover_expired(intent: SessionIntent, *, cleanup_verified: bool) -> dict:
+    """Trusted host acknowledgement after exact container absence was verified.
+
+    Expiry denies further admission independently. Recovery never creates a
+    missing session, refunds attempts, reopens it or rewrites a terminal success
+    or cancellation. The trusted caller, not this DB function, verifies Docker.
+    """
+    if cleanup_verified is not True:
+        raise SessionDenied("Verified host cleanup required")
+    with store.connect() as conn:
+        _, _, row = _lock(conn, intent)
+        if row is None:
+            raise SessionDenied("Session missing")
+        now = _now(conn)
+        if now < row["deadline_at"]:
+            raise SessionDenied("Session has not expired")
+        if row["closed_at"] is not None:
+            if row["close_reason"] != "failed":
+                raise SessionDenied("Terminal outcome cannot be changed")
+            return row
+        return conn.execute(
+            "UPDATE target_read_sessions SET closed_at=%s,close_reason='failed' WHERE id=%s RETURNING *",
+            (now, intent.id)).fetchone()
