@@ -823,6 +823,24 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused
 
 Expected 10 script checks and 20 pytest (19 pure, 1 native API/Chromium); one genuine manifest-bound TLS fixture observation topology, exact status assertion mismatch and declared-error control, authentication/scope/size refusals, responsive UI, unchanged saved report and durable admission ledger. No migration or backup repetition needed because schema 17 remains unchanged. This gate does not replace full acceptance. Direct controlled JSON API transport, bounded response assertions, durable host launcher/public execution gates, authenticated SPA, attested builds and broader lifecycle remain pending. Do not upgrade persistent installation.
 
+## M2.6 ApiStatusContracts accepted; standalone JSON contract executor — 2026-12-06
+
+Owner reported ApiStatusContracts PASS: 19 pure pytest in 0.07s, 1 native Chromium pytest in 1.89s, 10 script checks in 65.89s, artifact qaforge-m1-focus-0302ce6f. Genuine two pinned TLS reads, persisted manifest binding and minimized report, scoped OpenAPI status assertions and unchanged durable ledger verified. Exact tested HEAD not included; focused gate accepted as owner evidence, not full M1/M2.
+
+M2.6 standalone synthetic JSON contract runner: exact fixed logical origin http://qaforge-api.invalid and three fixed GET paths, actual HTTP to an ephemeral IPv4 loopback server without forwarding, caller-selected clean/defective fixtures, bounded 16 KiB raw contract and response, one request per declared path (up to three), no retries. Strict explicit OpenAPI 3.1.0 subset, exact response statuses, application/json, shallow object required fields, boolean/integer/string/null types, scalar const and additionalProperties boolean; unsupported input rejected rather than ignored. Report includes only fixed paths, HTTP status, assertion outcome, mode, exact contract hash and admission counters, never response values. Clean fixture matches three assertions; defective fixture has constant mismatch, scalar type mismatch and undeclared 503. Completion and all_matched are separate; CLI exit 0 means execution complete, not assertions passed. Existing API/web/dispatcher and schema 17 unchanged. No general OpenAPI validator, arbitrary URLs, external DNS/egress, live API route or durable job persistence yet.
+
+Commits 298840b (strict contract compiler, fixed fixture, real HTTP runner, tests), 4b6a53c (explicit denial on parser failure and focused isolated Docker test gate).
+
+Observed locally with CPython 3.13.5: PYTHONPATH=backend python -m pytest -q -p no:cacheprovider backend/tests/test_api_json_contract.py -> 25 passed in 0.12s. Actual local HTTP and denied requests, not mocks. Four reconstructed files matched committed Git blobs: api_json_contract.py 91ff39fd2aad0c12afb006dadc8325faa4ddcd2c, api_json_fixture.py 1bce621332135991456582297dbb9103e38cd698, api_json_runner.py 4ec5479087d7ff7d291e762e784ed455723490f7, test_api_json_contract.py 4798bb8aaa8bd5a8c838932877e33580a4dd3dd8. The local process was not run inside Docker network-none; native isolation gate pending. Docker and PowerShell not available locally.
+
+Next disposable focused gate:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite ApiJsonContracts -Port 18084
+```
+
+Expected 1 script check and 25 pytest. Runtime image executes only tests/test_api_json_contract.py under --network none, non-root and existing capability/resource controls; no Compose, DB, migration, backup or browser startup. Next increment: durable dispatcher integration of this fixed executor, trusted job report validation and UI using actual persisted data; broader M2 remains incomplete. No persistent installation upgrade or external execution authorized.
+
 # Handoff template (append at each functional checkpoint)
 
 - Date, local commit, milestone and status:

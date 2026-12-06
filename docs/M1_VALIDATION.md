@@ -544,3 +544,11 @@ Owner reported TestRegressions PASS: 30 pure pytest in 0.03s, 1 native Chromium 
 Actually executed locally: PYTHONPATH=backend python -m pytest -q -p no:cacheprovider backend/tests/test_api_status_contract.py -> 19 passed in 0.06s. All six reconstructed files matched committed Git blobs: api_status_contract.py 90fb8a03ec77e5d8bcdb352911d3364c338c6be8, test_api_status_contract.py 61255aca73ec8997a9973e8e3495a8c246deba7d, openapi_preview.py d66d0d000f742f4db1930699134e44140770e97a, target_comparison.py 585257f395dbede5fe30c889bb41de09d70aa6f2, target_report.py 98a5e2d1bac5366119fcf647522a7387348c3e9a, target_scope.py 15d50794381059066db3410b359445e0979d960c. Docker and PowerShell not available in local environment; full TypeScript compilation and native integration remain pending.
 
 Next: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite ApiStatusContracts -Port 18084` in disposable validation worktree. Expected 10 checks / 20 pytest; not full M2 acceptance.
+
+### ApiStatusContracts owner acceptance and next JSON gate
+
+Owner reported ApiStatusContracts PASS: 19 pure pytest in 0.07s, 1 native Chromium pytest in 1.89s, 10 script checks in 65.89s, artifact qaforge-m1-focus-0302ce6f. Genuine two pinned TLS reads, persisted manifest binding and minimized report, scoped OpenAPI status assertions and unchanged durable ledger verified. Exact tested HEAD not included; focused gate accepted as owner evidence, not full M1/M2.
+
+Observed locally with CPython 3.13.5: PYTHONPATH=backend python -m pytest -q -p no:cacheprovider backend/tests/test_api_json_contract.py -> 25 passed in 0.12s. Actual local HTTP and denied requests, not mocks. Four reconstructed files matched committed Git blobs: api_json_contract.py 91ff39fd2aad0c12afb006dadc8325faa4ddcd2c, api_json_fixture.py 1bce621332135991456582297dbb9103e38cd698, api_json_runner.py 4ec5479087d7ff7d291e762e784ed455723490f7, test_api_json_contract.py 4798bb8aaa8bd5a8c838932877e33580a4dd3dd8. The local process was not run inside Docker network-none; native isolation gate pending. Docker and PowerShell not available locally.
+
+Next: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite ApiJsonContracts -Port 18084` in disposable validation worktree. Expected 1 check / 25 pytest; not full M2 acceptance.
