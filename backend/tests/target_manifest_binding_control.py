@@ -10,7 +10,7 @@ from qaforge.target_launch import decode_plan
 
 
 def main():
-    plan = decode_plan(Path("/tmp/qaforge-controlled-manifest.json").read_bytes(), sys.argv[1])
+    plan = decode_plan(Path("/home/qaforge/qaforge-controlled-manifest.json").read_bytes(), sys.argv[1])
     with store.connect() as conn:
         session = conn.execute("SELECT * FROM target_read_sessions WHERE id=%s", (plan.intent.id,)).fetchone()
         existing = conn.execute("SELECT * FROM target_static_reports WHERE session_id=%s", (plan.intent.id,)).fetchone()

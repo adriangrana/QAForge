@@ -1,4 +1,4 @@
-"""Trusted local preflight and atomic claim. No HTTP API or public network.
+"""Trusted local preflight, atomic claim and expired-session recovery. No HTTP API or public network.
 
 Manifest and independently reviewed digest travel through the trusted host only.
 The launcher must use the exact same decoded plan for every process, and

@@ -246,12 +246,12 @@ function Invoke-QAForgeTargetTopologyAcceptance {
             if ($LASTEXITCODE -ne 0) { throw 'Trusted observation import failed' }
             $first = Invoke-RestMethod -Uri "$reportBase/$sessionId" -Headers $Headers -TimeoutSec 10
             if ($ManifestRun) {
-                Docker cp $planPath "$($apiId):/tmp/qaforge-controlled-manifest.json" | Out-Null
+                Docker cp $planPath "$($apiId):/home/qaforge/qaforge-controlled-manifest.json" | Out-Null
                 try {
                     Get-Content -Raw -LiteralPath 'backend/tests/target_manifest_binding_control.py' | & docker.exe @compose exec -T api python - $planDigest
                     if ($LASTEXITCODE -ne 0) { throw 'Persisted manifest binding verification failed' }
                     Check $true "claimed manifest digest persisted; alternate or omitted manifest cannot import report"
-                } finally { Docker exec $apiId rm -f /tmp/qaforge-controlled-manifest.json | Out-Null }
+                } finally { Docker exec $apiId rm -f /home/qaforge/qaforge-controlled-manifest.json | Out-Null }
             }
             $importPayload | & docker.exe @compose exec -T api python -m qaforge.m2_target_reports @importArgs
             if ($LASTEXITCODE -ne 0) { throw 'Idempotent report import failed' }
