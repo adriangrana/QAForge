@@ -9,6 +9,7 @@ import { TargetConfiguration } from "./targets";
 import { StaticReports } from "./staticReports";
 import { TestLibrary } from "./testLibrary";
 import { TestSuites } from "./testSuites";
+import { Regressions } from "./regressions";
 
 type Status = "queued"|"running"|"cancelling"|"completed"|"cancelled"|"failed";
 type Mode = "clean"|"defective";
@@ -23,7 +24,7 @@ type Frontier = {version:string;states_observed:number;transitions_verified:numb
 type Job = Budget & {frontier:Frontier|null;project_id:string;environment_id:string;source_run_id:string|null;source_state_id:string|null;replay_result:ReplayResult|null;id:string; mode:Mode; status:Status; created_at:string; updated_at:string; failure_code:string|null};
 type Run = {project_id:string;environment_id:string;id:string;imported_at:string;defective:boolean;state_count:number;finding_count:number;form_finding_count:number};
 type ReportPage = "explorer"|"findings"|"reports";
-type Page = "overview"|"projects"|"environments"|"runs"|"new"|"settings"|"library"|"suites"|ReportPage;
+type Page = "overview"|"projects"|"environments"|"runs"|"new"|"settings"|"library"|"suites"|"regressions"|ReportPage;
 type NavPage = Exclude<Page,"new">;
 type Event = {sequence:number; status:Status; reason:string; occurred_at:string};
 type Graph = {frontier?:Frontier|null;states:{id:string; heading:string; url:string; status:number;semantic?:{kind:string;id:string;open:boolean}}[]; transitions:{from:string;to:string;kind:string;action?:{kind:string;control_id:string;dialog_id:string}}[]};
@@ -57,6 +58,7 @@ function NavIcon({name}:{name:NavPage}) {
     runs:<><rect x="4" y="3" width="16" height="18" rx="2"/><path d="m10 8 6 4-6 4z"/></>,
     explorer:<><rect x="9" y="2" width="6" height="5" rx="1"/><rect x="2" y="17" width="6" height="5" rx="1"/><rect x="16" y="17" width="6" height="5" rx="1"/><path d="M12 7v5M5 17v-5h14v5"/></>,
     findings:<><rect x="7" y="7" width="10" height="14" rx="5"/><path d="m9 7-2-4m8 4 2-4M3 10h4m10 0h4M3 15h4m10 0h4M3 20l5-3m8 0 5 3M12 11v9"/></>,
+    regressions:<><path d="M4 12a8 8 0 1 1 2 5M4 12V6m0 6h6M12 8v5l3 2"/></>,
     suites:<><rect x="4" y="3" width="16" height="18" rx="2"/><path d="m7 8 1 1 2-2m2 1h5m-10 5 1 1 2-2m2 1h5m-10 5 1 1 2-2m2 1h5"/></>,
     library:<><path d="M4 3h4v18H4zM10 3h4v18h-4zM16 4l4-1 3 17-4 1z"/></>,
     reports:<><path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6"/></>,
@@ -348,9 +350,9 @@ function Dashboard({token,logout}:{token:string;logout:()=>void}){
   const reportOnly=runs.filter(r=>!jobIds.has(r.id));
   const filteredReports=reportOnly.filter(r=>(statusFilter==="all"||statusFilter==="report-only")&&[r.id,r.defective?"defective":"clean","report only","report-only"].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
   const active=jobs.filter(j=>["queued","running","cancelling"].includes(j.status)).length;
-  const titles:Record<Page,string>={overview:"Overview",projects:"Projects",environments:"Environments",runs:"Test runs",new:"New run",explorer:"State explorer",findings:"Findings",library:"Test library",suites:"Test suites",reports:"Reports",settings:"Settings"};
-  const descriptions:Record<Page,string>={overview:"Project activity and saved exploration results.",projects:"Manage applications and their project-level policies.",environments:"Manage the selected project’s environments and target URLs.",runs:"Explore execution history and investigate results.",new:"Configure an isolated, bounded test execution.",explorer:"Explore logical states and observed transitions across completed reports.",findings:"Review consolidated confirmed findings and their source occurrences.",library:"Save reproducible fixture cases and replay or export them.",suites:"Group saved tests and inspect fixture replay results.",reports:"Review and download persisted execution reports.",settings:"Inspect project policy, default budgets and local operator settings."};
-  const navGroups:{label:string;pages:NavPage[]}[]=[{label:"WORKSPACE",pages:["overview","projects","environments","runs"]},{label:"EXPLORATION",pages:["explorer","findings"]},{label:"TEST AUTOMATION",pages:["library","suites"]},{label:"MANAGEMENT",pages:["reports","settings"]}];
+  const titles:Record<Page,string>={overview:"Overview",projects:"Projects",environments:"Environments",runs:"Test runs",new:"New run",explorer:"State explorer",findings:"Findings",library:"Test library",suites:"Test suites",regressions:"Regressions",reports:"Reports",settings:"Settings"};
+  const descriptions:Record<Page,string>={overview:"Project activity and saved exploration results.",projects:"Manage applications and their project-level policies.",environments:"Manage the selected project’s environments and target URLs.",runs:"Explore execution history and investigate results.",new:"Configure an isolated, bounded test execution.",explorer:"Explore logical states and observed transitions across completed reports.",findings:"Review consolidated confirmed findings and their source occurrences.",library:"Save reproducible fixture cases and replay or export them.",suites:"Group saved tests and inspect fixture replay results.",regressions:"Compare labelled fixture suite runs against saved baselines.",reports:"Review and download persisted execution reports.",settings:"Inspect project policy, default budgets and local operator settings."};
+  const navGroups:{label:string;pages:NavPage[]}[]=[{label:"WORKSPACE",pages:["overview","projects","environments","runs"]},{label:"EXPLORATION",pages:["explorer","findings"]},{label:"TEST AUTOMATION",pages:["library","suites","regressions"]},{label:"MANAGEMENT",pages:["reports","settings"]}];
   function openReportRun(id:string){
     setSelected({id,kind:jobIds.has(id)?"job":"run"});setQuery("");setStatusFilter("all");setReportView("findings");setPage("runs");
   }
@@ -376,6 +378,7 @@ function Dashboard({token,logout}:{token:string;logout:()=>void}){
       {environment&&<TargetConfiguration key={projectId+"/"+environmentId} token={token} projectId={projectId} environmentId={environmentId} maxRequests={environment.max_requests} newKey={newKey}/>}
     </div>}
     {(page==="explorer"||page==="findings")&&<ProjectInsights key={projectId+"/"+environmentId} token={token} projectId={projectId} environmentId={environmentId} page={page} loaded={loaded} runsSignature={runs.map(r=>r.id).join(",")} environments={environments} onOpen={openReportRun}/>}
+    {page==="regressions"&&<Regressions key={projectId+"/"+environmentId} token={token} projectId={projectId} environmentId={environmentId} onOpenJob={selectQueued}/>}
     {page==="suites"&&<TestSuites key={projectId+"/"+environmentId} token={token} projectId={projectId} environmentId={environmentId} newKey={newKey} onOpenJob={selectQueued}/>}
     {page==="library"&&<TestLibrary key={projectId+"/"+environmentId} token={token} projectId={projectId} environmentId={environmentId} newKey={newKey} onQueued={selectQueued}/>}
     {page==="reports"&&<ReportsSection token={token} projectId={projectId} environmentId={environmentId} runs={runs} loaded={loaded} initialId={selected?.id} onOpen={openReportRun}/>}

@@ -62,7 +62,7 @@ def test_suite_workspace():
             page.get_by_role("button", name="Connect", exact=True).click()
             page.get_by_label("Project", exact=True).select_option(pid)
             menu = page.get_by_role("navigation", name="Main navigation")
-            expect(menu.get_by_role("button")).to_have_count(10)
+            expect(menu.get_by_role("button")).to_have_count(11)
             menu.get_by_role("button", name="Test suites", exact=True).click()
             panel = page.get_by_test_id("test-suites")
             page.get_by_label("Suite name").fill("Smoke suite")

@@ -44,7 +44,7 @@ def test_workspace_sections():
             page.get_by_label("Operator token").fill(token)
             page.get_by_role("button", name="Connect", exact=True).click()
             nav = page.get_by_role("navigation", name="Main navigation")
-            expect(nav.get_by_role("button")).to_have_count(10)
+            expect(nav.get_by_role("button")).to_have_count(11)
             page.get_by_label("Project", exact=True).select_option(project["id"])
             nav.get_by_role("button", name="State explorer", exact=True).click()
             expect(page.get_by_role("heading", name="State explorer", exact=True)).to_be_visible()
