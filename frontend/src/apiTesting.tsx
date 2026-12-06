@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
+import { ApiJsonJobs } from "./apiJsonJobs";
 type Summary={session_id:string;target_id:string;project_id:string;environment_id:string;origin:string;source_kind:string;report_sha256:string;imported_at:string};
 type Result={schema:string;classification:string;source_kind:string;execution_enabled:boolean;persisted:boolean;project_id:string;environment_id:string;session_id:string;target_id:string;origin:string;report_sha256:string;contract_sha256:string;launch_manifest_sha256:string;counts:Record<string,number>;items:{path:string;method:string;declared_statuses:number[];observed_status:number|null;outcome:string;evidence_state:string}[];skipped:Record<string,number>;all_eligible_observed:boolean};
 const names:Record<string,string>={declared:"Declared status",undeclared:"Undeclared status",unverified:"Not verified"};
-export function ApiTesting({token,projectId,environmentId}:{token:string;projectId:string;environmentId:string}){
+export function ApiTesting({token,projectId,environmentId,newKey,onOpenJob}:{token:string;projectId:string;environmentId:string;newKey:()=>string;onOpenJob:(id:string)=>void}){
   const [reports,setReports]=useState<Summary[]>([]),[loaded,setLoaded]=useState(false),[selected,setSelected]=useState(""),[raw,setRaw]=useState("");
   const [result,setResult]=useState<Result|null>(null),[error,setError]=useState(""),[busy,setBusy]=useState(false),[revision,setRevision]=useState(0);
   const pending=useRef<AbortController|null>(null);
@@ -32,7 +33,7 @@ export function ApiTesting({token,projectId,environmentId}:{token:string;project
     finally{if(pending.current===controller){pending.current=null;if(!controller.signal.aborted)setBusy(false)}}
   }
   if(environmentId==="all")return <section className="panel empty"><h2>Select a specific environment</h2><p>API evidence is environment scoped.</p></section>;
-  return <div data-testid="api-testing"><section className="panel"><div className="section-head"><h2>Observed HTTP status contracts</h2><button disabled={busy} onClick={()=>setRevision(r=>r+1)}>Refresh evidence</button></div>
+  return <div data-testid="api-testing"><ApiJsonJobs token={token} projectId={projectId} environmentId={environmentId} newKey={newKey} onOpenJob={onOpenJob}/><section className="panel"><div className="section-head"><h2>Observed HTTP status contracts</h2><button disabled={busy} onClick={()=>setRevision(r=>r+1)}>Refresh evidence</button></div>
     <p className="muted">Check exact OpenAPI GET status declarations against saved controlled HTML observations. No live requests, JSON schema validation or contract persistence. A declared error status is not a healthy response.</p>
     {error&&<p role="alert" className="error">{error}</p>}
     {loaded&&!reports.length?<p>No saved observation reports.</p>:<label>Source observation<select aria-label="Source observation" value={selected} disabled={busy||!loaded} onChange={e=>{setSelected(e.target.value);setResult(null);setError("")}}><option value="">Choose a saved observation</option>{reports.map(r=><option key={r.session_id} value={r.session_id}>{r.origin} · {r.session_id.slice(0,8)}</option>)}</select></label>}
