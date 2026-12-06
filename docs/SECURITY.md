@@ -141,3 +141,6 @@ A default-deny nftables inet policy for a dedicated connector namespace allows o
 
 ### Private numeric HTTPS connector (inactive)
 Owner kernel firewall gate passed in disposable internal network. New immutable per-session connector plan, exact ordered reservation frame and separate socket; no DB/DNS credentials or arbitrary browser inputs on connector wire. No replay or direct fallback; durable control-plane liveness check after response. Plan digest is not authentication; private volume inaccessible to browser, fresh single-use process, independently installed kernel restriction and hard process deadline remain launch requirements. No external activation. 23 local IPC controls passed; composed/TLS connector gate pending.
+
+
+TargetConnector owner gate passed 61 pytest. New combined topology installs native policy before starting connector, checks zero capabilities and denied canary, separates DB/browser/connector mounts and server key, verifies actual cross-container TLS with fixture certificate. Test-only private mapping and synthetic hosts are never a production path. No public traffic or production launcher; combined gate unexecuted.

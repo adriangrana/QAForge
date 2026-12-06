@@ -374,3 +374,6 @@ Owner reported at exact revision 9c2ed6942eab081aa61f7872f8528306a8234d5f: firew
 
 
 Latest M2.3: owner TargetFirewall passed actual kernel control. New private per-session connector IPC and reserved transport composition; 23 local socket tests passed, TargetConnector expected 61 pytest / 1 check. Production provisioning and real external runs disabled. See docs/PROGRESS.md.
+
+
+Latest M2.3: owner TargetConnector passed 61 pytest. Combined TargetTopology harness prepared (3 checks / 1 Chromium pytest expected plus native process and firewall assertions), not yet executed. No new migration or production external execution. See docs/PROGRESS.md.

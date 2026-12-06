@@ -258,3 +258,6 @@ Planned production topology separates durable DB/resolver control plane from a d
 
 
 Inactive split transport: isolated browser -> existing document IPC -> trusted DB/resolver control plane -> dedicated private connector IPC with exact committed ordinal and numeric destination -> verified TLS connector. Connector plan binds session and reviewed egress, no DNS/DB operations, no direct fallback. Kernel fixture accepted; actual combined namespace launch and socket provisioning pending.
+
+
+TargetTopology fixture combines browser network-none, storage-only durable broker and separate kernel-filtered connector namespace using two isolated private IPC volumes. Separate internal TLS upstream and denied canary; connector has certificate-only trust and no database or TLS server key. Test-only logical-to-private numeric dial mapping. Combined Docker gate pending; product provisioning not active.

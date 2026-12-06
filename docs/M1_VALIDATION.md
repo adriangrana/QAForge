@@ -489,3 +489,6 @@ Owner reported at exact revision 9c2ed6942eab081aa61f7872f8528306a8234d5f: firew
 
 
 Owner TargetFirewall passed 17 pytest / 2 checks in 17.56s, native counters accepted=8 denied=3 (exact HEAD not printed). TargetConnector focused expected 61 pytest / 1 check; 23 local IPC tests observed, six new composition/TLS tests and related 32 regression tests pending in this slice. No public network, DB or frontend build. Separate native firewall evidence does not establish combined connector provisioning; full acceptance pending.
+
+
+TargetConnector owner reported 61 pytest / 1 check in 5.91s, exact HEAD not printed. New TargetTopology expected 3 script checks / 1 Chromium pytest plus native connector, upstream, broker and kernel assertions; not executed by agent. Disposable internal networks only, no public DNS/traffic, no repeat backup or readiness required for this focused increment. Full acceptance still pending.
