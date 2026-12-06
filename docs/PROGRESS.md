@@ -760,6 +760,11 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused
 
 Expected 13 script checks, 16 unit pytest and 1 native Chromium UI pytest. Genuine navigation and form cases saved, exported and replayed; clean navigation not_observed, defective form reproduced; scope and idempotency controls, schema 9–15 migration, nonempty backup/restore and source API recreation. No persistent upgrade or external execution authorized. M2.3 general launcher/public egress, M2.4 approved auth/reset/SPA, M2.5 suites/build identity/regression execution, M2.6 actual constrained API requests and M2.7 broader comparisons remain open.
 
+
+### TestLibrary frontend compilation correction — 2026-12-06
+
+Owner reported Docker API frontend build stopped at TypeScript TS2304 (`main.tsx:377`, `scopeKey` unavailable in Dashboard). No library acceptance checks ran. Corrected the component key to use Dashboard's existing projectId/environmentId directly, preserving scope remount behavior. No schema or runtime policy change. Re-run only TestLibrary; native compilation and acceptance remain pending.
+
 # Handoff template (append at each functional checkpoint)
 
 - Date, local commit, milestone and status:
