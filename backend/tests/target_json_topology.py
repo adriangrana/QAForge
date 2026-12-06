@@ -171,7 +171,8 @@ def broker_worker(plan):
         raise AssertionError("Direct transport forbidden")
     target_session_read._read_pinned=no_direct
     # Denied attempts must not consume any admission or reach the connector.
-    wrong=replace(plan,prepared_at=plan.prepared_at-timedelta(seconds=1))
+    wrong=replace(plan,prepared_at=plan.prepared_at-timedelta(seconds=1),
+                  valid_until=plan.valid_until-timedelta(seconds=1))
     denied(lambda:sessions.reserve_json(wrong,ORIGIN+PATHS[0],"GET"))
     denied(lambda:sessions.reserve_json(plan,ORIGIN+PATHS[1],"GET"))
     denied(lambda:sessions.reserve_json(plan,ORIGIN+PATHS[0],"POST"))
