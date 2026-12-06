@@ -111,7 +111,17 @@ def main():
     denied(lambda: sessions.reserve(expiring, ORIGIN + "/catalog", "GET"))
     assert sessions.open_session(expiring)["requests_used"] == 0
     sessions.close(expiring, "failed")
-    print("Durable session controls passed: concurrent budget, idempotency, scope, revocation, cancellation, deadline")
+    # Synthetic accounting control, explicitly not browser or live-target evidence.
+    from qaforge.m2_target_reports import import_controlled_report
+    completed = fresh()
+    sessions.open_fresh_session(completed)
+    assert sessions.reserve(completed, ORIGIN + "/catalog", "GET") == 1
+    sessions.close(completed, "completed")
+    payload = {"states": [{"path": "/catalog", "http_status": 200, "outcome": "observed", "links_truncated": False}],
+               "observed_links": [], "stop_reason": "frontier_exhausted"}
+    first_report = import_controlled_report(completed, payload, start_path="/catalog", max_pages=2)
+    assert import_controlled_report(completed, payload, start_path="/catalog", max_pages=2) == first_report
+    print("Durable session controls passed: concurrent budget, idempotency, scope, revocation, cancellation, deadline and synthetic report")
 
 
 if __name__ == "__main__":

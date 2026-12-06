@@ -1,6 +1,6 @@
 # Disposable integrated split connector gate; never a production launcher.
 function Invoke-QAForgeTargetTopologyAcceptance {
-    param([string]$Project,[string]$Root,[string]$WorkerImage,[string]$Base,[hashtable]$Headers,[guid]$ProjectId)
+    param([string]$Project,[string]$Root,[string]$WorkerImage,[string]$Base,[hashtable]$Headers,[guid]$ProjectId,[switch]$PersistReport)
     if ($Project -cnotmatch '^qaforge-m1-(test|focus)-[a-f0-9]{8}$') { throw 'Split topology requires a disposable project' }
     . ./scripts/TargetFirewallAcceptance.ps1
     $compose = @('compose','-f','compose.m1.yaml','-p',$Project)
@@ -77,7 +77,14 @@ function Invoke-QAForgeTargetTopologyAcceptance {
             Start-Sleep -Milliseconds 100
         }
         if (-not $ready) { throw 'Split broker failed readiness' }
+        if ($PersistReport) {
+            $browserId = ((Docker create --name "$Project-split-browser" --init --network none --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m --mount "$($mounts.ipc),readonly" -e QAFORGE_CONTROLLED_REPORT=1 $WorkerImage python -m pytest -q -p no:cacheprovider backend/tests/target_pipeline_acceptance.py) -join '').Trim()
+            if ($browserId -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid browser identity' }; $ids += $browserId
+            Docker start -a $browserId | Tee-Object -FilePath (Join-Path $Root 'split-browser.log')
+            if (((Docker inspect --format '{{.State.ExitCode}}' $browserId) -join '').Trim() -cne '0') { throw 'Browser report producer failed' }
+        } else {
         Docker run --rm --init --network none --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m --mount "$($mounts.ipc),readonly" $WorkerImage python -m pytest -q -p no:cacheprovider backend/tests/target_pipeline_acceptance.py | Tee-Object -FilePath (Join-Path $Root 'split-browser.log')
+        }
         foreach ($item in @(@{id=$broker;name='broker'},@{id=$connector;name='connector'},@{id=$server;name='upstream'})) {
             $code = ((Docker wait $item.id) -join '').Trim()
             Docker logs $item.id | Tee-Object -FilePath (Join-Path $Root "split-$($item.name).log")
@@ -85,6 +92,57 @@ function Invoke-QAForgeTargetTopologyAcceptance {
         }
         Docker run @setup $WorkerImage python $control inspect | Tee-Object -FilePath (Join-Path $Root 'split-firewall-counters.log')
         Check $true "split Chromium, durable DB broker and independent kernel-filtered TLS connector completed two approved reads"
+        if ($PersistReport) {
+            $payloadFile = Join-Path $Root 'controlled-observations.json'
+            Docker cp "$($browserId):/tmp/static-observations.json" $payloadFile | Out-Null
+            if ((Get-Item -LiteralPath $payloadFile).Length -gt 1048576) { throw 'Observation payload exceeds limit' }
+            $reportBase = "$Base/projects/$pidText/environments/$pidText/static-reports"
+            $sessionId = $identity[3]
+            $payload = Get-Content -Raw -LiteralPath $payloadFile
+            $payload | & docker.exe @compose exec -T api python -m qaforge.m2_target_reports @identity
+            if ($LASTEXITCODE -ne 0) { throw 'Trusted observation import failed' }
+            $first = Invoke-RestMethod -Uri "$reportBase/$sessionId" -Headers $Headers -TimeoutSec 10
+            $payload | & docker.exe @compose exec -T api python -m qaforge.m2_target_reports @identity
+            if ($LASTEXITCODE -ne 0) { throw 'Idempotent report import failed' }
+            $again = Invoke-RestMethod -Uri "$reportBase/$sessionId" -Headers $Headers -TimeoutSec 10
+            $list = Invoke-RestMethod -Uri $reportBase -Headers $Headers -TimeoutSec 10
+            $states = @($first.report.states)
+            if ($first.source_kind -ne 'controlled_fixture' -or $first.report.classification -ne 'observations_only' -or
+                $first.report.requests_used -ne 2 -or $states.Count -ne 2 -or $states[0].path -ne '/' -or $states[0].http_status -ne 200 -or
+                $states[1].path -ne '/catalog' -or $states[1].http_status -ne 404 -or
+                $first.report_sha256 -cne $again.report_sha256 -or $first.imported_at -ne $again.imported_at -or @($list.items).Count -ne 1 -or
+                $list.items[0].session_id -ne $sessionId) { throw 'Persisted observation contract mismatch' }
+            $changed = $payload | ConvertFrom-Json
+            $changed.states[1].http_status = 500
+            $ErrorActionPreference = 'Continue'
+            try {
+                ($changed | ConvertTo-Json -Depth 10 -Compress) | & docker.exe @compose exec -T api python -m qaforge.m2_target_reports @identity 2>&1 | Out-String | Set-Content -LiteralPath (Join-Path $Root 'report-conflict.log')
+                $conflictCode = $LASTEXITCODE
+            } finally { $ErrorActionPreference = 'Stop' }
+            if ($conflictCode -eq 0) { throw 'Changed report unexpectedly accepted' }
+            $other = @{Authorization=$Headers.Authorization; 'Idempotency-Key'=[guid]::NewGuid().ToString()}
+            $otherProject = Invoke-RestMethod -Method Post -Uri "$Base/projects" -Headers $other -ContentType 'application/json' -Body '{"name":"Report isolation control"}' -TimeoutSec 10
+            $otherBase = "$Base/projects/$($otherProject.id)/environments/$($otherProject.id)/static-reports"
+            if (@((Invoke-RestMethod -Uri $otherBase -Headers $Headers -TimeoutSec 10).items).Count -ne 0) { throw 'Report leaked to other project' }
+            $missing = $false
+            try { Invoke-RestMethod -Uri "$otherBase/$sessionId" -Headers $Headers -TimeoutSec 10 | Out-Null }
+            catch { if ([int]$_.Exception.Response.StatusCode -ne 404) { throw }; $missing=$true }
+            if (-not $missing) { throw 'Cross-project report detail leaked' }
+            $final = Invoke-RestMethod -Uri "$reportBase/$sessionId" -Headers $Headers -TimeoutSec 10
+            Check ($final.report_sha256 -ceq $first.report_sha256) "actual Chromium observations persisted, idempotent and scope-filtered; changed report refused"
+            $first | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath (Join-Path $Root 'persisted-static-report.json') -Encoding UTF8
+            Docker @compose stop api
+            $backup = & ./scripts/Backup-M1.ps1 -Project $Project -BackupRoot (Join-Path $Root 'static-report-backup')
+            $manifest = Get-Content -Raw -LiteralPath (Join-Path $backup.folder 'manifest.json') | ConvertFrom-Json
+            $verified = & ./scripts/Test-M1Backup.ps1 -Folder $backup.folder
+            $verified | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $backup.folder 'verification.json') -Encoding UTF8
+            Check ($manifest.schema -eq 'qaforge-m2-backup-v5' -and @($manifest.tables).Count -eq 11 -and
+                ($manifest.tables | Where-Object name -eq 'target_static_reports').rows -eq 1 -and $verified.verified -and
+                $verified.container_removed -and $verified.schema_versions -eq '1,2,3,4,5,6,7,8,9,10,11,12,13') "nonempty static report survives isolated schema-13 archive restore"
+            Docker @compose up -d --wait
+            $restored = Invoke-RestMethod -Uri "$reportBase/$sessionId" -Headers $Headers -TimeoutSec 10
+            Check ($restored.report_sha256 -ceq $first.report_sha256) "source static report survives service restart"
+        }
     } catch {
         $failure = $_
         $ErrorActionPreference = 'Continue'

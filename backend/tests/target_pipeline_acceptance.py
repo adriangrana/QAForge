@@ -1,5 +1,8 @@
 """Sandboxed browser consumes the supervised durable broker's fixture documents."""
+from dataclasses import asdict
+import json
 import os
+from pathlib import Path
 import socket
 import time
 
@@ -46,6 +49,10 @@ def test_durable_tls_browser_pipeline():
                 # Even the direct IPC caller cannot obtain a third authorized document.
                 with pytest.raises(BridgeDenied):
                     fetch(ORIGIN+"/")
+                if os.environ.get("QAFORGE_CONTROLLED_REPORT") == "1":
+                    # Serialize only the typed observation object after all browser assertions.
+                    with Path("/tmp/static-observations.json").open("x", encoding="ascii") as output:
+                        json.dump(asdict(report), output, ensure_ascii=True, separators=(",", ":"), allow_nan=False)
             finally:
                 context.close()
         finally:

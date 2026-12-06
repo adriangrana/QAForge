@@ -84,6 +84,18 @@ def main():
     targets.change(project_id, existing_env, target_id, draft["policy_sha256"], approve=True)
     with store.connect() as conn:
         before_targets = conn.execute("SELECT to_jsonb(t) AS row FROM target_read_policies t ORDER BY id").fetchall()
+    # Preserve a real v12 completed session across the new report-table migration.
+    from qaforge import m2_target_sessions as sessions
+    from qaforge.target_session import SessionIntent
+    with store.connect() as conn:
+        conn.execute(migrations[11].read_text())
+        conn.execute("INSERT INTO qaforge_migrations VALUES (12)")
+    intent = SessionIntent(uuid4(), project_id, existing_env, target_id, draft["policy_sha256"], 3, 10)
+    sessions.open_fresh_session(intent)
+    assert sessions.reserve(intent, "https://example.com/catalog", "GET") == 1
+    sessions.close(intent, "completed")
+    with store.connect() as conn:
+        before_sessions = conn.execute("SELECT to_jsonb(s) AS row FROM target_read_sessions s ORDER BY id").fetchall()
     store.migrate()
     store.migrate()  # idempotent
     with store.connect() as conn:
@@ -97,7 +109,7 @@ def main():
         for table in ("fixture_jobs", "fixture_runs"):
             assert conn.execute(sql.SQL("SELECT environment_id FROM {} WHERE id=%s").format(sql.Identifier(table)),
                                 (source_id,)).fetchone()["environment_id"] == project_id
-        assert conn.execute("SELECT count(*) AS n FROM target_read_sessions").fetchone()["n"] == 0
+        assert conn.execute("SELECT to_jsonb(s) AS row FROM target_read_sessions s ORDER BY id").fetchall() == before_sessions
         assert conn.execute("SELECT count(*) AS n FROM target_static_reports").fetchone()["n"] == 0
         assert conn.execute("SELECT to_jsonb(t) AS row FROM target_read_policies t ORDER BY id").fetchall() == before_targets
         assert conn.execute("SELECT to_jsonb(e) AS row FROM fixture_environments e ORDER BY id").fetchall() == before_envs

@@ -39,7 +39,8 @@ function Invoke-M1BackupAcceptance {
         ($backupManifest.tables | Where-Object name -eq 'qaforge_migrations').rows -eq 13 -and
         ($backupManifest.tables | Where-Object name -eq 'fixture_environments').rows -gt 0 -and
         ($backupManifest.tables | Where-Object name -eq 'target_read_policies').rows -gt 0 -and
-        ($backupManifest.tables | Where-Object name -eq 'target_read_sessions').rows -eq 3 -and
+        ($backupManifest.tables | Where-Object name -eq 'target_read_sessions').rows -eq 4 -and
+        ($backupManifest.tables | Where-Object name -eq 'target_static_reports').rows -eq 1 -and
         ($backupManifest.tables | Where-Object name -eq 'fixture_runs').rows -gt 0 -and
         ($backupManifest.tables | Where-Object name -eq 'fixture_evidence').rows -ge 3 -and
         ($backupManifest.tables | Where-Object name -eq 'fixture_job_activity').rows -gt 0) "backup includes migrations, projects, environments, target policies, sessions, jobs, reports, evidence and activity"
