@@ -291,6 +291,13 @@ def persist(digest):
     # No completed evidence for the cancelled concurrency control.
     with store.connect() as conn:
         assert conn.execute("SELECT count(*) AS n FROM target_json_reports").fetchone()["n"]==1
+        stored=conn.execute(reports._QUERY+" WHERE s.id=%s",(plan.intent.id,)).fetchone()
+        assert reports._checked(stored)["report_sha256"]==first["report_sha256"]
+        for patch in ({"launch_manifest":stored["launch_manifest"]+" "},
+                      {"report_sha256":"0"*64},{"report":changed},
+                      {"close_reason":"cancelled"},{"requests_used":1},
+                      {"project_id":uuid4()}):
+            denied(lambda:reports._checked({**stored,**patch}))
     print("Controlled TLS JSON report persisted:",first["report_sha256"])
 
 
