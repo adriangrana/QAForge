@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import sys
 from uuid import UUID, uuid4
@@ -17,11 +18,12 @@ from .frontier import validate_worker_frontier
 from .observation_policy import validate_completed_envelope
 from .budgets import normalize, DEFAULTS
 from . import api_json_job
+from . import m2_api_contracts
 from .project_policy import DEFAULT_PROJECT, SCOPES, FORM_SCOPE
 
 LEASE_SECONDS = 120
 LOCK = 716392
-PUBLIC = "id, mode, status, created_at, updated_at, failure_code, source_run_id, source_state_id, replay_result, max_actions, max_states, max_requests, seconds, project_id, environment_id, frontier, job_kind, api_contract_sha256, api_result, api_result_sha256"
+PUBLIC = "id, mode, status, created_at, updated_at, failure_code, source_run_id, source_state_id, replay_result, max_actions, max_states, max_requests, seconds, project_id, environment_id, frontier, job_kind, api_contract_sha256, api_result, api_result_sha256, api_saved_contract_id"
 
 
 class Conflict(ValueError):
@@ -75,28 +77,33 @@ def enqueue(key: UUID, mode: str, *, source_run_id: UUID | None = None, source_s
                                budget=budget, project_id=project_id, environment_id=environment_id)
 
 
-def enqueue_api(key, mode, project_id, environment_id):
+def enqueue_api(key, mode, project_id, environment_id, contract_id=None):
     if not key.int or project_id is None or environment_id is None:
         raise ValueError("Explicit scoped API job identity required")
     with store.connect() as conn:
         _lock(conn)
         _expire(conn)
         return _enqueue_locked(conn, key, mode, project_id=project_id, environment_id=environment_id,
-                               job_kind="api_json")
+                               job_kind="api_json", api_saved_contract_id=contract_id)
 
 
 def _enqueue_locked(conn, key, mode, *, source_run_id=None, source_state_id=None, budget=None,
-                    project_id=None, environment_id=None, job_kind="browser"):
+                    project_id=None, environment_id=None, job_kind="browser", api_saved_contract_id=None):
     """Caller owns queue advisory lock and transaction; no independent commit."""
     if mode not in {"clean", "defective"}:
         raise ValueError("Invalid fixture mode")
     if job_kind not in ("browser", "api_json"):
         raise ValueError("Unknown job kind")
     contract_digest = None
+    if api_saved_contract_id is not None and job_kind != "api_json":
+        raise ValueError("Saved contract requires API job")
     if job_kind == "api_json":
         if source_run_id is not None or source_state_id is not None or budget is not None:
             raise ValueError("Fixed synthetic API job only")
         contract_digest = api_json_job.preset_digest()
+        if api_saved_contract_id is not None:
+            contract = m2_api_contracts.read_locked(conn, project_id, environment_id, api_saved_contract_id)
+            contract_digest = contract["contract_sha256"]
     plan = None
     if source_run_id is not None:
         source = conn.execute("SELECT report,project_id,environment_id FROM fixture_runs WHERE id=%s", (source_run_id,)).fetchone()
@@ -139,6 +146,7 @@ def _enqueue_locked(conn, key, mode, *, source_run_id=None, source_state_id=None
     ).fetchone()
     if existing:
         if (existing["job_kind"] != job_kind or existing["api_contract_sha256"] != contract_digest
+                or existing["api_saved_contract_id"] != api_saved_contract_id
                 or existing["mode"] != mode or existing["source_run_id"] != source_run_id
                 or existing["source_state_id"] != source_state_id or existing["project_id"] != project_id
                 or existing["environment_id"] != environment_id
@@ -150,11 +158,11 @@ def _enqueue_locked(conn, key, mode, *, source_run_id=None, source_state_id=None
         raise Conflict("Queue full")
     row = conn.execute(
         f"""INSERT INTO fixture_jobs (id,idempotency_key,mode,status,source_run_id,source_state_id,replay_plan,
-            max_actions,max_states,max_requests,seconds,project_id,environment_id,job_kind,api_contract_sha256)
-            VALUES (%s,%s,%s,'queued',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING {PUBLIC}""",
+            max_actions,max_states,max_requests,seconds,project_id,environment_id,job_kind,api_contract_sha256,api_saved_contract_id)
+            VALUES (%s,%s,%s,'queued',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING {PUBLIC}""",
         (uuid4(), key, mode, source_run_id, source_state_id, Jsonb(plan) if plan is not None else None,
          budget["max_actions"], budget["max_states"], budget["max_requests"], budget["seconds"], project_id, environment_id,
-         job_kind, contract_digest),
+         job_kind, contract_digest, api_saved_contract_id),
     ).fetchone()
     _event(conn, row["id"], "queued", "operator_requested")
     return row
@@ -218,6 +226,18 @@ def cancel(job_id: UUID):
         return row
 
 
+def _api_contract_bytes(conn, row):
+    if row["api_saved_contract_id"] is None:
+        raw = api_json_job.preset_bytes()
+    else:
+        saved = m2_api_contracts.read_locked(conn, row["project_id"], row["environment_id"],
+                                            row["api_saved_contract_id"])
+        raw = saved["contract_json"].encode("ascii")
+    if api_json_job.compile_contract(raw)[0] != row["api_contract_sha256"]:
+        raise ValueError("API contract digest mismatch")
+    return raw
+
+
 def claim():
     with store.connect() as conn:
         _lock(conn)
@@ -228,10 +248,18 @@ def claim():
         ).fetchone():
             return None
         job = conn.execute(
-            "SELECT id,mode,replay_plan,job_kind,api_contract_sha256,max_actions,max_states,max_requests,seconds,project_id,environment_id, (SELECT scope_version FROM fixture_environments WHERE id=fixture_jobs.environment_id AND project_id=fixture_jobs.project_id) AS scope_version FROM fixture_jobs WHERE status='queued' ORDER BY created_at,id LIMIT 1"
+            "SELECT id,mode,replay_plan,job_kind,api_contract_sha256,api_saved_contract_id,max_actions,max_states,max_requests,seconds,project_id,environment_id, (SELECT scope_version FROM fixture_environments WHERE id=fixture_jobs.environment_id AND project_id=fixture_jobs.project_id) AS scope_version FROM fixture_jobs WHERE status='queued' ORDER BY created_at,id LIMIT 1"
         ).fetchone()
         if not job:
             return None
+        if job["job_kind"] == "api_json":
+            try:
+                raw = _api_contract_bytes(conn, job)
+            except ValueError:
+                _transition(conn, job["id"], "failed", "invalid_api_contract", "invalid_api_contract")
+                return None
+            if job["api_saved_contract_id"] is not None:
+                job["api_contract_base64"] = base64.b64encode(raw).decode("ascii")
         token = uuid4()
         conn.execute(
             """UPDATE fixture_jobs SET status='running', updated_at=clock_timestamp(),
@@ -268,7 +296,7 @@ def finish(job_id: UUID, token: UUID, report: dict | None, *, stopped: bool):
         _lock(conn)
         _expire(conn)
         row = conn.execute(
-            "SELECT status,mode,lease_token,replay_plan,job_kind,api_contract_sha256,max_actions,max_states,max_requests,seconds,project_id,environment_id FROM fixture_jobs WHERE id=%s", (job_id,)
+            "SELECT status,mode,lease_token,replay_plan,job_kind,api_contract_sha256,api_saved_contract_id,max_actions,max_states,max_requests,seconds,project_id,environment_id FROM fixture_jobs WHERE id=%s", (job_id,)
         ).fetchone()
         if not row or row["lease_token"] != token or row["status"] not in {"running","cancelling"}:
             raise Conflict("Stale or unknown lease")
@@ -278,7 +306,8 @@ def finish(job_id: UUID, token: UUID, report: dict | None, *, stopped: bool):
             return _transition(conn, job_id, "failed", "worker_failed", "worker_failed")
         if row["job_kind"] == "api_json":
             try:
-                result = api_json_job.validate_result(report, row["mode"], row["api_contract_sha256"])
+                raw = _api_contract_bytes(conn, row)
+                result = api_json_job.validate_result(report, row["mode"], row["api_contract_sha256"], raw)
                 digest = api_json_job.result_digest(result)
             except (ValueError, TypeError):
                 return _transition(conn, job_id, "failed", "invalid_api_report", "invalid_api_report")

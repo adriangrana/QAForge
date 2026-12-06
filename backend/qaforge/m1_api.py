@@ -30,6 +30,8 @@ from . import m2_test_suites as suites
 from . import m2_regressions as regressions
 from .openapi_preview import MAX_CONTRACT_BYTES, preview_contract
 from .api_status_contract import EvidenceConflict
+from . import m2_api_contracts
+from .api_json_contract import MAX_BYTES as MAX_SYNTHETIC_CONTRACT_BYTES
 from .target_scope import ProposedReadScope
 
 
@@ -430,14 +432,50 @@ def revoke_target(project_id: UUID, environment_id: UUID, target_id: UUID, body:
                             body.policy_sha256, approve=False)
 
 
+@app.post("/api/v1/projects/{project_id}/environments/{environment_id}/api-json-contracts",
+          dependencies=[Depends(authorize)])
+async def save_api_json_contract(project_id: UUID, environment_id: UUID, request: Request,
+                                 name: str = Query(min_length=1, max_length=80)):
+    if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
+        raise HTTPException(415, detail="OpenAPI JSON required")
+    await run_in_threadpool(require_environment_filter, project_id, environment_id)
+    raw = bytearray()
+    async for chunk in request.stream():
+        if len(raw) + len(chunk) > MAX_SYNTHETIC_CONTRACT_BYTES:
+            raise HTTPException(413, detail="Contract exceeds size limit")
+        raw.extend(chunk)
+    try:
+        return await run_in_threadpool(m2_api_contracts.save, project_id, environment_id, name, bytes(raw))
+    except m2_api_contracts.Missing as exc:
+        raise HTTPException(404, detail=str(exc)) from None
+    except m2_api_contracts.Conflict as exc:
+        raise HTTPException(409, detail=str(exc)) from None
+    except ValueError:
+        raise HTTPException(422, detail="Unsupported synthetic JSON contract") from None
+
+
+@app.get("/api/v1/projects/{project_id}/environments/{environment_id}/api-json-contracts",
+         dependencies=[Depends(authorize)])
+def api_json_contracts(project_id: UUID, environment_id: UUID):
+    require_environment_filter(project_id, environment_id)
+    return {"project_id": project_id, "environment_id": environment_id,
+            "items": m2_api_contracts.list_contracts(project_id, environment_id)}
+
+
+class ApiJsonLaunch(LibraryReplay):
+    contract_id: UUID | None = None
+
+
 @app.post("/api/v1/projects/{project_id}/environments/{environment_id}/api-json-jobs",
           status_code=202, dependencies=[Depends(authorize)])
-def start_api_json_job(project_id: UUID, environment_id: UUID, body: LibraryReplay,
+def start_api_json_job(project_id: UUID, environment_id: UUID, body: ApiJsonLaunch,
                        idempotency_key: UUID = Header(alias="Idempotency-Key")):
     require_environment_filter(project_id, environment_id)
     try:
-        return jobs.enqueue_api(idempotency_key, body.mode, project_id, environment_id)
-    except jobs.Conflict as exc:
+        return jobs.enqueue_api(idempotency_key, body.mode, project_id, environment_id, body.contract_id)
+    except m2_api_contracts.Missing as exc:
+        raise HTTPException(404, detail=str(exc)) from None
+    except (jobs.Conflict, m2_api_contracts.Conflict) as exc:
         raise HTTPException(409, detail=str(exc)) from exc
     except ValueError:
         raise HTTPException(422, detail="Invalid fixed API job") from None

@@ -97,6 +97,11 @@ try {
                 $null -ne $job.replay_plan -or $job.max_actions -ne 3 -or $job.max_states -ne 1 -or
                 $job.max_requests -ne 3 -or $job.seconds -ne 5) { throw 'Invalid fixed API job claim' }
             $workerArgs = @('create','--name',$container,'--init','--network','none','--cap-drop','ALL','--security-opt','no-new-privileges','--pids-limit','64','--memory','256m','--pull','never','-e','PYTHONPATH=/app/backend',$WorkerImage,'python','-m','qaforge.api_json_job','--mode',[string]$job.mode,'--contract-sha256',[string]$job.api_contract_sha256,'--output','/tmp/export/report.json')
+            if ($null -ne $job.api_saved_contract_id) {
+                if ($job.api_contract_base64 -isnot [string] -or $job.api_contract_base64.Length -gt 21848 -or
+                    $job.api_contract_base64 -cnotmatch '^[A-Za-z0-9+/]+={0,2}$') { throw 'Invalid saved contract envelope' }
+                $workerArgs += @('--contract-file','/tmp/qaforge-api-contract.json')
+            } elseif ($null -ne $job.api_contract_base64) { throw 'Unexpected saved contract data' }
         } elseif ($job.job_kind -ceq 'browser') {
         $workerArgs = @('create','--name',$container,'--init','--network','none','--cap-drop','ALL','--security-opt','no-new-privileges','--pids-limit','256','--memory','2g','--shm-size','512m','--pull','never','-e','PYTHONPATH=/app/backend',$WorkerImage,'python','-m','qaforge.supervisor','--output','/tmp/export/report.json','--seconds',[string]$job.seconds,'--max-actions',[string]$job.max_actions,'--max-states',[string]$job.max_states,'--max-requests',[string]$job.max_requests,'--activity')
         if ($job.scope_version -eq 'http-demo-form-v1' -and ($null -eq $job.replay_plan -or $job.replay_plan.kind -ceq 'form')) { $workerArgs += '--forms' }
@@ -121,6 +126,21 @@ try {
         if ($createdId -cnotmatch '^[a-f0-9]{64}$') { throw "Invalid created container identity; inspect before recovery" }
         $container = $createdId
         $created = $true
+        if ($job.job_kind -ceq 'api_json' -and $null -ne $job.api_saved_contract_id) {
+            $contractBytes = [Convert]::FromBase64String($job.api_contract_base64)
+            if ($contractBytes.Length -lt 1 -or $contractBytes.Length -gt 16384) { throw 'Invalid saved contract size' }
+            $hasher = [Security.Cryptography.SHA256]::Create()
+            try { $actualDigest = ([BitConverter]::ToString($hasher.ComputeHash($contractBytes))).Replace('-','').ToLowerInvariant() }
+            finally { $hasher.Dispose() }
+            if ($actualDigest -cne $job.api_contract_sha256) { throw 'Saved contract digest mismatch' }
+            # Copy exact bytes into the inert isolated container. Never pass the contract in argv.
+            $stage = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'qaforge-contract-' + [guid]::NewGuid().ToString('N') + '.json')
+            try {
+                [IO.File]::WriteAllBytes($stage, $contractBytes)
+                & docker.exe cp $stage "${container}:/tmp/qaforge-api-contract.json"
+                if ($LASTEXITCODE -ne 0) { throw 'Saved contract staging failed' }
+            } finally { Remove-Item -LiteralPath $stage -Force -ErrorAction Stop }
+        }
         $authorization = & docker.exe @compose exec -T api python -m qaforge.m1_jobs authorize-start $id $token
         if ($LASTEXITCODE -ne 0) { throw "Browser start authorization failed" }
         $authorization = $authorization | ConvertFrom-Json

@@ -38,7 +38,7 @@ def migrate() -> None:
         conn.execute("SELECT pg_advisory_xact_lock(716391)")
         conn.execute("CREATE TABLE IF NOT EXISTS qaforge_migrations (version integer PRIMARY KEY)")
         versions = {r["version"] for r in conn.execute("SELECT version FROM qaforge_migrations")}
-        migrations = {1: "001_runs.sql", 2: "002_jobs.sql", 3: "003_evidence.sql", 4: "004_replays.sql", 5: "005_activity.sql", 6: "006_budgets.sql", 7: "007_projects.sql", 8: "008_forms.sql", 9: "009_frontier.sql", 10: "010_environments.sql", 11: "011_target_read_policies.sql", 12: "012_target_read_sessions.sql", 13: "013_target_static_reports.sql", 14: "014_target_manifest_binding.sql", 15: "015_fixture_saved_tests.sql", 16: "016_fixture_test_suites.sql", 17: "017_fixture_regression_baselines.sql", 18: "018_fixture_api_jobs.sql"}
+        migrations = {1: "001_runs.sql", 2: "002_jobs.sql", 3: "003_evidence.sql", 4: "004_replays.sql", 5: "005_activity.sql", 6: "006_budgets.sql", 7: "007_projects.sql", 8: "008_forms.sql", 9: "009_frontier.sql", 10: "010_environments.sql", 11: "011_target_read_policies.sql", 12: "012_target_read_sessions.sql", 13: "013_target_static_reports.sql", 14: "014_target_manifest_binding.sql", 15: "015_fixture_saved_tests.sql", 16: "016_fixture_test_suites.sql", 17: "017_fixture_regression_baselines.sql", 18: "018_fixture_api_jobs.sql", 19: "019_fixture_api_contracts.sql"}
         if len(versions) > len(migrations) or versions != set(range(1, len(versions) + 1)):
             raise RuntimeError("Unsupported database schema version")
         for version, filename in migrations.items():
