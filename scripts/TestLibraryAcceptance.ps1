@@ -6,7 +6,7 @@ function Invoke-QAForgeTestLibraryAcceptance {
     $prefix = "$Base/projects/$ProjectId/environments/$ProjectId/test-library"
     Docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 256m $WorkerImage python -m pytest -q -p no:cacheprovider backend/tests/test_test_library_model.py | Tee-Object -FilePath (Join-Path $Root 'library-unit.log')
     Check $true "saved case provenance unit controls"
-    Docker run --rm --init --network "$($Project)_storage" --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m -e QAFORGE_API_TOKEN -e QAFORGE_UI_TEST_URL=http://api:8000 $WorkerImage python -m pytest -q -p no:cacheprovider backend/tests/test_library_ui_acceptance.py | Tee-Object -FilePath (Join-Path $Root 'library-ui.log')
+    Docker run --rm --init --network "$($Project)_storage" --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m -e QAFORGE_API_TOKEN -e QAFORGE_UI_TEST_URL=http://api:8000 $WorkerImage python -m pytest -q -p no:cacheprovider backend/tests/library_ui_acceptance.py | Tee-Object -FilePath (Join-Path $Root 'library-ui.log')
     Check $true "genuine source cases saved idempotently; dashboard, export and scope isolation verified"
     $library = Invoke-RestMethod -Uri $prefix -Headers $Headers -TimeoutSec 10
     Check (@($library.items).Count -eq 2 -and @($library.candidates).Count -eq 1) "two saved cases survive browser reload without duplicate records"
