@@ -46,7 +46,7 @@ try {
     $size = (Get-Item -LiteralPath $archive).Length
     if ($size -le 0) { throw 'Empty backup archive' }
     $manifest = [ordered]@{
-        schema= $(switch ($schemaVersion) { 9 { 'qaforge-m1-backup-v1' } 10 { 'qaforge-m2-backup-v2' } 11 { 'qaforge-m2-backup-v3' } 12 { 'qaforge-m2-backup-v4' } 13 { 'qaforge-m2-backup-v5' } 14 { 'qaforge-m2-backup-v6' } 15 { 'qaforge-m2-backup-v7' } 16 { 'qaforge-m2-backup-v8' } })
+        schema= $(switch ($schemaVersion) { 9 { 'qaforge-m1-backup-v1' } 10 { 'qaforge-m2-backup-v2' } 11 { 'qaforge-m2-backup-v3' } 12 { 'qaforge-m2-backup-v4' } 13 { 'qaforge-m2-backup-v5' } 14 { 'qaforge-m2-backup-v6' } 15 { 'qaforge-m2-backup-v7' } 16 { 'qaforge-m2-backup-v8' } 17 { 'qaforge-m2-backup-v9' } })
         project=$Project
         created_utc=[DateTime]::UtcNow.ToString('o')
         postgres_image_id=$image
