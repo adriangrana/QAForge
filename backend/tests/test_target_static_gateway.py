@@ -105,3 +105,32 @@ def test_expired_before_spawn(monkeypatch):
     events=[]
     assert gateway.supervise_session(INTENT,noop,open_fresh=lambda _:ROW,close=lambda i,r:events.append(r)) == Outcome.DEADLINE
     assert events == ["failed"]
+
+
+
+@pytest.mark.parametrize("reason", ["completed", "cancelled", "failed"])
+def test_supervisor_uses_trusted_terminal_decision(monkeypatch, reason):
+    monkeypatch.setattr(gateway, "run_bounded", lambda *a, **k: Outcome.COMPLETED)
+    closed = []
+    result = gateway.supervise_session(INTENT, noop, open_fresh=lambda _: ROW,
+                                       close=lambda i, r: closed.append(r),
+                                       terminal_reason=lambda: reason)
+    assert result is Outcome(reason) and closed == [reason]
+
+
+def test_supervisor_missing_decision_fails_closed(monkeypatch):
+    monkeypatch.setattr(gateway, "run_bounded", lambda *a, **k: Outcome.COMPLETED)
+    closed = []
+    with pytest.raises(SessionDenied):
+        gateway.supervise_session(INTENT, noop, open_fresh=lambda _: ROW,
+                                  close=lambda i, r: closed.append(r), terminal_reason=lambda: None)
+    assert closed == ["failed"]
+
+
+def test_terminal_decision_cannot_override_timeout(monkeypatch):
+    monkeypatch.setattr(gateway, "run_bounded", lambda *a, **k: Outcome.DEADLINE)
+    closed = []
+    assert gateway.supervise_session(INTENT, noop, open_fresh=lambda _: ROW,
+                                     close=lambda i, r: closed.append(r),
+                                     terminal_reason=lambda: pytest.fail("unexpected decision read")) is Outcome.DEADLINE
+    assert closed == ["failed"]

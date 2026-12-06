@@ -20,6 +20,7 @@ from qaforge.target_deadline import Outcome, run_bounded
 from qaforge.target_egress import EgressBinding
 from qaforge.target_session import SessionDenied, SessionIntent
 from qaforge.target_runtime import PLAN_PATH, load_manifest
+from qaforge.target_lifecycle import TERMINAL_PATH, read_terminal, serve_until_terminal
 from qaforge.target_static_gateway import read_connector_static, supervise_session
 from target_pipeline_broker import ORIGIN, SCOPE, HOME, CATALOG, IPC_PATH
 
@@ -139,11 +140,15 @@ def broker_worker(intent, binding, connections=4):
         os.chmod(IPC_PATH, 0o600)
         listener.listen(2)
         print("Split durable broker ready", flush=True)
-        for _ in range(connections):
-            listener.settimeout(max(0.1, deadline-time.monotonic()))
-            peer, _ = listener.accept()
-            with peer:
-                serve_connection(peer, fetch, scope=SCOPE, deadline=deadline)
+        if connections is None:
+            serve_until_terminal(listener, lambda peer: serve_connection(
+                peer, fetch, scope=binding.policy.scope, deadline=deadline), deadline=deadline)
+        else:
+            for _ in range(connections):
+                listener.settimeout(max(0.1, deadline-time.monotonic()))
+                peer, _ = listener.accept()
+                with peer:
+                    serve_connection(peer, fetch, scope=SCOPE, deadline=deadline)
 
 
 def broker(intent, binding, manifest=None):
@@ -153,7 +158,11 @@ def broker(intent, binding, manifest=None):
     if manifest is None:
         opener = sessions.open_fresh_session
         connections = 4
+        terminal_reason = None
     else:
+        if read_terminal(TERMINAL_PATH) is not None:
+            raise SessionDenied("Terminal marker must not exist before claim")
+        terminal_reason = lambda: read_terminal(TERMINAL_PATH)
         from qaforge.m2_target_launch import claim_manifest
         def opener(requested):
             if requested != manifest.intent:
@@ -162,11 +171,10 @@ def broker(intent, binding, manifest=None):
             if plan != manifest:
                 raise SessionDenied("Manifest changed")
             return row
-        # The generic browser worker only follows discovered links. The older
-        # fixture test also sends two direct negative IPC probes.
-        connections = 2
+        # Manifest mode waits for trusted host completion, not a connection count.
+        connections = None
     result = supervise_session(intent, broker_worker, (intent,binding,connections),
-                               open_fresh=opener, close=sessions.close)
+                               open_fresh=opener, close=sessions.close, terminal_reason=terminal_reason)
     assert result is Outcome.COMPLETED, result.value
     row = sessions.open_session(intent)
     assert row["requests_used"] == 2 and row["close_reason"] == "completed" and row["closed_at"] is not None

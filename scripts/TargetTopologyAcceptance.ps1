@@ -122,6 +122,9 @@ function Invoke-QAForgeTargetTopologyAcceptance {
             if ($executionClock.Elapsed.TotalSeconds -ge 35) { throw 'Manifest browser exceeded execution deadline' }
             Docker logs $browserId | Tee-Object -FilePath (Join-Path $Root 'split-browser.log')
             if (((Docker inspect --format '{{.State.ExitCode}}' $browserId) -join '').Trim() -cne '0') { throw 'Manifest browser worker failed' }
+            if (((Docker inspect --format '{{.State.Running}}' $broker) -join '').Trim() -cne 'true') { throw 'Broker exited before trusted browser completion' }
+            Docker exec $broker python -m qaforge.target_lifecycle signal $planDigest completed
+            Check $true "broker stayed alive until the host verified successful browser exit and published terminal decision"
         } elseif ($PersistReport) {
             $browserId = ((Docker create --name "$Project-split-browser" --init --network none --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m --mount "$($mounts.ipc),readonly" -e QAFORGE_CONTROLLED_REPORT=1 $WorkerImage python -m pytest -q -p no:cacheprovider backend/tests/target_pipeline_acceptance.py) -join '').Trim()
             if ($browserId -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid browser identity' }; $ids += $browserId

@@ -83,15 +83,18 @@ def read_connector_static(intent, url, *, binding: EgressBinding, expected_egres
     return Document(response.status, response.body)
 
 
-def supervise_session(intent, operation, args=(), *, open_fresh, close):
+def supervise_session(intent, operation, args=(), *, open_fresh, close, terminal_reason=None):
     """Fresh durable binding, monotonic child deadline and terminal accounting.
 
     No operation or args may originate from the browser. The trusted operation
     must have no descendants. Closing/revoking the DB row prevents future
     admission/release; this supervisor does not immediately interrupt in-flight
-    reads on revocation. Failed cleanup/close is an error, never a success.
+    reads on revocation. Optional trusted terminal_reason is consulted only
+    after a successful child exit; failure or timeout cannot become success.
+    Failed cleanup/close is an error, never a success.
     """
-    if type(intent) is not SessionIntent or not callable(operation) or type(args) is not tuple:
+    if (type(intent) is not SessionIntent or not callable(operation) or type(args) is not tuple
+            or (terminal_reason is not None and not callable(terminal_reason))):
         raise SessionDenied("Invalid supervised session")
     started = time.monotonic()
     row = open_fresh(intent)
@@ -108,7 +111,14 @@ def supervise_session(intent, operation, args=(), *, open_fresh, close):
         if remaining < 0.1:
             outcome = Outcome.DEADLINE
         else:
-            outcome = run_bounded(operation, args, seconds=remaining)
+            observed = run_bounded(operation, args, seconds=remaining)
+            if observed is Outcome.COMPLETED and terminal_reason is not None:
+                reason = terminal_reason()
+                if type(reason) is not str or reason not in ("completed", "failed", "cancelled"):
+                    raise SessionDenied("Trusted terminal decision missing or invalid")
+                outcome = Outcome(reason)
+            else:
+                outcome = observed
         return outcome
     finally:
-        close(intent, "completed" if outcome is Outcome.COMPLETED else "failed")
+        close(intent, outcome.value if outcome in (Outcome.COMPLETED, Outcome.CANCELLED) else "failed")

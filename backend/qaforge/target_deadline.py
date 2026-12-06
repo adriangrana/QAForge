@@ -14,6 +14,7 @@ from typing import Callable
 class Outcome(str, Enum):
     COMPLETED = "completed"
     FAILED = "failed"
+    CANCELLED = "cancelled"
     DEADLINE = "deadline"
 
 
