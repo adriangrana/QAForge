@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)]
-    [ValidateSet('Fingerprint','Regression','Navigation','Isolation','Observation','Cyclic','Resources','FormPolicy','Exports','Backup','Dashboard','Environments','TargetPolicy','UIProbe','Targets','TargetReadiness','GatewayBridge','TargetPipeline','TargetEgress','TargetFirewall','TargetConnector','TargetTopology','TargetReports','TargetReportUI','TargetLaunch','TargetProvision','TargetLifecycle','TargetLifecycleBatch','TestLibrary','TestSuites','TestRegressions')]
+    [ValidateSet('Fingerprint','Regression','Navigation','Isolation','Observation','Cyclic','Resources','FormPolicy','Exports','Backup','Dashboard','Environments','TargetPolicy','UIProbe','Targets','TargetReadiness','GatewayBridge','TargetPipeline','TargetEgress','TargetFirewall','TargetConnector','TargetTopology','TargetReports','TargetReportUI','TargetLaunch','TargetProvision','TargetLifecycle','TargetLifecycleBatch','TestLibrary','TestSuites','TestRegressions','ApiStatusContracts')]
     [string]$Suite,
     [ValidateRange(1024,65535)][int]$Port = 18082,
     [switch]$ColdBuild
@@ -46,10 +46,10 @@ try {
         $validationEvidence = New-QAForgeValidationEvidence -Suite $Suite -ColdBuild ([bool]$ColdBuild)
         $buildFlags = @('--platform','linux/amd64')
         if ($ColdBuild) { $buildFlags += '--no-cache' }
-        $target = if ($Suite -eq 'Exports') { 'export-tests' } elseif ($Suite -in @('TargetFirewall','TargetTopology','TargetReports','TargetReportUI','TargetProvision','TargetLifecycle','TargetLifecycleBatch')) { 'firewall-tests' } else { 'runtime' }
+        $target = if ($Suite -eq 'Exports') { 'export-tests' } elseif ($Suite -in @('TargetFirewall','TargetTopology','TargetReports','TargetReportUI','TargetProvision','TargetLifecycle','TargetLifecycleBatch','ApiStatusContracts')) { 'firewall-tests' } else { 'runtime' }
         Docker build @buildFlags -f infra/Dockerfile.m0 --target $target -t $workerImage .
         $imageBuilt = $true
-        if ($Suite -notin @('Backup','Dashboard','Environments','Targets','TargetReadiness','TargetPipeline','TargetTopology','TargetReports','TargetReportUI','TargetLaunch','TargetProvision','TargetLifecycle','TargetLifecycleBatch','TestLibrary','TestSuites','TestRegressions')) {
+        if ($Suite -notin @('Backup','Dashboard','Environments','Targets','TargetReadiness','TargetPipeline','TargetTopology','TargetReports','TargetReportUI','TargetLaunch','TargetProvision','TargetLifecycle','TargetLifecycleBatch','TestLibrary','TestSuites','TestRegressions','ApiStatusContracts')) {
             $testArgs = @('-q','-rP','-p','no:cacheprovider')
             switch ($Suite) {
                 'Navigation' { $testArgs += 'backend/tests/http_browser_acceptance.py' }
@@ -98,7 +98,17 @@ try {
             $h = @{Authorization=$headers.Authorization; 'Idempotency-Key'=[guid]::NewGuid().ToString()}
             $formProject = Invoke-RestMethod -Method Post -Uri "$base/projects" -Headers $h -ContentType 'application/json' -Body '{"name":"Focused backup fixture","scope_version":"http-demo-form-v1"}' -TimeoutSec 10
             Check ($formProject.scope.version -eq 'http-demo-form-v1' -and -not $formProject.scope.external_targets) "focused fixture project uses synthetic form scope"
-            if ($Suite -in @('TargetProvision','TargetLifecycle','TargetLifecycleBatch')) {
+            if ($Suite -eq 'ApiStatusContracts') {
+                Docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 256m $workerImage python -m pytest -q -p no:cacheprovider backend/tests/test_api_status_contract.py | Tee-Object -FilePath (Join-Path $root 'api-status-unit.log')
+                Check $true "offline OpenAPI status classification and bound evidence integrity controls"
+                . ./scripts/TargetTopologyAcceptance.ps1
+                Invoke-QAForgeTargetTopologyAcceptance -Project $project -Root $root -WorkerImage $workerImage -Base $base -Headers $headers -ProjectId $formProject.id -PersistReport -ManifestRun
+                $before = @(Docker @compose exec -T db psql -U qaforge -d qaforge -At -c "SELECT to_jsonb(s) FROM target_read_sessions s ORDER BY id")
+                Docker run --rm --init --network "$($project)_storage" --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m -e QAFORGE_API_TOKEN -e QAFORGE_UI_TEST_URL=http://api:8000 $workerImage python -m pytest -q -p no:cacheprovider backend/tests/api_status_ui_acceptance.py | Tee-Object -FilePath (Join-Path $root 'api-status-ui.log')
+                Check $true "genuine saved TLS responses checked through scoped API and responsive dashboard"
+                $after = @(Docker @compose exec -T db psql -U qaforge -d qaforge -At -c "SELECT to_jsonb(s) FROM target_read_sessions s ORDER BY id")
+                Check ($before.Count -eq 1 -and ($before -join '') -ceq ($after -join '')) "offline contract checks do not change durable admission ledger"
+            } elseif ($Suite -in @('TargetProvision','TargetLifecycle','TargetLifecycleBatch')) {
                 if ($Suite -in @('TargetLifecycle','TargetLifecycleBatch')) {
                     Docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 256m $workerImage python -m pytest -q -p no:cacheprovider backend/tests/test_target_lifecycle.py backend/tests/test_target_static_gateway.py backend/tests/test_target_comparison.py backend/tests/test_openapi_preview.py | Tee-Object -FilePath (Join-Path $root 'target-lifecycle-unit.log')
                     Check $true "trusted write-once terminal decisions, socket lifecycle and supervisor accounting"
