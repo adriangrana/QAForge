@@ -512,3 +512,11 @@ Actual local Linux CPython 3.13.5 / pytest 9.0.2: PYTHONPATH=backend python -m p
 ### M2 consolidated validation checkpoint
 
 Owner accepted previous TargetLifecycle: 38 pytest / 7 checks, 46.09s, qaforge-m1-focus-96ba3372. For the new batch use `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite TargetLifecycleBatch -Port 18084` from QAForge-durable-validation at the latest development branch. Expected 30 checks / 80 pytest, not yet executed. Do not start or migrate the persistent installation.
+
+### TargetLifecycleBatch and TestLibrary checkpoint
+
+Owner reported TargetLifecycleBatch PASS on Windows/Docker: 78 pytest in 0.82s, 2 Chromium UI pytest in 3.01s, 30 script checks in 171.63s; artifact qaforge-m1-focus-7e3bf78d. Genuine controlled success, cancellation after one approved read, interruption/expiry recovery, independent kernel counters, exact manifest binding, clean/defective comparison, offline OpenAPI UI, genuine fixture migration 9–14, schema-14 backup/restore and API recreation. Exact tested HEAD and validation-evidence.json not supplied; this is owner-reported integration evidence, not full milestone acceptance or permission to contact public targets.
+
+Actual local CPython 3.13.5 execution: PYTHONPATH=backend python -m pytest -q -p no:cacheprovider backend/tests/test_test_library_model.py -> 16 passed in 0.06s. Both locally reconstructed files matched committed Git blobs 9349e44115a2dd9e9f74735d02b08c9b209632d3 and 84f15563f02dc56d9bb804e7049e0b3f711d11bf. These pure tests use explicit stub planners; native exporter, DB, frontend, actual replay and migration/backup gates remain unexecuted locally. Docker and PowerShell unavailable; repository direct clone unavailable, connector commits used.
+
+Next: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite TestLibrary -Port 18084` from the disposable worktree. Expected 13 checks / 17 pytest. Keep persistent installation untouched.

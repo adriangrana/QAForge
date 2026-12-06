@@ -100,3 +100,7 @@ Whole-run completion must be independent of request count and tied to a trusted 
 ### M2 batch acceptance boundaries
 
 Controlled cancellation must prevent further reservations and success reports and verify exact container absence. Interrupted recovery must wait for durable expiry, preserve spent budget and be idempotent; never relaunch. Manifest-bound sessions must reject a different or omitted manifest at report import/recovery. Comparison must require compatible scoped reports and distinguish unobserved evidence from confirmed changes. Contract preview must not fetch references, send requests, persist input, or expand configured authorization. General execution and cross-build regression are separate requirements.
+
+### M2.5 first test library slice
+
+Saved tests must retain source report identity, source scope and canonical replay-plan digest. Only confirmed replayable cases are eligible. Explicit save, individual export and bounded replay are supported; no claim of general regression suites or external test support.

@@ -162,3 +162,7 @@ Controlled TargetLifecycle adds a broker-private terminal marker (atomic write-o
 ### M2 batch controls (native acceptance pending)
 
 Private Unix socket lifecycle, host terminal decisions and exact controlled container ownership checks are implemented. Expired recovery requires trusted host cleanup acknowledgement and exact claimed digest. Schema 14 stores the manifest digest atomically; legacy sessions have NULL rather than invented binding. Backup refuses open target sessions. Static comparison enforces scoped compatible validated reports; offline OpenAPI preview is bounded, read-only and excludes unsupported operations and raw excluded data. No external traffic or implicit authorization. Controlled native cancellation/recovery is not a general production cleanup guarantee; durable host journaling, robust Docker deadlines and independent public-egress proof remain blockers.
+
+### Saved test provenance
+
+Schema 15 adds a composite source-scope foreign key and two SHA-256 bindings. Every saved case export/replay reconstructs and checks the original trusted fixture plan. No arbitrary scripts, credentials, or external scope. Existing queue and dispatcher isolation still apply. Library limits 100 saved cases/environment and 50 recent discovery reports; no edit/delete in this slice. Native scope/idempotency acceptance pending.

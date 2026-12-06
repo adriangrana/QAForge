@@ -99,3 +99,7 @@ Owner TargetReports fresh schema-13 nonempty actual controlled observation archi
 ### Schema 14 development checkpoint
 
 Migration 014 adds nullable launch_manifest_sha256 to existing target_read_sessions; no new table, eleven fingerprinted tables. New backup manifest qaforge-m2-backup-v6 and verification qaforge-m2-backup-verification-v6; existing schema 9–13 archives remain supported. Old unbound sessions retain NULL and historical reports are preserved. Open target sessions block backup. TargetLifecycleBatch includes historical migration, nonempty schema-14 restore and API recreation; native acceptance pending. No persistent schema upgrade authorized.
+
+### Schema 15 development checkpoint
+
+Migration 015 adds fixture_saved_tests as the twelfth table with scoped source FK. Backup manifest qaforge-m2-backup-v7, verification qaforge-m2-backup-verification-v7, backwards verifier support schemas 9–14. Owner schema-14 batch backup/migration accepted; schema-15 nonempty backup/migration remains pending. No persistent upgrade approved.

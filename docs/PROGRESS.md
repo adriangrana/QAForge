@@ -742,6 +742,24 @@ Expected 30 script checks / 80 pytest (78 unit + 2 Chromium UI); successful run,
 
 M2.3 remains open: general trusted host launcher, durable host journal and robust deadline handling, independently enforced actual public egress, general production cancellation/recovery and explicitly authorized staging target. M2.4 authentication/reset/SPA actions and M2.5 saved tests/suites/builds/regression execution remain pending. M2.6 execution/schema assertions and M2.7 broader build/environment comparison/coverage remain pending. No public execution, merge, release or persistent migration authorized. M1 formal closure remains separate.
 
+## M2 TargetLifecycleBatch owner acceptance and first persistent Test library — 2026-12-06
+
+Owner reported TargetLifecycleBatch PASS on Windows/Docker: 78 pytest in 0.82s, 2 Chromium UI pytest in 3.01s, 30 script checks in 171.63s; artifact qaforge-m1-focus-7e3bf78d. Genuine controlled success, cancellation after one approved read, interruption/expiry recovery, independent kernel counters, exact manifest binding, clean/defective comparison, offline OpenAPI UI, genuine fixture migration 9–14, schema-14 backup/restore and API recreation. Exact tested HEAD and validation-evidence.json not supplied; this is owner-reported integration evidence, not full milestone acceptance or permission to contact public targets.
+
+M2.5 first vertical slice: persistent Test library under TEST AUTOMATION, schema 15. Discover replayable confirmed navigation/form cases in latest 50 scoped reports; explicitly save up to 100 immutable case references per environment. Source report SHA-256 and derived replay plan SHA-256 are verified on save/list/export/replay. Composite database FK enforces exact source scope. Save is idempotent by source identity. Exports reuse existing safe TypeScript exporters, and single-case replays reuse the existing bounded dispatcher/idempotency and environment limits. No script upload, new network permission, suite execution, editing/deleting, baseline or build identity yet.
+
+Commits 8def1d6 (library/API/UI), 860f8aa (migration/backup/native acceptance), cb58ec3 (separate live UI gate from offline collection).
+
+Actual local CPython 3.13.5 execution: PYTHONPATH=backend python -m pytest -q -p no:cacheprovider backend/tests/test_test_library_model.py -> 16 passed in 0.06s. Both locally reconstructed files matched committed Git blobs 9349e44115a2dd9e9f74735d02b08c9b209632d3 and 84f15563f02dc56d9bb804e7049e0b3f711d11bf. These pure tests use explicit stub planners; native exporter, DB, frontend, actual replay and migration/backup gates remain unexecuted locally. Docker and PowerShell unavailable; repository direct clone unavailable, connector commits used.
+
+Reference-host focused command from QAForge-durable-validation:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite TestLibrary -Port 18084
+```
+
+Expected 13 script checks, 16 unit pytest and 1 native Chromium UI pytest. Genuine navigation and form cases saved, exported and replayed; clean navigation not_observed, defective form reproduced; scope and idempotency controls, schema 9–15 migration, nonempty backup/restore and source API recreation. No persistent upgrade or external execution authorized. M2.3 general launcher/public egress, M2.4 approved auth/reset/SPA, M2.5 suites/build identity/regression execution, M2.6 actual constrained API requests and M2.7 broader comparisons remain open.
+
 # Handoff template (append at each functional checkpoint)
 
 - Date, local commit, milestone and status:

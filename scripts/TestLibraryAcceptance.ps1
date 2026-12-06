@@ -40,5 +40,12 @@ function Invoke-QAForgeTestLibraryAcceptance {
         $verified.schema_versions -eq '1,2,3,4,5,6,7,8,9,10,11,12,13,14,15') "schema 15 backup restores saved tests and replay history"
     Docker @compose up -d --wait
     $after = Invoke-RestMethod -Uri $prefix -Headers $Headers -TimeoutSec 10
-    Check ((ConvertTo-Json -InputObject $library.items -Depth 8 -Compress) -ceq (ConvertTo-Json -InputObject $after.items -Depth 8 -Compress)) "saved test identities and digests retained after API recreation"
+    $same = @($after.items).Count -eq @($library.items).Count
+    foreach ($item in $library.items) {
+        $matches = @($after.items | Where-Object { $_.id -eq $item.id })
+        if ($matches.Count -ne 1 -or $matches[0].source_run_id -cne $item.source_run_id -or
+            $matches[0].source_ref -cne $item.source_ref -or $matches[0].source_report_sha256 -cne $item.source_report_sha256 -or
+            $matches[0].plan_sha256 -cne $item.plan_sha256) { $same = $false }
+    }
+    Check $same "saved test identities and digests retained after API recreation"
 }

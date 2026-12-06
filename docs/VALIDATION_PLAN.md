@@ -110,3 +110,9 @@ Actual local Linux CPython 3.13.5 / pytest 9.0.2: PYTHONPATH=backend python -m p
 ### TargetLifecycleBatch — pending reference-host execution
 
 Command: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite TargetLifecycleBatch -Port 18084`. Expected 30 checks / 80 pytest: 78 unit and 2 actual Chromium UI tests. Run once in a disposable detached validation worktree. Exercise success, active cancellation, interruption/recovery, second clean report, digest binding, conservative comparison, offline OpenAPI preview, genuine historical migration 9–14, backup-v6 restore and API recreation. 54 local module tests observed; no native gate or frontend build result yet. Preserve full output/artifacts. This gate is not full M2 acceptance.
+
+### TestLibrary focused validation (pending)
+
+Actual local CPython 3.13.5 execution: PYTHONPATH=backend python -m pytest -q -p no:cacheprovider backend/tests/test_test_library_model.py -> 16 passed in 0.06s. Both locally reconstructed files matched committed Git blobs 9349e44115a2dd9e9f74735d02b08c9b209632d3 and 84f15563f02dc56d9bb804e7049e0b3f711d11bf. These pure tests use explicit stub planners; native exporter, DB, frontend, actual replay and migration/backup gates remain unexecuted locally. Docker and PowerShell unavailable; repository direct clone unavailable, connector commits used.
+
+Command: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite TestLibrary -Port 18084`. Expected 13 checks / 17 pytest. Native save and export, scope refusal, clean and defective replay, historical migration, nonempty backup and API recreation. No full M2 acceptance claim.
