@@ -4,6 +4,7 @@ The test maps a reviewed logical address to the dedicated private fixture
 network at the connector socket boundary. The broker owns DB access and only
 returns a minimized assertion report, never a body or header.
 """
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import timedelta
 from hashlib import sha256
@@ -60,14 +61,43 @@ def load(digest):
 
 
 def prepare(project):
-    from qaforge import m2_targets as targets, m1_store as store
+    from qaforge import m2_targets as targets, m1_store as store, m2_target_sessions as sessions
     from qaforge import m2_target_json_launch as launch
     from qaforge.project_policy import DEFAULT_PROJECT
     assert project!=DEFAULT_PROJECT and os.environ["QAFORGE_DB_NAME"]=="qaforge"
-    target=targets.create(project,project,uuid4(),ORIGIN,list(PATHS),2,1)
-    targets.change(project,project,target["id"],target["policy_sha256"],approve=True)
-    intent=SessionIntent(uuid4(),project,project,target["id"],target["policy_sha256"],2,35)
-    plan=launch.prepare_manifest(intent,addresses=(LOGICAL,),contract=contract(),confirmed=True)
+    def fresh():
+        target=targets.create(project,project,uuid4(),ORIGIN,list(PATHS),2,1)
+        targets.change(project,project,target["id"],target["policy_sha256"],approve=True)
+        intent=SessionIntent(uuid4(),project,project,target["id"],target["policy_sha256"],2,35)
+        return launch.prepare_manifest(intent,addresses=(LOGICAL,),contract=contract(),confirmed=True)
+
+    revoked=fresh()
+    targets.change(project,project,revoked.intent.target_id,revoked.intent.policy_sha256,approve=False)
+    denied(lambda:launch.check_manifest(revoked.encode(),revoked.digest))
+    denied(lambda:launch.claim_manifest(revoked.encode(),revoked.digest))
+
+    concurrent=fresh()
+    stale=replace(concurrent,prepared_at=concurrent.prepared_at-timedelta(minutes=6),
+                  valid_until=concurrent.valid_until-timedelta(minutes=6))
+    denied(lambda:launch.claim_manifest(stale.encode(),stale.digest))
+    denied(lambda:sessions.open_fresh_launch(concurrent))
+    def claim(_):
+        try:
+            return launch.claim_manifest(concurrent.encode(),concurrent.digest)[1]
+        except ValueError:
+            return None
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        rows=[row for row in pool.map(claim,range(2)) if row is not None]
+    assert len(rows)==1 and rows[0]["launch_manifest_sha256"]==concurrent.digest and rows[0]["requests_used"]==0
+    assert sessions.reserve_json(concurrent,ORIGIN+PATHS[0],"GET")==1
+    assert sessions.still_valid_json(concurrent,1,ORIGIN+PATHS[0],"GET")
+    targets.change(project,project,concurrent.intent.target_id,concurrent.intent.policy_sha256,approve=False)
+    assert not sessions.still_valid_json(concurrent,1,ORIGIN+PATHS[0],"GET")
+    denied(lambda:sessions.reserve_json(concurrent,ORIGIN+PATHS[1],"GET"))
+    sessions.close(concurrent.intent,"cancelled")
+
+    plan=fresh()
+    intent=plan.intent
     assert launch.check_manifest(plan.encode(),plan.digest)==plan
     denied(lambda:launch.check_manifest(plan.encode(),"0"*64))
     denied(lambda:launch.prepare_manifest(intent,addresses=(LOGICAL,),contract=contract(),confirmed=False))

@@ -21,7 +21,7 @@ function Invoke-QAForgeTargetJsonTopologyAcceptance {
     try {
         # The API container only executes trusted local fixture preparation and final checks.
         Docker cp $fixture "$($apiId):/tmp/target_json_topology.py" | Out-Null
-        $lines = @(Docker exec $apiId python /tmp/target_json_topology.py prepare $ProjectId.ToString())
+        $lines = @(Docker exec $apiId python /tmp/target_json_topology.py prepare ($ProjectId.ToString()))
         if ($lines.Count -ne 2 -or $lines[1] -cnotmatch '^[a-f0-9]{64}$') { throw 'JSON manifest preparation failed' }
         $planText = [string]$lines[0]
         $digest = [string]$lines[1]
@@ -29,7 +29,7 @@ function Invoke-QAForgeTargetJsonTopologyAcceptance {
         [IO.File]::WriteAllText($planPath,$planText,[Text.Encoding]::ASCII)
         if ((Get-FileHash -LiteralPath $planPath -Algorithm SHA256).Hash.ToLowerInvariant() -cne $digest) { throw 'JSON manifest hash mismatch' }
         [IO.File]::WriteAllText((Join-Path $Root 'controlled-json-launch.sha256'),$digest,[Text.Encoding]::ASCII)
-        Check $true "real PostgreSQL JSON manifest preparation and preflight are nonmutating"
+        Check $true "real PostgreSQL preflight nonmutating; stale, revoked and duplicate claims denied; exactly one concurrent claim"
         Docker network create --internal $net | Out-Null
         $networkCreated = $true
         foreach ($network in @($net,$storage)) {
