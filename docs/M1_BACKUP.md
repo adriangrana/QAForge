@@ -115,3 +115,9 @@ Migration 017 adds nullable build_ref on fixture_suite_runs and fixture_regressi
 ### Schema 18 development checkpoint
 
 Migration 018 adds job_kind, api_contract_sha256, api_result and api_result_sha256 to fixture_jobs; historical jobs remain browser kind with NULL API fields. Seventeen fingerprinted tables, backup-v10 and verification-v10; backward support for schemas 9–17. Native migration and nonempty JSON job archive verification pending. No persistent upgrade approved.
+
+### Schema 19 development checkpoint
+
+Owner reported ApiJsonJobs PASS: 45 focused Python tests in 1.30s, queue Chromium test in 2.15s, persisted result Chromium test in 1.85s, 13 script checks in 78.01s, artifact qaforge-m1-focus-a78499ef. Genuine browser source and clean/defective fixed JSON jobs, queued cancellation, exact digests, schema 9–18 migration, nonempty backup/restore and API recreation verified. This is focused owner evidence, not full M1/M2 acceptance.
+
+Schema 19 introduces fixture_api_contracts and nullable fixture_jobs.api_saved_contract_id with composite scope and digest FK. Prior jobs retain NULL binding and existing hashes. Eighteen fingerprinted tables, backup-v11 and verification-v11; backward support for schemas 9–18. Native schema 19 migration and nonempty catalog/linked jobs restore pending. No persistent installation upgrade approved.
