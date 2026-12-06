@@ -10,6 +10,12 @@ function Remove-QAForgeOwnedSplitContainers {
     $owned = @((Docker ps -a --no-trunc --filter "label=$sessionLabel" --format '{{.ID}}') | Where-Object { $_ })
     $roles = @('browser','broker','connector','holder','canary','upstream')
     $byRole = @{}
+    # Independent exact-name query detects missing/mismatched ownership labels.
+    foreach ($role in $roles) {
+        $name = "^/$Project-split-$role$"
+        $named = @((Docker ps -a --no-trunc --filter "name=$name" --format '{{.ID}}') | Where-Object { $_ })
+        if ($named.Count -gt 1 -or ($named.Count -eq 1 -and $owned -cnotcontains $named[0])) { throw 'Controlled role name has conflicting ownership' }
+    }
     # Complete validation before any deletion. Inspect exact IDs, not user names.
     foreach ($id in $owned) {
         if ($id -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid discovered container identity' }
@@ -31,4 +37,8 @@ function Remove-QAForgeOwnedSplitContainers {
         if (((Docker ps -a --no-trunc --filter "id=$id" --format '{{.ID}}') -join '').Trim()) { throw 'Recovered container remains present' }
     }
     if (((Docker ps -a --no-trunc --filter "label=$sessionLabel" --format '{{.ID}}') -join '').Trim()) { throw 'Recovered session still owns containers' }
+    foreach ($role in $roles) {
+        $name = "^/$Project-split-$role$"
+        if (((Docker ps -a --no-trunc --filter "name=$name" --format '{{.ID}}') -join '').Trim()) { throw 'Controlled role name still present' }
+    }
 }

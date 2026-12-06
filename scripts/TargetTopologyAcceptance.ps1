@@ -169,6 +169,9 @@ function Invoke-QAForgeTargetTopologyAcceptance {
                     Check $true "abrupt broker loss leaves spent attempt durable; premature recovery denied"
                     Docker run @setup $WorkerImage python $control inspect | Tee-Object -FilePath (Join-Path $Root 'recovery-firewall-counters.log')
                     Remove-QAForgeOwnedSplitContainers -Project $Project -SessionId ([guid]$identity[3]) -Digest $planDigest
+                    foreach ($id in $ids) {
+                        if (((Docker ps -a --no-trunc --filter "id=$id" --format '{{.ID}}') -join '').Trim()) { throw 'Previously registered recovery container still present' }
+                    }
                     $ids = @()
                     Check $true "interrupted session role containers discovered by exact identity and removed"
                     # The DB clock is authoritative; allow startup/claim offset without busy waiting.
