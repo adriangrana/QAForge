@@ -58,7 +58,7 @@ def test_regressions():
             page.get_by_role("button",name="Connect",exact=True).click()
             page.get_by_label("Project",exact=True).select_option(pid)
             menu=page.get_by_role("navigation",name="Main navigation")
-            expect(menu.get_by_role("button")).to_have_count(11)
+            expect(menu.get_by_role("button")).to_have_count(12)
             menu.get_by_role("button",name="Regressions",exact=True).click()
             suite_select=page.get_by_role("combobox",name="Regression suite",exact=True)
             expect(suite_select).to_be_visible(timeout=5000)

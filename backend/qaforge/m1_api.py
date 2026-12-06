@@ -29,6 +29,7 @@ from . import m2_test_library as library
 from . import m2_test_suites as suites
 from . import m2_regressions as regressions
 from .openapi_preview import MAX_CONTRACT_BYTES, preview_contract
+from .api_status_contract import EvidenceConflict
 from .target_scope import ProposedReadScope
 
 
@@ -252,6 +253,29 @@ def static_report_comparison(project_id: UUID, environment_id: UUID, baseline_id
         result = target_reports.compare_saved_reports(project_id, environment_id, baseline_id, candidate_id)
     except ValueError:
         raise HTTPException(409, detail="Static reports are not comparable") from None
+    if result is None:
+        raise HTTPException(404, detail="Static report not found")
+    return result
+
+
+@app.post("/api/v1/projects/{project_id}/environments/{environment_id}/static-reports/{session_id}/status-contract",
+          dependencies=[Depends(authorize)])
+async def observed_status_contract(project_id: UUID, environment_id: UUID, session_id: UUID, request: Request):
+    if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
+        raise HTTPException(415, detail="OpenAPI JSON required")
+    await run_in_threadpool(require_environment_filter, project_id, environment_id)
+    raw = bytearray()
+    async for chunk in request.stream():
+        if len(raw) + len(chunk) > MAX_CONTRACT_BYTES:
+            raise HTTPException(413, detail="Contract exceeds size limit")
+        raw.extend(chunk)
+    try:
+        result = await run_in_threadpool(target_reports.check_saved_status_contract,
+                                         project_id, environment_id, session_id, bytes(raw))
+    except EvidenceConflict:
+        raise HTTPException(409, detail="Ineligible controlled observation evidence") from None
+    except ValueError:
+        raise HTTPException(422, detail="Unsupported bounded OpenAPI JSON contract") from None
     if result is None:
         raise HTTPException(404, detail="Static report not found")
     return result

@@ -71,7 +71,7 @@ def test_library_workspace():
             page.get_by_role("button", name="Connect", exact=True).click()
             page.get_by_label("Project", exact=True).select_option(pid)
             menu = page.get_by_role("navigation", name="Main navigation")
-            expect(menu.get_by_role("button")).to_have_count(11)
+            expect(menu.get_by_role("button")).to_have_count(12)
             menu.get_by_role("button", name="Test library", exact=True).click()
             library = page.get_by_test_id("test-library")
             expect(library.locator("[data-saved-test]")).to_have_count(1)

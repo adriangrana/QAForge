@@ -11,6 +11,7 @@ from .target_session import SessionIntent, approved_policy
 from .target_launch import MAX_PLAN_BYTES, LaunchPlan, decode_plan
 from .target_report import MAX_REPORT_BYTES, normalize_report, report_digest
 from .target_comparison import compare_reports
+from .api_status_contract import check_status_contract
 
 
 def import_controlled_report(intent, payload, *, start_path, max_pages, manifest=None):
@@ -81,6 +82,21 @@ def compare_saved_reports(project_id, environment_id, baseline_id, candidate_id)
     if baseline_id not in by_id or candidate_id not in by_id:
         return None
     return compare_reports(by_id[baseline_id], by_id[candidate_id])
+
+
+def check_saved_status_contract(project_id, environment_id, session_id, raw):
+    """Read only immutable scoped evidence; never contact the target."""
+    with store.connect() as conn:
+        row = conn.execute(
+            """SELECT r.*,s.project_id,s.environment_id,s.target_id,s.policy_sha256,s.max_requests,
+                      s.requests_used,s.close_reason,s.launch_manifest_sha256,t.origin,t.paths
+               FROM target_static_reports r JOIN target_read_sessions s ON s.id=r.session_id
+               JOIN target_read_policies t ON t.id=s.target_id
+               WHERE s.project_id=%s AND s.environment_id=%s AND s.id=%s""",
+            (project_id, environment_id, session_id)).fetchone()
+    if row is None:
+        return None
+    return check_status_contract(row, raw)
 
 
 def main():

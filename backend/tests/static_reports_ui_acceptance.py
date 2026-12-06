@@ -47,7 +47,7 @@ def test_static_reports_workspace():
             page.get_by_label("Operator token").fill(token)
             page.get_by_role("button", name="Connect", exact=True).click()
             nav = page.get_by_role("navigation", name="Main navigation")
-            expect(nav.get_by_role("button")).to_have_count(11)
+            expect(nav.get_by_role("button")).to_have_count(12)
             page.get_by_label("Project", exact=True).select_option(pid)
             nav.get_by_role("button", name="Reports", exact=True).click()
             types = page.get_by_role("navigation", name="Report type")
