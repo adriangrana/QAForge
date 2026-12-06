@@ -841,6 +841,24 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused
 
 Expected 1 script check and 25 pytest. Runtime image executes only tests/test_api_json_contract.py under --network none, non-root and existing capability/resource controls; no Compose, DB, migration, backup or browser startup. Next increment: durable dispatcher integration of this fixed executor, trusted job report validation and UI using actual persisted data; broader M2 remains incomplete. No persistent installation upgrade or external execution authorized.
 
+## M2.6 ApiJsonContracts accepted; durable fixed JSON jobs increment — 2026-12-06
+
+Owner reported ApiJsonContracts PASS: 25 pytest in 0.27s, 1 script check in 5.88s; artifact qaforge-m1-focus-6905bcab. This accepts the isolated runtime gate for the standalone synthetic JSON executor. Exact tested HEAD not included; not full M1/M2 acceptance.
+
+M2.6 durable fixed JSON jobs: schema 18 extends fixture_jobs with job_kind (historical browser default), fixed contract digest, minimized API result and result digest. Existing global queue capacity, advisory lock, host mutex, claim/lease, start authorization, cancellation, verified container removal, stale lease recovery and terminal event protocol are shared. API job uses the immutable code-defined fixture-json-v1 preset (three exact synthetic loopback GETs), explicit clean/defective mode, fixed 3 actions/requests, 1 state slot and 5-second supervised deadline; environment defaults must accommodate the fixed budget. Worker runs under existing isolated Docker settings, without browser, external network, DB credentials or raw response persistence. Trusted completion validates exact report schema, source, mode, digest, member order, HTTP statuses, assertion classification, counts and transport audit. Completed means execution finished, not all assertions matched. Invalid completed report fails closed; cancelled or failed jobs have no completed result. New scoped API route queues/lists fixed JSON jobs with shared idempotency keys. API testing launches and lists jobs; Test runs exposes JSON-specific results and lifecycle, not browser activity. No user-supplied contracts or URLs in this durable path, no new network permission or public targets. The existing offline OpenAPI status checker and standalone bounded contract parser remain available.
+
+Commits 9c4c04e (schema 18, queue integration and worker), 0a58267 (UI), e4916db (reference acceptance and compatibility).
+
+Observed locally in CPython 3.13.5: PYTHONPATH=backend python -m pytest -q -p no:cacheprovider backend/tests/test_api_json_job.py backend/tests/test_api_json_contract.py -> 45 passed in 1.04s (20 new boundary controls plus 25 existing contract controls). All six files matched committed Git blobs; api_json_job.py fd4cf3a2663d4c62f30807cdcf691dd30980e240, test_api_json_job.py 177f3de0fb965a8aa2a1176a90ac76f307542ecb, api_json_contract.py 91ff39fd2aad0c12afb006dadc8325faa4ddcd2c, api_json_fixture.py 1bce621332135991456582297dbb9103e38cd698, api_json_runner.py 4ec5479087d7ff7d291e762e784ed455723490f7, test_api_json_contract.py 4798bb8aaa8bd5a8c838932877e33580a4dd3dd8. The local tests invoke actual loopback HTTP and the completion validator; the supervised CLI, PostgreSQL, PowerShell dispatcher, Docker and full frontend build were not executed here. Reference host validation required.
+
+Next disposable focused gate:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite ApiJsonJobs -Port 18084
+```
+
+Expected 13 script checks (including three setup/source checks) and 47 pytest (45 local controls and two native API/Chromium cases). Genuine historical browser report, UI queueing, scope and shared idempotency conflict, insufficient environment budget, queued cancellation, actual clean and defective JSON workers, separate browser report history, exact result hashes, responsive UI, schema 9–18 migration preserving old browser/suite history, nonempty backup-v10 restore and API recreation. Schema 18 adds columns, not tables; fingerprint table count remains 17. Do not upgrade persistent installation before native acceptance and a separately verified backup. No external execution authorized. M2 remains incomplete: general trusted host launcher/public egress, authenticated SPA, richer API contracts/durable user-defined contracts, attested builds, finding lifecycle and broader comparisons remain pending.
+
 # Handoff template (append at each functional checkpoint)
 
 - Date, local commit, milestone and status:

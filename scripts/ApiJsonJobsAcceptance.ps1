@@ -20,7 +20,8 @@ function Invoke-QAForgeApiJsonJobsAcceptance {
     Check ($null -ne $defective -and $defective.api_result.complete -and -not $defective.api_result.all_matched -and
         $defective.api_result.counts.schema_mismatch -eq 1 -and $defective.api_result.counts.value_mismatch -eq 1 -and
         $defective.api_result.counts.undeclared_status -eq 1 -and $defective.api_result.audit.accepted -eq 3) "shared dispatcher completed real defective JSON assertions without treating mismatches as transport failure"
-    Check ((@(Invoke-RestMethod -Uri "$Base/runs?project_id=$ProjectId" -Headers $Headers -TimeoutSec 10).items).Count -eq 1) "browser exploration report history excludes JSON jobs"
+    $browserRuns = Invoke-RestMethod -Uri "$Base/runs?project_id=$ProjectId" -Headers $Headers -TimeoutSec 10
+    Check (@($browserRuns.items).Count -eq 1) "browser exploration report history excludes JSON jobs"
     Docker run --rm --init --network "$($Project)_storage" --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m -e QAFORGE_API_TOKEN -e QAFORGE_UI_TEST_URL=http://api:8000 $WorkerImage python -m pytest -q -p no:cacheprovider backend/tests/api_json_jobs_ui_acceptance.py -k persisted | Tee-Object -FilePath (Join-Path $Root 'api-json-results-ui.log')
     Check $true "persisted exact JSON result hashes and job-specific responsive detail UI"
     Docker @compose exec -T db createdb -U qaforge qaforge_migration_control

@@ -111,3 +111,7 @@ Migration 016 adds fixture_test_suites, fixture_suite_members, fixture_suite_run
 ### Schema 17 development checkpoint
 
 Migration 017 adds nullable build_ref on fixture_suite_runs and fixture_regression_baselines as seventeenth table. Backup-v9 and verification-v9, backward support schemas 9–16. Historical suite retains NULL label. Owner schema-16 TestSuites gate passed; schema-17 native backup/migration gate pending. No persistent upgrade authorized.
+
+### Schema 18 development checkpoint
+
+Migration 018 adds job_kind, api_contract_sha256, api_result and api_result_sha256 to fixture_jobs; historical jobs remain browser kind with NULL API fields. Seventeen fingerprinted tables, backup-v10 and verification-v10; backward support for schemas 9–17. Native migration and nonempty JSON job archive verification pending. No persistent upgrade approved.
