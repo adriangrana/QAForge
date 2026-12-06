@@ -895,6 +895,24 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused
 
 Expected 1 script check / 106 pytest (48 new and 58 prior). Schema unchanged; no persistent installation change or external target authorization. Next M2 work: controlled manifest-bound JSON transport on the independently restricted TLS topology, then integrate exact authorized contracts with that execution boundary. External/general execution, authenticated SPA, finding lifecycle and M2 closure remain pending.
 
+## M2.6 ApiScalarAssertions accepted; controlled JSON TLS connector prototype — 2026-12-06
+
+Owner ApiScalarAssertions PASS: 106 Python tests in 3.38s, one focused script check in 18.21s, artifact qaforge-m1-focus-f719480a. Exact HEAD not included in output; accepted as focused owner evidence, not full M1/M2 acceptance.
+
+M2.6 controlled JSON TLS prototype: ConnectorPlan retains the original HTML digest and default behavior; optional JSON binding switches the digest domain to connector-json-v1 and requires the separate JsonDocument type. Transport accepts exactly application/json, one unambiguous bounded Content-Length, identity encoding and nonredirect final HTTP status; body cap 16 KiB, explicit Accept header, no cookies/credentials/redirects/retries. A distinct immutable JsonProbePlan binds a canonical synthetic contract to the exact session, project, environment, policy, egress, budget and contract digest. It accepts only the existing controlled example.com fixture logical origin and 1.1.1.1 logical address with the exact synthetic contract path allowlist and matching total attempt cap. These public-looking values are test identities, mapped to loopback only by the test child; never authorize real traffic to them. observe_json uses trusted reserve and still_valid callbacks around the private connector exchange, checks the absolute IPC deadline, and returns only minimized status/outcome and plan/contract digests. No body/header persistence or release to browser. This is a one-read primitive with a bounded total ordinal stream; it does not yet orchestrate one read per contract operation, claim a persistent JSON-specific manifest, run under a dedicated kernel firewall, or expose a CLI/UI/API route. No external execution enabled. Static manifest is not a JSON launch authorization.
+
+Commits 72398ae (separate JSON profile and controlled probe) and 70b19c0 (TLS/IPC and admission tests).
+
+Observed locally in CPython 3.13.5: PYTHONPATH=backend python -m pytest -q -p no:cacheprovider backend/tests/test_target_json_gateway.py -> 30 passed in 4.28s. Five genuine TCP/TLS exchanges on loopback with fresh spawned connector processes, actual certificate/hostname/SNI verification, synthetic resolver and trusted test callbacks, private Unix IPC, typed outcome assertions. 18 source/test files matched Git blob hashes (11 target modules, six unchanged API modules, one new test); changed target_transport.py c1a82a44e66fc8b7104f05132f6cba4f8a7b1b14, target_connector.py 0cde0abface60b7131f43720c30972a98e280b77, target_json_gateway.py bda71eb45bab8db136faf058ea75f070e1c34d3a, test_target_json_gateway.py c296a478d720256c4ab9f9e1743b6d183882669e. Native Docker and PowerShell not available locally. Existing static connector/transport controls not rerun here; next focused gate runs the new 30 plus 45 previous tests. No claim of independent firewall, PostgreSQL admission or durable JSON manifest verification in this increment.
+
+Next focused gate:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite ApiTlsTransport -Port 18084
+```
+
+Expected 1 script check / 75 pytest (30 new, 45 prior). Runtime container --network none, no Compose, DB, migration, backup or Chromium. Schema 19 unchanged. Next increment: a distinct durable JSON launch manifest and controlled split-container acceptance with independent kernel egress and actual committed reservation accounting, exact member execution and minimized observations. Keep persistent installation untouched and public execution disabled. M2 remains incomplete.
+
 # Handoff template (append at each functional checkpoint)
 
 - Date, local commit, milestone and status:
