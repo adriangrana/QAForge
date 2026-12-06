@@ -10,6 +10,7 @@ import socket
 import ssl
 
 from .target_gateway import ReadAdmission, PinnedRequest
+from .api_json_contract import MAX_BYTES as MAX_JSON_BYTES
 from .target_scope import canonical_origin, canonical_path, validate_ipv4_answers
 
 MAX_BODY_BYTES = 262144
@@ -65,14 +66,18 @@ def read(admission: ReadAdmission, url: str) -> ReadResponse:
     return _read_pinned(request)
 
 
-def _read_pinned(request: PinnedRequest, *, require_html: bool = False) -> ReadResponse:
+def _read_pinned(request: PinnedRequest, *, require_html: bool = False, require_json: bool = False) -> ReadResponse:
     """Private transport primitive; caller must reserve and validate the attempt."""
+    if type(require_html) is not bool or type(require_json) is not bool or (require_html and require_json):
+        raise TransportDenied("Conflicting response profile")
     connection = None
     try:
         connection = _PinnedHTTPSConnection(request)
-        connection.request("GET", request.path, headers={
-            "Host": request.hostname, "Accept-Encoding": "identity",
-            "Connection": "close", "User-Agent": "QAForge-ReadPrototype/1"})
+        headers = {"Host": request.hostname, "Accept-Encoding": "identity",
+                   "Connection": "close", "User-Agent": "QAForge-ReadPrototype/1"}
+        if require_json:
+            headers["Accept"] = "application/json"
+        connection.request("GET", request.path, headers=headers)
         response = connection.getresponse()
         if response.status not in range(200, 600) or 300 <= response.status < 400:
             raise TransportDenied("Response status not supported")
@@ -81,6 +86,10 @@ def _read_pinned(request: PinnedRequest, *, require_html: bool = False) -> ReadR
             if (response.status not in (200, 404, 500) or len(types) != 1
                     or types[0].strip().lower() != "text/html; charset=utf-8"):
                 raise TransportDenied("Static HTML response required")
+        if require_json:
+            types = response.headers.get_all("Content-Type", [])
+            if len(types) != 1 or types[0].strip().lower() != "application/json":
+                raise TransportDenied("JSON response required")
         lengths = response.headers.get_all("Content-Length", [])
         encodings = response.headers.get_all("Content-Encoding", [])
         if (response.headers.get_all("Transfer-Encoding", []) or
@@ -88,7 +97,7 @@ def _read_pinned(request: PinnedRequest, *, require_html: bool = False) -> ReadR
                 not lengths[0].isascii() or not lengths[0].isdigit() or len(lengths[0]) > 6):
             raise TransportDenied("Response framing not supported")
         length = int(lengths[0])
-        if length > MAX_BODY_BYTES:
+        if length > (MAX_JSON_BYTES if require_json else MAX_BODY_BYTES):
             raise TransportDenied("Response body limit exceeded")
         body = response.read(length)
         if len(body) != length:
