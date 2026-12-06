@@ -8,8 +8,13 @@ function Invoke-QAForgeApiTlsReportsAcceptance {
     Check (@($before.items).Count -eq 1 -and $before.items[0].report.counts.matched -eq 1 -and $before.items[0].report.counts.value_mismatch -eq 1) "persisted real minimized TLS JSON evidence"
     Docker run --rm --init --network "$($Project)_storage" --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m -e QAFORGE_API_TOKEN -e QAFORGE_UI_TEST_URL=http://api:8000 $WorkerImage python -m pytest -q -p no:cacheprovider backend/tests/api_tls_reports_ui_acceptance.py | Tee-Object -FilePath (Join-Path $Root 'tls-json-report-ui.log')
     Check $true "authenticated scoped read-only TLS JSON history and responsive UI"
-    # Migration 19 -> 20 preserves exact existing sessions and prior tables.
-    # Run against a second isolated database restored from the genuine current ledger.
+    # Reconstruct the prior schema only in a separate disposable database,
+    # retaining real current policy/session rows without fabricated evidence.
+    Docker @compose exec -T db createdb -U qaforge qaforge_migration_control
+    try {
+        Get-Content -Raw -LiteralPath 'backend/tests/target_json_report_migration_control.py' | & docker.exe @compose exec -T api python - ($ProjectId.ToString())
+        Check ($LASTEXITCODE -eq 0) "schema 19 to 20 preserves genuine target policies and terminal sessions without fabricating historical evidence"
+    } finally { Docker @compose exec -T db dropdb -U qaforge qaforge_migration_control }
     Docker @compose stop api
     $backup = & ./scripts/Backup-M1.ps1 -Project $Project -BackupRoot (Join-Path $Root 'tls-json-backup')
     $manifest = Get-Content -Raw -LiteralPath (Join-Path $backup.folder 'manifest.json') | ConvertFrom-Json
