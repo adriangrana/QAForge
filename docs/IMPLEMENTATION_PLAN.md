@@ -168,3 +168,6 @@ M2.3 owner TargetReports passed 7 checks / 21 pytest with actual nonempty schema
 
 
 M2.3 owner TargetReportUI passed 5 checks. Trusted manifest preparation/check and atomic claim implemented, 27 pure tests passed. TargetLaunch expects 4 checks / 27 pytest plus real DB controls, pending. Next actual host provisioning/lifecycle from verified manifest, approved public run and report ingestion. Schema unchanged.
+
+
+M2.3 owner TargetLaunch passed 4 checks / 27 pytest. Manifest-driven controlled provisioning and reusable static Chromium worker implemented; 6 new file tests passed (33 including existing launch tests). TargetProvision expects 6 checks / 6 pytest plus standalone Chromium and native topology/import controls. General production launch, cancellation/lifecycle and explicitly authorized live target still pending.

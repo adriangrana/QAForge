@@ -270,3 +270,6 @@ Schema-13 controlled report persistence accepted by owner. Reports workspace add
 
 
 Trusted static launch manifest: canonical bounded plan, exact session/policy/egress binding, reviewed addresses, budgets and preparation expiry, separate trusted host digest. Nonmutating prepare/check; atomic live revalidation and fresh ledger claim only at launch. Host retains exact artifact; no new DB schema or product execution yet. Production provisioning remains pending.
+
+
+Manifest-driven controlled topology now stages one canonical plan into a private readonly volume shared by the independent roles. Broker atomically claims that exact plan, generic isolated Chromium worker derives start/page/time limits from it, and trusted report import uses the decoded plan. Existing controlled fixture broker/connector still use fixed counts and test numeric mapping; general production lifecycle and provisioning remain inactive. Schema unchanged.

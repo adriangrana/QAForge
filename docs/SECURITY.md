@@ -153,3 +153,6 @@ Static observation UI renders text-only persisted report fields and stored diges
 
 
 Launch preflight binds reviewed IPv4, target policy and session identity, exact routes/budgets and short expiry. Verify canonical bytes against independently trusted expected digest and recheck approval/freshness atomically at claim. A hash is not permission, and the session ledger does not separately persist egress/manifest digest; trusted host must use the exact same plan for all processes. CLI only prepares/checks, no execution command. No public traffic or production activation.
+
+
+Controlled manifest staging checks the reviewed digest before write-once file creation (no replacement/symlink); all role consumers verify canonical bytes independently and mount the plan readonly. Generic browser additionally requires zero capabilities, no-new-privileges, nonroot identity, loopback-only interfaces and no DB/API credential or connector/trust/key mounts. These are defense-in-depth checks; host isolation remains mandatory. Fixture numeric mapping is not a public launch path. Native combined gate pending.

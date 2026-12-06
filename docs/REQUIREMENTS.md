@@ -91,3 +91,6 @@ Expose stored static observations in a distinct Reports view with exact scoped l
 
 
 A launch manifest must bind exact session/approval and reviewed egress set to the requested start route and constrained budgets, with short expiration and canonical integrity digest. Preparation is nonmutating; live revalidation and unique claim occur atomically at supervised launch. No DNS-derived auto-approval or automatic retries. Trusted host independently retains digest and exact manifest across processes.
+
+
+All launch roles must independently verify one exact staged manifest and receive readonly configuration. The browser worker uses manifest scope/start/budgets, requests sandboxed Chromium and outputs only minimized typed observations after its own successful close. Import is bound to the same plan. Host must enforce complete process/container deadlines and cleanup; controlled fixed-count fixture is not sufficient for production whole-run status.

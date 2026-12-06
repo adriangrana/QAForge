@@ -501,3 +501,6 @@ Owner TargetReports passed 7 checks / 21 pytest in 58.48s, schema-13 nonempty ar
 
 
 Owner TargetReportUI passed 5 checks in 55.06s (individual pytest summaries/exact HEAD not supplied). New TargetLaunch 27 local pure tests passed in 0.06s; expected 4 focused checks / 27 pytest plus real disposable DB preflight, CLI, concurrent claim and host artifact digest control. Pending reference host; no target network, backup or browser rerun required. Historical schema migration/full acceptance pending.
+
+
+Owner TargetLaunch passed 4 checks / 27 pytest in 22.2s. TargetProvision: 6 new local stage/load pytest passed (0.05s), 33 including existing manifest tests (0.07s); expected 6 focused checks / 6 pytest plus actual standalone browser, native kernel/TLS/DB and scoped report import. Native new gate pending. No repeated backup or dashboard acceptance, no public routing. Full production lifecycle, historical migration and full regression pending.
