@@ -52,6 +52,13 @@ def open_fresh_launch(plan) -> dict:
     return _open(plan.intent, fresh=True, launch_plan=plan)
 
 
+def open_fresh_json_launch(plan) -> dict:
+    from .target_json_launch import JsonLaunchPlan
+    if type(plan) is not JsonLaunchPlan:
+        raise SessionDenied("Invalid JSON launch manifest")
+    return _open(plan.intent, fresh=True, launch_plan=plan)
+
+
 def _open(intent: SessionIntent, *, fresh: bool, launch_plan=None) -> dict:
     with store.connect() as conn:
         # Serialize new session IDs across different target rows.
@@ -65,8 +72,14 @@ def _open(intent: SessionIntent, *, fresh: bool, launch_plan=None) -> dict:
             raise SessionDenied("Session ID already used")
         now = _now(conn)
         if launch_plan is not None:
-            from .target_launch import verify_ready
-            verify_ready(launch_plan, target, env, row, now=now)
+            from .target_launch import LaunchPlan, verify_ready
+            from .target_json_launch import JsonLaunchPlan, verify_json_ready
+            if type(launch_plan) is LaunchPlan:
+                verify_ready(launch_plan, target, env, row, now=now)
+            elif type(launch_plan) is JsonLaunchPlan:
+                verify_json_ready(launch_plan, target, env, row, now=now)
+            else:
+                raise SessionDenied("Invalid launch manifest type")
         deadline = start_deadline(intent, target, env, now)
         if launch_plan is not None:
             return conn.execute(
@@ -98,6 +111,47 @@ def reserve(intent: SessionIntent, url: str, method: str) -> int:
             """UPDATE target_read_sessions SET requests_used=requests_used+1
                WHERE id=%s RETURNING requests_used""", (intent.id,)).fetchone()
         return result["requests_used"]
+
+
+def _json_bound(plan, row):
+    from .target_json_launch import JsonLaunchPlan
+    return (type(plan) is JsonLaunchPlan and row is not None
+            and row.get("launch_manifest_sha256") == plan.digest)
+
+
+def reserve_json(plan, url, method):
+    """Exact manifest and next ordered contract path; transaction commits first."""
+    from .target_json_launch import JsonLaunchPlan
+    if type(plan) is not JsonLaunchPlan:
+        raise SessionDenied("Invalid JSON reservation plan")
+    intent = plan.intent
+    with store.connect() as conn:
+        env, target, row = _lock(conn, intent)
+        if not _json_bound(plan, row) or not can_admit(intent, target, env, row, url, method, now=_now(conn)):
+            raise SessionDenied("JSON session request denied")
+        index = row["requests_used"]
+        if index >= len(plan.paths) or url != plan.probe.binding.policy.scope.origin + plan.paths[index]:
+            raise SessionDenied("JSON request outside ordered contract")
+        return conn.execute(
+            "UPDATE target_read_sessions SET requests_used=requests_used+1 WHERE id=%s RETURNING requests_used",
+            (intent.id,)).fetchone()["requests_used"]
+
+
+def still_valid_json(plan, ordinal, url, method):
+    """Only the currently reserved exact member may be released."""
+    from .target_json_launch import JsonLaunchPlan
+    if type(plan) is not JsonLaunchPlan or type(ordinal) is not int or not 1 <= ordinal <= len(plan.paths):
+        return False
+    if url != plan.probe.binding.policy.scope.origin + plan.paths[ordinal-1]:
+        return False
+    try:
+        with store.connect() as conn:
+            env, target, row = _lock(conn, plan.intent)
+            return (_json_bound(plan, row) and ordinal == row["requests_used"]
+                    and can_admit(plan.intent, target, env, {**row, "requests_used": ordinal-1},
+                                  url, method, now=_now(conn)))
+    except SessionDenied:
+        return False
 
 
 def still_valid(intent: SessionIntent, ordinal: int, url: str, method: str) -> bool:

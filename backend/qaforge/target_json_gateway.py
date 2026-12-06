@@ -5,7 +5,7 @@ CLI, API route, DB claim path or browser exposure. The caller must provision
 independent OS egress isolation and whole-session supervision. The static
 launch manifest is not a JSON launch authorization.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from hashlib import sha256
 import json
 
@@ -60,7 +60,7 @@ class JsonProbePlan:
                              self.binding.addresses, self.intent.max_requests, self.digest)
 
 
-def observe_json(plan, path, *, expected_plan_sha256, socket_path, deadline, reserve, still_valid):
+def observe_json(plan, path, *, expected_plan_sha256, socket_path, deadline, reserve, still_valid, manifest_sha256=None):
     """One exact GET, after committed admission, with no raw-body release.
 
     reserve/still_valid must be trusted callbacks. This prototype does not open
@@ -74,13 +74,16 @@ def observe_json(plan, path, *, expected_plan_sha256, socket_path, deadline, res
     if type(path) is not str or path not in operations:
         raise EgressDenied("JSON probe path outside contract")
     b = plan.binding
+    connector = plan.connector_plan
+    if manifest_sha256 is not None:
+        connector = replace(connector, json_binding_sha256=manifest_sha256)
     url = b.policy.scope.origin + path
 
     def send_reserved(ordinal, request):
         if (type(request) is not PinnedRequest or not b.permits_dial(
                 request.hostname, request.address, request.path, request.port, request.method)):
             raise EgressDenied("Pinned JSON request outside binding")
-        doc = request_pinned(socket_path, plan.connector_plan, ordinal, request.address,
+        doc = request_pinned(socket_path, connector, ordinal, request.address,
                              request.path, deadline=deadline)
         if type(doc) is not JsonDocument:
             raise EgressDenied("Unexpected JSON response profile")
