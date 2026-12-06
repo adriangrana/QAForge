@@ -31,21 +31,21 @@ function Invoke-QAForgeTestSuitesAcceptance {
     Docker @compose exec -T db createdb -U qaforge qaforge_migration_control
     try {
         Get-Content -Raw -LiteralPath 'backend/tests/m2_migration_control.py' | & docker.exe @compose exec -T api python - $SourceRunId
-        Check ($LASTEXITCODE -eq 0) "schema 9 through 19 preserves genuine saved case and history"
+        Check ($LASTEXITCODE -eq 0) "schema 9 through 20 preserves genuine saved case and history"
     } finally { Docker @compose exec -T db dropdb -U qaforge qaforge_migration_control }
     Docker @compose stop api
     $backup = & ./scripts/Backup-M1.ps1 -Project $Project -BackupRoot (Join-Path $Root 'suite-backup')
     $manifest = Get-Content -Raw -LiteralPath (Join-Path $backup.folder 'manifest.json') | ConvertFrom-Json
     $verified = & ./scripts/Test-M1Backup.ps1 -Folder $backup.folder
     $verified | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $backup.folder 'verification.json') -Encoding UTF8
-    Check ($manifest.schema -eq 'qaforge-m2-backup-v11' -and @($manifest.tables).Count -eq 18 -and
+    Check ($manifest.schema -eq 'qaforge-m2-backup-v12' -and @($manifest.tables).Count -eq 19 -and
         ($manifest.tables | Where-Object name -eq 'fixture_saved_tests').rows -eq 2 -and
         ($manifest.tables | Where-Object name -eq 'fixture_test_suites').rows -eq 1 -and
         ($manifest.tables | Where-Object name -eq 'fixture_suite_members').rows -eq 2 -and
         ($manifest.tables | Where-Object name -eq 'fixture_suite_runs').rows -eq 2 -and
         ($manifest.tables | Where-Object name -eq 'fixture_suite_run_jobs').rows -eq 4 -and
         $verified.verified -and $verified.container_removed -and
-        $verified.schema_versions -eq '1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19') "schema 19 backup restores nonempty suites, execution groups and exact jobs"
+        $verified.schema_versions -eq '1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20') "schema 20 backup restores nonempty suites, execution groups and exact jobs"
     Docker @compose up -d --wait
     $after = Invoke-RestMethod -Uri $prefix -Headers $Headers -TimeoutSec 10
     $same = @($after.suites).Count -eq 1 -and @($after.runs).Count -eq 2

@@ -24,18 +24,18 @@ function Invoke-QAForgeApiSavedContractsAcceptance {
     Docker @compose exec -T db createdb -U qaforge qaforge_migration_control
     try {
         Get-Content -Raw -LiteralPath 'backend/tests/m2_migration_control.py' | & docker.exe @compose exec -T api python - $SourceRunId $builtin.id
-        Check ($LASTEXITCODE -eq 0) "schema 9 through 19 preserves genuine browser, suite and schema-18 built-in JSON job"
+        Check ($LASTEXITCODE -eq 0) "schema 9 through 20 preserves genuine browser, suite and schema-18 built-in JSON job"
     } finally { Docker @compose exec -T db dropdb -U qaforge qaforge_migration_control }
     Docker @compose stop api
     $backup = & ./scripts/Backup-M1.ps1 -Project $Project -BackupRoot (Join-Path $Root 'saved-api-backup')
     $manifest = Get-Content -Raw -LiteralPath (Join-Path $backup.folder 'manifest.json') | ConvertFrom-Json
     $verified = & ./scripts/Test-M1Backup.ps1 -Folder $backup.folder
     $verified | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $backup.folder 'verification.json') -Encoding UTF8
-    Check ($manifest.schema -eq 'qaforge-m2-backup-v11' -and @($manifest.tables).Count -eq 18 -and
+    Check ($manifest.schema -eq 'qaforge-m2-backup-v12' -and @($manifest.tables).Count -eq 19 -and
         ($manifest.tables | Where-Object name -eq 'fixture_api_contracts').rows -eq 1 -and
         ($manifest.tables | Where-Object name -eq 'fixture_jobs').rows -eq 5 -and
         $verified.verified -and $verified.container_removed -and
-        $verified.schema_versions -eq '1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19') "schema 19 backup restores saved contract and bound execution history"
+        $verified.schema_versions -eq '1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20') "schema 20 backup restores saved contract and bound execution history"
     Docker @compose up -d --wait
     $after = Invoke-RestMethod -Uri "$prefix/api-json-jobs" -Headers $Headers -TimeoutSec 10
     $catalogAfter = Invoke-RestMethod -Uri "$prefix/api-json-contracts" -Headers $Headers -TimeoutSec 10

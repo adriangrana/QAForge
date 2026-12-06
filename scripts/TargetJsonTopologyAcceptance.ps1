@@ -1,6 +1,6 @@
 # Disposable JSON topology, no public launcher or external network.
 function Invoke-QAForgeTargetJsonTopologyAcceptance {
-    param([string]$Project,[string]$Root,[string]$WorkerImage,[guid]$ProjectId)
+    param([string]$Project,[string]$Root,[string]$WorkerImage,[guid]$ProjectId,[switch]$PersistReport)
     if ($Project -cnotmatch '^qaforge-m1-(test|focus)-[a-f0-9]{8}$') { throw 'JSON topology requires disposable project' }
     . ./scripts/TargetTopologyAcceptance.ps1
     . ./scripts/TargetFirewallAcceptance.ps1
@@ -100,6 +100,11 @@ function Invoke-QAForgeTargetJsonTopologyAcceptance {
         $envelope | & docker.exe exec -i $apiId python /home/qaforge/target_json_topology.py verify $digest
         if ($LASTEXITCODE -ne 0) { throw 'JSON durable verification failed' }
         Check $true "exact ordered durable reservations, canonical manifest and minimized real assertions verified; static import denied"
+        if ($PersistReport) {
+            $envelope | & docker.exe exec -i $apiId python /home/qaforge/target_json_topology.py persist $digest
+            if ($LASTEXITCODE -ne 0) { throw 'Trusted JSON evidence persistence failed' }
+            Check $true "trusted completed JSON report imported idempotently; wrong, partial and changed reports denied"
+        }
     } catch {
         $failure = $_
         $ErrorActionPreference = 'Continue'

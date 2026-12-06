@@ -268,6 +268,32 @@ def verify(digest):
     print("Exact JSON manifest and minimized observations verified; closed session and static import denied")
 
 
+def persist(digest):
+    from copy import deepcopy
+    from qaforge import m2_target_json_reports as reports, m2_target_sessions as sessions, m1_store as store
+    envelope=json.loads(sys.stdin.buffer.read(2*MAX_PLAN_BYTES+1))
+    plan=decode_json_plan(envelope["plan"].encode("ascii"),digest)
+    report=envelope["report"]
+    denied(lambda:reports.import_report(plan,report,cleanup_verified=False))
+    wrong=replace(plan,prepared_at=plan.prepared_at-timedelta(seconds=1),
+                  valid_until=plan.valid_until-timedelta(seconds=1))
+    denied(lambda:reports.import_report(wrong,report,cleanup_verified=True))
+    partial=deepcopy(report)
+    partial["items"].pop()
+    denied(lambda:reports.import_report(plan,partial,cleanup_verified=True))
+    first=reports.import_report(plan,report,cleanup_verified=True)
+    assert first==reports.import_report(plan,report,cleanup_verified=True)
+    changed=deepcopy(report)
+    changed["items"][1]["outcome"]="matched"
+    changed["counts"]={"matched":2}
+    changed["all_matched"]=True
+    denied(lambda:reports.import_report(plan,changed,cleanup_verified=True))
+    # No completed evidence for the cancelled concurrency control.
+    with store.connect() as conn:
+        assert conn.execute("SELECT count(*) AS n FROM target_json_reports").fetchone()["n"]==1
+    print("Controlled TLS JSON report persisted:",first["report_sha256"])
+
+
 def main():
     args=sys.argv[1:]
     if args==["upstream"]:
@@ -285,6 +311,8 @@ def main():
         publish_terminal(TERMINAL_PATH,"completed")
     elif len(args)==2 and args[0]=="verify":
         verify(args[1])
+    elif len(args)==2 and args[0]=="persist":
+        persist(args[1])
     else:
         raise SystemExit("Invalid disposable JSON role")
 

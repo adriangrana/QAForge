@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)]
-    [ValidateSet('Fingerprint','Regression','Navigation','Isolation','Observation','Cyclic','Resources','FormPolicy','Exports','Backup','Dashboard','Environments','TargetPolicy','UIProbe','Targets','TargetReadiness','GatewayBridge','TargetPipeline','TargetEgress','TargetFirewall','TargetConnector','TargetTopology','TargetReports','TargetReportUI','TargetLaunch','TargetProvision','TargetLifecycle','TargetLifecycleBatch','TestLibrary','TestSuites','TestRegressions','ApiStatusContracts','ApiJsonContracts','ApiJsonJobs','ApiSavedContracts','ApiScalarAssertions','ApiTlsTransport','ApiJsonLaunch')]
+    [ValidateSet('Fingerprint','Regression','Navigation','Isolation','Observation','Cyclic','Resources','FormPolicy','Exports','Backup','Dashboard','Environments','TargetPolicy','UIProbe','Targets','TargetReadiness','GatewayBridge','TargetPipeline','TargetEgress','TargetFirewall','TargetConnector','TargetTopology','TargetReports','TargetReportUI','TargetLaunch','TargetProvision','TargetLifecycle','TargetLifecycleBatch','TestLibrary','TestSuites','TestRegressions','ApiStatusContracts','ApiJsonContracts','ApiJsonJobs','ApiSavedContracts','ApiScalarAssertions','ApiTlsTransport','ApiJsonLaunch','ApiTlsReports')]
     [string]$Suite,
     [ValidateRange(1024,65535)][int]$Port = 18082,
     [switch]$ColdBuild
@@ -46,10 +46,10 @@ try {
         $validationEvidence = New-QAForgeValidationEvidence -Suite $Suite -ColdBuild ([bool]$ColdBuild)
         $buildFlags = @('--platform','linux/amd64')
         if ($ColdBuild) { $buildFlags += '--no-cache' }
-        $target = if ($Suite -eq 'Exports') { 'export-tests' } elseif ($Suite -in @('TargetFirewall','TargetTopology','TargetReports','TargetReportUI','TargetProvision','TargetLifecycle','TargetLifecycleBatch','ApiStatusContracts','ApiJsonLaunch')) { 'firewall-tests' } else { 'runtime' }
+        $target = if ($Suite -eq 'Exports') { 'export-tests' } elseif ($Suite -in @('TargetFirewall','TargetTopology','TargetReports','TargetReportUI','TargetProvision','TargetLifecycle','TargetLifecycleBatch','ApiStatusContracts','ApiJsonLaunch','ApiTlsReports')) { 'firewall-tests' } else { 'runtime' }
         Docker build @buildFlags -f infra/Dockerfile.m0 --target $target -t $workerImage .
         $imageBuilt = $true
-        if ($Suite -notin @('Backup','Dashboard','Environments','Targets','TargetReadiness','TargetPipeline','TargetTopology','TargetReports','TargetReportUI','TargetLaunch','TargetProvision','TargetLifecycle','TargetLifecycleBatch','TestLibrary','TestSuites','TestRegressions','ApiStatusContracts','ApiJsonJobs','ApiSavedContracts','ApiJsonLaunch')) {
+        if ($Suite -notin @('Backup','Dashboard','Environments','Targets','TargetReadiness','TargetPipeline','TargetTopology','TargetReports','TargetReportUI','TargetLaunch','TargetProvision','TargetLifecycle','TargetLifecycleBatch','TestLibrary','TestSuites','TestRegressions','ApiStatusContracts','ApiJsonJobs','ApiSavedContracts','ApiJsonLaunch','ApiTlsReports')) {
             $testArgs = @('-q','-rP','-p','no:cacheprovider')
             switch ($Suite) {
                 'Navigation' { $testArgs += 'backend/tests/http_browser_acceptance.py' }
@@ -101,7 +101,14 @@ try {
             $h = @{Authorization=$headers.Authorization; 'Idempotency-Key'=[guid]::NewGuid().ToString()}
             $formProject = Invoke-RestMethod -Method Post -Uri "$base/projects" -Headers $h -ContentType 'application/json' -Body '{"name":"Focused backup fixture","scope_version":"http-demo-form-v1"}' -TimeoutSec 10
             Check ($formProject.scope.version -eq 'http-demo-form-v1' -and -not $formProject.scope.external_targets) "focused fixture project uses synthetic form scope"
-            if ($Suite -eq 'ApiJsonLaunch') {
+            if ($Suite -eq 'ApiTlsReports') {
+                Docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 256m $workerImage python -m pytest -q -p no:cacheprovider backend/tests/test_target_json_report.py | Tee-Object -FilePath (Join-Path $root 'tls-json-report-unit.log')
+                Check $true "strict controlled TLS JSON observation evidence controls"
+                . ./scripts/TargetJsonTopologyAcceptance.ps1
+                Invoke-QAForgeTargetJsonTopologyAcceptance -Project $project -Root $root -WorkerImage $workerImage -ProjectId $formProject.id -PersistReport
+                . ./scripts/ApiTlsReportsAcceptance.ps1
+                Invoke-QAForgeApiTlsReportsAcceptance -Project $project -Root $root -WorkerImage $workerImage -Base $base -Headers $headers -ProjectId $formProject.id
+            } elseif ($Suite -eq 'ApiJsonLaunch') {
                 Docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 256m $workerImage python -m pytest -q -p no:cacheprovider backend/tests/test_target_json_launch.py backend/tests/test_target_json_gateway.py backend/tests/test_target_launch.py | Tee-Object -FilePath (Join-Path $root 'json-launch-unit.log')
                 Check $true "canonical JSON launch, static manifest regression and TLS component controls"
                 . ./scripts/TargetJsonTopologyAcceptance.ps1
@@ -143,7 +150,7 @@ try {
                     Check $true "actual persisted Chromium reports compared through scoped API and responsive dashboard; offline OpenAPI preview scoped and minimized"
 
                     # A genuine fixture run supplies historical row material for
-                    # the separate schema 9 -> 19 migration control.
+                    # the separate schema 9 -> 20 migration control.
                     $h = @{Authorization=$headers.Authorization; 'Idempotency-Key'=[guid]::NewGuid().ToString()}
                     $body = @{mode='defective';project_id=$formProject.id} | ConvertTo-Json -Compress
                     $job = Invoke-RestMethod -Method Post -Uri "$base/jobs" -Headers $h -ContentType 'application/json' -Body $body -TimeoutSec 10
@@ -155,18 +162,18 @@ try {
                     Docker @compose exec -T db createdb -U qaforge qaforge_migration_control
                     try {
                         Get-Content -Raw -LiteralPath 'backend/tests/m2_migration_control.py' | & docker.exe @compose exec -T api python - $jobId
-                        Check ($LASTEXITCODE -eq 0) "schema 9 through 19 migration preserves genuine history and legacy unbound report"
+                        Check ($LASTEXITCODE -eq 0) "schema 9 through 20 migration preserves genuine history and legacy unbound report"
                     } finally { Docker @compose exec -T db dropdb -U qaforge qaforge_migration_control }
                     Docker @compose stop api
                     $backup = & ./scripts/Backup-M1.ps1 -Project $project -BackupRoot (Join-Path $root 'lifecycle-backup')
                     $manifest = Get-Content -Raw -LiteralPath (Join-Path $backup.folder 'manifest.json') | ConvertFrom-Json
                     $verified = & ./scripts/Test-M1Backup.ps1 -Folder $backup.folder
                     $verified | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $backup.folder 'verification.json') -Encoding UTF8
-                    Check ($manifest.schema -eq 'qaforge-m2-backup-v11' -and @($manifest.tables).Count -eq 18 -and
+                    Check ($manifest.schema -eq 'qaforge-m2-backup-v12' -and @($manifest.tables).Count -eq 19 -and
                         ($manifest.tables | Where-Object name -eq 'target_read_sessions').rows -eq 4 -and
                         ($manifest.tables | Where-Object name -eq 'target_static_reports').rows -eq 2 -and
                         $verified.verified -and $verified.container_removed -and
-                        $verified.schema_versions -eq '1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19') "schema 19 archive restores all terminal sessions and both genuine observation reports"
+                        $verified.schema_versions -eq '1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20') "schema 20 archive restores all terminal sessions and both genuine observation reports"
                     Docker @compose up -d --wait
                     $saved = Invoke-RestMethod -Uri "$base/projects/$($formProject.id)/environments/$($formProject.id)/static-reports" -Headers $headers -TimeoutSec 10
                     Check (@($saved.items).Count -eq 2) "source static reports survive API recreation after verified backup"

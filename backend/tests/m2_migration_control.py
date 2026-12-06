@@ -1,4 +1,4 @@
-"""Trusted acceptance-only v9->v10->v11->v12->v13->v14->v15->v16->v17->v18->v19 upgrade of a disposable separate database."""
+"""Trusted acceptance-only v9->v10->v11->v12->v13->v14->v15->v16->v17->v18->v19->v20 upgrade of a disposable separate database."""
 from __future__ import annotations
 
 import os
@@ -72,7 +72,7 @@ def main():
 
     os.environ["QAFORGE_DB_NAME"] = "qaforge_migration_control"
     migrations = sorted((Path(store.__file__).parent / "migrations").glob("*.sql"))
-    assert [int(p.name[:3]) for p in migrations] == list(range(1, 20))
+    assert [int(p.name[:3]) for p in migrations] == list(range(1, 21))
     with store.connect() as conn:
         assert conn.execute("SELECT count(*) AS n FROM pg_tables WHERE schemaname='public'").fetchone()["n"] == 0
         conn.execute("CREATE TABLE qaforge_migrations (version integer PRIMARY KEY)")
@@ -206,6 +206,7 @@ def main():
         assert conn.execute("SELECT to_jsonb(r) - 'build_ref' AS row FROM fixture_suite_runs r").fetchall() == before_groups
         assert conn.execute("SELECT count(*) AS n FROM fixture_regression_baselines").fetchone()["n"] == 0
         assert conn.execute("SELECT count(*) AS n FROM fixture_api_contracts").fetchone()["n"] == 0
+        assert conn.execute("SELECT count(*) AS n FROM target_json_reports").fetchone()["n"] == 0
         if old_api_job is not None:
             assert conn.execute("SELECT to_jsonb(j) - 'api_saved_contract_id' AS row FROM fixture_jobs j WHERE id=%s AND api_saved_contract_id IS NULL", (api_source_id,)).fetchone()["row"] == old_api_job
             assert sorted(map(str,rows(conn,"fixture_job_events","job_id",api_source_id))) == sorted(map(str,old_api_events))
@@ -216,7 +217,7 @@ def main():
         assert len(envs) == 3 and len(defaults) == 2 and all(e["id"] == e["project_id"] for e in defaults)
         assert next(e for e in envs if e["id"] == existing_env)["max_requests"] == 8
         assert next(e for e in envs if e["id"] == project_id)["scope_version"] == "http-demo-form-v1"
-        assert {r["version"] for r in conn.execute("SELECT version FROM qaforge_migrations")} == set(range(1, 20))
+        assert {r["version"] for r in conn.execute("SELECT version FROM qaforge_migrations")} == set(range(1, 21))
     for table in ("fixture_jobs", "fixture_runs"):
         try:
             with store.connect() as conn:
@@ -226,7 +227,7 @@ def main():
             pass
         else:
             raise AssertionError("cross-project environment foreign key not enforced")
-    print("Schema 9 -> 10 -> 11 -> 12 -> 13 -> 14 -> 15 -> 16 -> 17 -> 18 -> 19 migration control passed")
+    print("Schema 9 -> 10 -> 11 -> 12 -> 13 -> 14 -> 15 -> 16 -> 17 -> 18 -> 19 -> 20 migration control passed")
 
 
 if __name__ == "__main__":
