@@ -23,7 +23,7 @@ Owner reported all six host-only Test-M1LocalWorkspace checks passed on Windows 
 
 ## M2.3 current increment — resource intent and recovery
 
-Manifest-bound static/JSON disposable topologies persist a write-once host resource intent before provisioning. Private manifest hash and session are checked; exact names are derived from validated profile/project, and network/volumes share role ownership labels. Cleanup reopens the intent, cross-checks name/label identities and refuses conflicting storage before deleting roles. Exact container IDs and network ID, exact local volume names only, non-force removal, verified absence and idempotent retry. JSON success and interrupted static/JSON recovery use this cleanup before verification/recovery acknowledgement; static successful/cancelled cleanup is in finally. Legacy nonmanifest fixture unchanged. No general production launcher, automatic recovery, external execution or schema changes. Trusted exclusive host, responsive Docker and intact local manifest/journal required. Owner TargetStaticRecovery PASS twice at exact 72d919c: 7 checks in 76.67s (qaforge-m1-focus-bc104e68) and 7 checks in 62.77s (qaforge-m1-focus-5c799f0b). Both retained one consumed attempt, blocked premature recovery, verified role/network/five-volume cleanup twice, kernel counters 8 accepted/3 denied and terminal expired failure. JSON regression still pending.
+Manifest-bound static/JSON disposable topologies persist a write-once host resource intent before provisioning. Private manifest hash and session are checked; exact names are derived from validated profile/project, and network/volumes share role ownership labels. Cleanup reopens the intent, cross-checks name/label identities and refuses conflicting storage before deleting roles. Exact container IDs and network ID, exact local volume names only, non-force removal, verified absence and idempotent retry. JSON success and interrupted static/JSON recovery use this cleanup before verification/recovery acknowledgement; static successful/cancelled cleanup is in finally. Legacy nonmanifest fixture unchanged. No general production launcher, automatic recovery, external execution or schema changes. Trusted exclusive host, responsive Docker and intact local manifest/journal required. Owner TargetStaticRecovery PASS twice at exact 72d919c: 7 checks in 76.67s (qaforge-m1-focus-bc104e68) and 7 checks in 62.77s (qaforge-m1-focus-5c799f0b). Both retained one consumed attempt, blocked premature recovery, verified role/network/five-volume cleanup twice, kernel counters 8 accepted/3 denied and terminal expired failure. Owner ApiJsonRecovery PASS: 9 checks in 78.7s, artifact qaforge-m1-focus-e4e94d0f; kernel counters 8 accepted/3 denied; wrong role and storage digest denied, exact resource cleanup retried, expired session failed idempotently with no refund/relaunch/report. JSON output does not print HEAD; preceding checkout was 72d919c and intervening cd88f39 documentation-only. Normal completion and cancellation regression still pending.
 
 ## Next operator action — Git Bash on Windows
 
@@ -35,14 +35,15 @@ git fetch origin
 git status --short
 git switch --detach origin/feature/m2-durable-admission
 git rev-parse HEAD
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite ApiJsonRecovery -Port 18084
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite TargetLifecycle -Port 18084
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite ApiJsonLaunch -Port 18084
 ```
 
-Static recovery passed twice; no repeat needed on this runtime revision. Next JSON gate expected nine script checks: wrong container/storage digest denial, exact four volumes/network/role cleanup twice, one-read accounting and expiry recovery. Retain controlled-resources.json and existing validation artifacts privately. Next positive/cancelled manifest lifecycle and JSON success/report regression; exact command/output/HEAD required. No restart of persistent application for these tests.
+Run sequentially, stop on failure. Both interrupted recovery gates passed; no rerun needed for documentation-only changes. Next normal manifest-bound static lifecycle and JSON launch regression; retain exact HEAD, output and artifacts. Cancellation and JSON report persistence regressions remain separate follow-ups. No restart of persistent application for these tests.
 
 ## Next development priorities
 
-1. Validate resource-intent recovery on both profiles; then success/cancellation regression. Record exact SHA and artifacts, correct failures. Remaining UX polish deferred at owner request; functional UI regressions still required for behavior changes.
+1. Resource-intent interrupted recovery passed on both profiles; validate normal completion and cancellation regression. Record exact SHA and artifacts, correct failures. Remaining UX polish deferred at owner request; functional UI regressions still required for behavior changes.
 2. Extend host lifecycle into a general trusted supervisor with exclusive ownership, crash/restart reconciliation, handling transient helper containers, partial failure and bounded Docker responsiveness. Verify live upgrade fingerprint log or record absence.
 3. Narrowly authorized read-only staging pilot only after independent egress/scope and lifecycle gates pass. No public traffic until then.
 4. M2.4: authorized test identities, secret references, authentication/reset adapters and generalized SPA exploration.

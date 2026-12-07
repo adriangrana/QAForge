@@ -190,3 +190,6 @@ Manifest-bound static/JSON disposable launches persist a bounded write-once reso
 
 
 Static recovery owner acceptance at 72d919cbd3bf4bc89f08ec8cd83fdcc04656cf31: TargetStaticRecovery 7 checks in 76.67s and repeated 7 checks in 62.77s, artifacts qaforge-m1-focus-bc104e68 and qaforge-m1-focus-5c799f0b. Both kernel counters 8 accepted/3 denied, exact resource cleanup and expiry recovery passed. Updated ApiJsonRecovery expected nine checks, pending. Do not repeat static recovery on documentation-only revisions; positive/cancelled and JSON normal completion gates remain pending.
+
+
+Owner JSON recovery acceptance: ApiJsonRecovery 9 checks in 78.7s, artifact qaforge-m1-focus-e4e94d0f, kernel counters 8 accepted/3 denied, wrong role/storage ownership refused and complete journal cleanup/expiry recovery passed. Exact HEAD not printed; previous checkout 72d919c and intervening documentation-only revision. Both interruption gates accepted as owner evidence. Next TargetLifecycle and ApiJsonLaunch focused normal completion, then cancellation and report persistence regression. No repeat of recovery gates for documentation-only changes.
