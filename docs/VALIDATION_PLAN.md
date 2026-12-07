@@ -193,3 +193,6 @@ Static recovery owner acceptance at 72d919cbd3bf4bc89f08ec8cd83fdcc04656cf31: Ta
 
 
 Owner JSON recovery acceptance: ApiJsonRecovery 9 checks in 78.7s, artifact qaforge-m1-focus-e4e94d0f, kernel counters 8 accepted/3 denied, wrong role/storage ownership refused and complete journal cleanup/expiry recovery passed. Exact HEAD not printed; previous checkout 72d919c and intervening documentation-only revision. Both interruption gates accepted as owner evidence. Next TargetLifecycle and ApiJsonLaunch focused normal completion, then cancellation and report persistence regression. No repeat of recovery gates for documentation-only changes.
+
+
+Owner normal static lifecycle acceptance: TargetLifecycle 8 checks in 55.8s, 78 pytest in 0.83s, artifact qaforge-m1-focus-ee4b831a. Two pinned authorized TLS reads, durable terminal state, firewall counters 16 accepted/3 denied, canonical manifest-bound report retry/scope/tamper checks and successful teardown. Exact tested HEAD not printed; previous confirmed runtime 72d919c with documentation-only successors. Next ApiJsonLaunch, then targeted cancellation and JSON report persistence. No full milestone claim.
