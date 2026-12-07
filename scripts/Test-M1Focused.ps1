@@ -38,6 +38,7 @@ function Docker {
 
 try {
     Write-Host "M1 focused validation: $Suite (not full milestone acceptance)"
+    Write-Host "Disposable project: $project; artifacts: $root"
     if ($Suite -eq 'Fingerprint') {
         & ./scripts/Test-M1Fingerprint.ps1
         Check $true "host fingerprint parser"
@@ -135,7 +136,9 @@ try {
                 Check ($before.Count -eq 1 -and ($before -join '') -ceq ($after -join '')) "offline contract checks do not change durable admission ledger"
             } elseif ($Suite -in @('TargetProvision','TargetLifecycle','TargetLifecycleBatch')) {
                 if ($Suite -in @('TargetLifecycle','TargetLifecycleBatch')) {
-                    Docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 256m $workerImage python -m pytest -q -p no:cacheprovider backend/tests/test_target_lifecycle.py backend/tests/test_target_static_gateway.py backend/tests/test_target_comparison.py backend/tests/test_openapi_preview.py | Tee-Object -FilePath (Join-Path $root 'target-lifecycle-unit.log')
+                    $lifecycleTests = @('backend/tests/test_target_lifecycle.py','backend/tests/test_target_static_gateway.py','backend/tests/test_target_comparison.py','backend/tests/test_openapi_preview.py')
+                    if ($Suite -eq 'TargetLifecycleBatch') { $lifecycleTests += 'backend/tests/test_target_runtime.py' }
+                    Docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 256m $workerImage python -m pytest -q -p no:cacheprovider @lifecycleTests | Tee-Object -FilePath (Join-Path $root 'target-lifecycle-unit.log')
                     Check $true "trusted write-once terminal decisions, socket lifecycle and supervisor accounting"
                 } else {
                     Docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 256m $workerImage python -m pytest -q -p no:cacheprovider backend/tests/test_target_runtime.py | Tee-Object -FilePath (Join-Path $root 'manifest-runtime-unit.log')

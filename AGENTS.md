@@ -10,7 +10,7 @@ Build an autonomous QA robot for authorized web applications. Runtime must be in
 2. Read docs/IMPLEMENTATION_PLAN.md, docs/ARCHITECTURE.md, docs/REQUIREMENTS.md, docs/SECURITY.md and docs/VALIDATION_PLAN.md as relevant.
 3. Inspect current files and git status before editing. Preserve existing work and license. Do not repeat a full audit at every checkpoint.
 4. Deliver the smallest end-to-end slice of the current milestone. Implement, run, observe, test and correct. Do not merely produce plans or mock interfaces.
-5. Run focused regressions and full relevant suites; record exact commands, failures and limitations. Update PROGRESS.md and the current README status at each functional checkpoint; update the relevant architecture, requirements, security, roadmap and validation docs when contracts or gates change. Preserve historical evidence and distinguish implemented, executed and accepted. Create a local commit, stop at the agreed acceptance gate and provide a concise handoff.
+5. Run focused regressions and full relevant suites; group operator validation into a single milestone batch where practical, rather than requesting separate intermediate runs. Record exact commands, failures and limitations. Update PROGRESS.md and the current README status at each functional checkpoint; update the relevant architecture, requirements, security, roadmap and validation docs when contracts or gates change. Preserve historical evidence and distinguish implemented, executed and accepted. Create a local commit, stop at the agreed acceptance gate and provide a concise handoff.
 6. Do not push, publish, open external issues, deploy publicly or mutate remote services unless explicitly authorized.
 
 ## Mandatory documentation and continuity

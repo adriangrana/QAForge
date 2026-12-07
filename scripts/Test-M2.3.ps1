@@ -3,7 +3,8 @@
 [CmdletBinding()]
 param(
     [ValidateRange(1024,65535)][int]$Port=18084,
-    [switch]$ColdBuild
+    [switch]$ColdBuild,
+    [ValidateRange(60,14400)][int]$StageTimeoutSeconds=1800
 )
 $ErrorActionPreference = 'Stop'
 if ($Port -eq 18080) { throw 'Use a disposable validation port, never the persistent dashboard port' }
@@ -13,12 +14,12 @@ try {
     . ./scripts/ValidationEvidence.ps1
     $source = Get-QAForgeSourceIdentity
     if ($source.dirty) { throw 'M2.3 batch requires a clean working tree' }
-    $suites = @('TargetHostRecovery','TargetReadiness','GatewayBridge','TargetPipeline','TargetEgress','TargetFirewall','TargetConnector','TargetLaunch','TargetLifecycleBatch','ApiJsonRecovery','ApiJsonLaunch','ApiTlsReports')
+    $suites = @('TargetHostRecovery','TargetReadiness','GatewayBridge','TargetPipeline','TargetEgress','TargetFirewall','TargetConnector','TargetLaunch','TargetReports','TargetReportUI','TargetLifecycleBatch','ApiJsonRecovery','ApiJsonLaunch','ApiTlsReports')
     $root = Join-Path $repo ('artifacts/m2-3-acceptance-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $root -ErrorAction Stop | Out-Null
     $summaryPath = Join-Path $root 'summary.json'
     $stages = @($suites | ForEach-Object { [ordered]@{suite=$_;status='not_run'} })
-    $summary = [ordered]@{schema='qaforge-m2-3-controlled-acceptance-v1';commit=$source.commit;source=$source;started_at_utc=[DateTime]::UtcNow.ToString('o');port=$Port;cold_build=[bool]$ColdBuild;status='running';external_pilot='not_run_requires_authorization_and_production_gates';stages=$stages}
+    $summary = [ordered]@{schema='qaforge-m2-3-controlled-acceptance-v1';commit=$source.commit;source=$source;started_at_utc=[DateTime]::UtcNow.ToString('o');port=$Port;cold_build=[bool]$ColdBuild;stage_timeout_seconds=$StageTimeoutSeconds;status='running';external_pilot='not_run_requires_authorization_and_production_gates';stages=$stages}
     function Save-Summary {
         $summary | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $summaryPath -Encoding UTF8
     }
@@ -46,8 +47,18 @@ try {
             $command += '; exit 0 } catch { Write-Error -ErrorAction Continue $_; exit 1 }'
             $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
             $child = Start-Process -FilePath powershell.exe -ArgumentList @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-EncodedCommand',$encoded) -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
-            # Poll, do not claim a running stage passed. Child owns its teardown.
-            while (-not $child.WaitForExit(2000)) { }
+            # Bound the host-side stage. If the child is killed on timeout,
+            # Docker work may remain; fail closed and retain the evidence.
+            $stage.process_id = $child.Id
+            Save-Summary
+            $stageClock = [Diagnostics.Stopwatch]::StartNew()
+            while (-not $child.WaitForExit(2000)) {
+                if ($stageClock.Elapsed.TotalSeconds -ge $StageTimeoutSeconds) {
+                    Stop-Process -Id $child.Id -Force -ErrorAction Stop
+                    $null = $child.WaitForExit(10000)
+                    throw "Stage $name exceeded watchdog; child stopped, Docker cleanup unverified. Inspect logs and retained journal before any retry."
+                }
+            }
             $stage.exit_code = $child.ExitCode
             if (Test-Path -LiteralPath $stdout) { Get-Content -LiteralPath $stdout -Tail 8 | ForEach-Object { Write-Host $_ } }
             if ($child.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $resultPath)) { throw "Stage $name failed or omitted post-teardown evidence" }
