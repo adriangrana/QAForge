@@ -17,6 +17,7 @@ foreach ($name in $names) { $previous[$name] = [Environment]::GetEnvironmentVari
 $mutex = New-QAForgeDispatcherMutex $project
 $owned = $false
 $started = $false
+$upgradeProof = $null
 Push-Location $repo
 try {
     try { $owned = $mutex.WaitOne(0) }
@@ -56,7 +57,7 @@ try {
         $dbSchema = Get-QAForgeDatabaseSchemaVersion $db
         if ($dbSchema -gt $codeSchema) { throw 'Database newer than checkout; downgrade refused' }
         if ($dbSchema -lt $codeSchema) {
-            Assert-QAForgeLocalUpgrade $db $VerifiedBackupFolder $dbSchema $codeSchema
+            $upgradeProof = Assert-QAForgeLocalUpgrade $db $VerifiedBackupFolder $dbSchema $codeSchema
         }
     }
     Invoke-QAForgeDocker build -f infra/Dockerfile.m0 -t qaforge-m0 . | Out-Host
@@ -67,6 +68,18 @@ try {
         & docker.exe @compose logs --tail 100 api | Out-Host
         throw 'Local API failed to start; inspect the startup traceback above'
     }
+    if ($null -ne $upgradeProof) {
+        $db = ((Invoke-QAForgeDocker @compose ps --status running -q db) -join '').Trim()
+        $actual = @(Get-QAForgeDatabaseFingerprint $db $codeSchema)
+        if ((Get-QAForgeFingerprintJson $actual $codeSchema) -cne (Get-QAForgeFingerprintJson $upgradeProof.upgraded_tables $codeSchema)) {
+            throw 'Live upgraded database differs from rehearsal; stop and inspect before dispatch'
+        }
+        Write-Host 'PASS: actual upgraded database matches rehearsal fingerprints'
+    }
+    # The worker acquires the same mutex for each dispatch; do not retain
+    # startup ownership across the foreground dispatch loop.
+    $mutex.ReleaseMutex()
+    $owned = $false
     Write-Host 'QAForge dashboard: http://127.0.0.1:18080/'
     Write-Host "Operator token: $($config.api_token)"
     Write-Host 'Keep this terminal open for automatic job dispatch. Ctrl+C stops the foreground dispatcher. PostgreSQL data is retained.'

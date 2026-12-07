@@ -82,6 +82,7 @@ try {
     $versions = @($after | Where-Object name -ceq 'qaforge_migrations')[0]
     if ($versions.rows -ne 20 -or $after.Count -ne 19) { throw 'Unexpected schema-20 structure' }
     Write-Host 'PASS: all original data preserved; only documented columns and empty tables added'
+    if ((Get-QAForgeCleanCommit) -cne $commit) { throw 'Checkout changed during rehearsal' }
     $result = [ordered]@{schema='qaforge-local-upgrade-v1';archive_sha256=$backup.manifest.sha256;commit=$commit;
         from_schema=11;to_schema=20;verified=$true;original_tables=$before;upgraded_tables=$after}
 } finally {

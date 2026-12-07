@@ -43,9 +43,12 @@ function Assert-QAForgeLocalUpgrade([string]$Container,[string]$Folder,[int]$Fro
         $proof.container_removed -isnot [bool] -or -not $proof.container_removed -or
         $proof.archive_sha256 -cne $backup.manifest.sha256 -or $proof.commit -cne $commit -or
         $proof.from_schema -ne $From -or $proof.to_schema -ne $To) { throw 'Exact checkout and backup rehearsal required' }
+    if ((Get-QAForgeFingerprintJson $proof.original_tables $From) -cne (Get-QAForgeFingerprintJson $backup.manifest.tables $From)) { throw "Rehearsal original fingerprint mismatch" }
+    $null = Get-QAForgeFingerprintJson $proof.upgraded_tables $To
     $current = @(Get-QAForgeDatabaseFingerprint $Container $From)
     if ((Get-QAForgeFingerprintJson $current $From) -cne (Get-QAForgeFingerprintJson $backup.manifest.tables $From)) {
         throw 'Persistent database changed since backup; create and rehearse a new backup'
     }
     Write-Host "Verified backup and exact migration rehearsal: schema $From -> $To"
+    return $proof
 }
