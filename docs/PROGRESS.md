@@ -977,6 +977,10 @@ Start-M1 now anchors checkout/config/build/dispatch paths to the script director
 
 Next run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Upgrade.ps1 -Folder <absolute backup folder>` from the updated validation checkout. Do not update or start the persistent checkout until successful rehearsal and explicit operator approval. Next stage: guarded live upgrade using Start-M1.ps1 -VerifiedBackupFolder on the same clean commit. M2 remains incomplete; public targets disabled.
 
+## Local upgrade rehearsal readiness correction
+
+Owner local upgrade rehearsal at 72e2810 restored the actual schema-11 archive with exact fingerprints, then stopped at Windows PowerShell 5.1 NativeCommandError from the transient direct urllib readiness probe. No migration failure or successful upgrade established; original persistent volume remains outside the isolated rehearsal. Replace direct docker exec health polling with Docker-managed bounded healthcheck using a quiet fixed loopback module, proxy disabled, and inspect health state. Preserve full startup diagnostics on failure without treating Uvicorn stderr as a terminating PowerShell error. Optional image removal no longer masks an earlier error. No acceptance or fingerprint checks relaxed; repeat the full isolated rehearsal on the new exact commit. No schema change.
+
 # Handoff template (append at each functional checkpoint)
 
 - Date, local commit, milestone and status:

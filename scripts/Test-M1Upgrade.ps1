@@ -46,20 +46,33 @@ try {
     $env:QAFORGE_DB_USER = 'qaforge'
     $env:QAFORGE_DB_PASSWORD = $env:POSTGRES_PASSWORD
     $env:QAFORGE_API_TOKEN = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')
+    # Docker owns the retry loop: failed readiness probes never emit a
+    # native stderr exception in Windows PowerShell 5.1.
     $apiArgs = @('--network',"container:$db",'--cap-drop','ALL','--security-opt','no-new-privileges','--memory','512m','--pids-limit','128',
+        '--health-cmd','python -m qaforge.local_health','--health-interval','2s','--health-timeout','4s','--health-retries','20',
         '-e','QAFORGE_DB_HOST','-e','QAFORGE_DB_NAME','-e','QAFORGE_DB_USER','-e','QAFORGE_DB_PASSWORD','-e','QAFORGE_API_TOKEN')
     $api = ((Invoke-QAForgeDocker run -d --name $apiName --pull never @apiArgs $image) -join '').Trim()
     if ($api -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid rehearsal API identity' }
     $ready = $false
     $deadline = [DateTime]::UtcNow.AddSeconds(60)
     do {
-        $state = ((Invoke-QAForgeDocker inspect --format '{{.State.Running}}' $api) -join '').Trim()
-        if ($state -cne 'true') { Invoke-QAForgeDocker logs --tail 100 $api | Out-Host; throw 'Rehearsal API startup failed' }
-        $health = & docker.exe exec $api python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8000/healthz',timeout=2).status)" 2>$null
-        if ($LASTEXITCODE -eq 0 -and ($health -join '').Trim() -ceq '200') { $ready=$true; break }
+        $state = ((Invoke-QAForgeDocker inspect --format '{{.State.Status}} {{.State.Health.Status}}' $api) -join '').Trim()
+        if ($state -ceq 'running healthy') { $ready=$true; break }
+        if ($state -cnotin @('running starting','running unhealthy')) { break }
+        if ($state -ceq 'running unhealthy') { break }
         Start-Sleep -Milliseconds 500
     } while ([DateTime]::UtcNow -lt $deadline)
-    if (-not $ready) { throw 'Rehearsal API not healthy' }
+    if (-not $ready) {
+        # Uvicorn writes normal diagnostics to stderr. Do not mask the
+        # actual startup error with PowerShell's NativeCommandError.
+        $savedPreference = $ErrorActionPreference
+        try {
+            $ErrorActionPreference = 'Continue'
+            & docker.exe logs --tail 100 $api 2>&1 | Out-Host
+            & docker.exe inspect --format '{{json .State.Health}}' $api | Out-Host
+        } finally { $ErrorActionPreference = $savedPreference }
+        throw "Rehearsal API not healthy (last state: $state)"
+    }
     Write-Host 'PASS: exact candidate FastAPI startup and migrations completed'
     Invoke-QAForgeDocker stop $api | Out-Null
     $after = @(Get-QAForgeDatabaseFingerprint $db 20)
@@ -96,7 +109,13 @@ try {
             }
             if (((Invoke-QAForgeDocker ps -a --filter "name=^/$name$" --format '{{.ID}}') -join '').Trim()) { throw 'Rehearsal cleanup not verified' }
         }
-        & docker.exe image rm $image 2>$null | Out-Null
+        # Image removal is optional; do not let an absent image hide the
+        # original failure on Windows PowerShell 5.1.
+        $savedPreference = $ErrorActionPreference
+        try {
+            $ErrorActionPreference = 'Continue'
+            & docker.exe image rm $image 2>&1 | Out-Null
+        } finally { $ErrorActionPreference = $savedPreference }
     } finally {
         foreach ($key in $envNames) { [Environment]::SetEnvironmentVariable($key,$previous[$key],'Process') }
         Pop-Location
