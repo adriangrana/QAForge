@@ -21,7 +21,7 @@ from qaforge.target_egress import EgressBinding
 from qaforge.target_session import SessionDenied, SessionIntent
 from qaforge.target_runtime import PLAN_PATH, load_manifest
 from qaforge.target_lifecycle import TERMINAL_PATH, read_terminal
-from qaforge.target_roles import serve_broker, serve_connector
+from qaforge.target_roles import serve_broker, serve_connector, supervise_manifest_broker
 from qaforge.target_static_gateway import read_connector_static, supervise_session
 from target_pipeline_broker import ORIGIN, SCOPE, HOME, CATALOG, IPC_PATH
 
@@ -168,25 +168,11 @@ def broker(intent, binding, manifest=None, expected_terminal='completed'):
     from qaforge.project_policy import DEFAULT_PROJECT
     assert intent.project_id != DEFAULT_PROJECT and os.environ["QAFORGE_DB_NAME"] == "qaforge"
     if manifest is None:
-        opener = sessions.open_fresh_session
-        connections = 4
-        terminal_reason = None
+        result = supervise_session(intent, broker_worker, (intent,binding,4,None),
+                                   open_fresh=sessions.open_fresh_session, close=sessions.close)
     else:
-        if read_terminal(TERMINAL_PATH) is not None:
-            raise SessionDenied("Terminal marker must not exist before claim")
-        terminal_reason = lambda: read_terminal(TERMINAL_PATH)
-        from qaforge.m2_target_launch import claim_manifest
-        def opener(requested):
-            if requested != manifest.intent:
-                raise SessionDenied("Manifest session mismatch")
-            plan, row = claim_manifest(manifest.encode(), manifest.digest)
-            if plan != manifest:
-                raise SessionDenied("Manifest changed")
-            return row
-        # Manifest mode waits for trusted host completion, not a connection count.
-        connections = None
-    result = supervise_session(intent, broker_worker, (intent,binding,connections,manifest),
-                               open_fresh=opener, close=sessions.close, terminal_reason=terminal_reason)
+        assert manifest.intent == intent and manifest.binding == binding
+        result = supervise_manifest_broker(manifest)
     assert result is Outcome(expected_terminal), result.value
     row = sessions.open_session(intent)
     expected = 1 if expected_terminal == "cancelled" else 2

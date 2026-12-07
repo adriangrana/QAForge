@@ -52,6 +52,8 @@ try {
         Docker build @buildFlags -f infra/Dockerfile.m0 --target $target -t $workerImage .
         $imageBuilt = $true
         if ($Suite -eq 'TargetHostRecovery') {
+            . ./scripts/BoundedNativeAcceptance.ps1
+            Invoke-QAForgeBoundedNativeAcceptance
             . ./scripts/TargetHostRecoveryAcceptance.ps1
             Invoke-QAForgeHostRecoveryAcceptance -Project $project -Root $root -WorkerImage $workerImage
         } elseif ($Suite -notin @('Backup','Dashboard','Environments','Targets','TargetReadiness','TargetPipeline','TargetTopology','TargetReports','TargetReportUI','TargetLaunch','TargetProvision','TargetLifecycle','TargetLifecycleBatch','TestLibrary','TestSuites','TestRegressions','ApiStatusContracts','ApiJsonJobs','ApiSavedContracts','ApiJsonLaunch','ApiTlsReports','ApiJsonRecovery','TargetStaticRecovery')) {
