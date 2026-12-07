@@ -1,15 +1,17 @@
-# Persistent local workspace; always resolve relative paths from this script.
+# Persistent local workspace; code follows the script, data follows the original Git checkout.
 [CmdletBinding()]
-param([string]$VerifiedBackupFolder)
+param([string]$VerifiedBackupFolder, [switch]$AllowLinkedWorktree)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 . (Join-Path $PSScriptRoot 'LocalUpgradeSupport.ps1')
 . (Join-Path $PSScriptRoot 'DispatcherLock.ps1')
+. (Join-Path $PSScriptRoot 'LocalWorkspaceSupport.ps1')
 $repo = Split-Path -Parent $PSScriptRoot
+$workspace = Get-QAForgeLocalWorkspace -Checkout $repo -AllowLinkedWorktree:$AllowLinkedWorktree
 $project = 'qaforge-m1-local'
 $compose = @('compose','-f','compose.m1.yaml','-p',$project)
-$root = Join-Path $repo 'artifacts/m1-local'
-$configPath = Join-Path $root 'local-config.json'
+$root = $workspace.artifact_root
+$configPath = $workspace.config_path
 if ($VerifiedBackupFolder) { $VerifiedBackupFolder = (Get-Item -LiteralPath $VerifiedBackupFolder).FullName }
 $names = @('QAFORGE_DB_PASSWORD','QAFORGE_API_TOKEN','QAFORGE_API_PORT','PGPASSWORD')
 $previous = @{}
@@ -28,7 +30,7 @@ try {
     $volumes = @(Invoke-QAForgeDocker volume ls --format '{{.Name}}')
     $existingVolume = 'qaforge-m1-local_db-data' -cin $volumes
     if (-not (Test-Path -LiteralPath $configPath)) {
-        if ($existingVolume) { throw 'Persistent database exists but this checkout has no local-config.json; recover the original configuration' }
+        if ($existingVolume) { throw 'Persistent database exists but the original checkout has no local-config.json; recover the original configuration' }
         New-Item -ItemType Directory -Path $root -Force | Out-Null
         @{db_password=[guid]::NewGuid().ToString('N')+[guid]::NewGuid().ToString('N');
           api_token=[guid]::NewGuid().ToString('N')+[guid]::NewGuid().ToString('N')} |
@@ -51,6 +53,7 @@ try {
         throw 'PostgreSQL authentication failed; use the original repository local-config.json'
     }
     Write-Host 'PASS: PostgreSQL credentials verified'
+    Write-Host "Persistent workspace: $($workspace.primary)"
     $tableCount = ((Invoke-QAForgeDocker exec $db psql -X -qAt -U qaforge -d qaforge -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM pg_tables WHERE schemaname='public'") -join '').Trim()
     $codeSchema = Get-QAForgeCodeSchema
     if ($tableCount -cne '0') {

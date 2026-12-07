@@ -4,7 +4,7 @@
 
 QAForge is a local-first autonomous QA platform that explores web applications, observes their state, detects reproducible technical defects and preserves evidence using deterministic algorithms. It requires no AI provider, model API keys or token billing at runtime.
 
-> **Development status — M2 controlled development (2026-12-07).** ApiJsonRecovery accepted in disposable validation; schema 20 validated. Persistent local schema 11 backup restored and verified; startup authentication incident identified. Guarded local upgrade rehearsal pending. M1 formal closure and M2 completion pending; no public execution.
+> **Development status — M2 controlled development (2026-12-07).** ApiJsonRecovery accepted in disposable validation; schema 20 validated. Persistent local schema 11 backup restored and verified; startup authentication incident identified. Guarded local upgrade rehearsal passed per owner log and persistent dashboard startup confirmed by owner; final live fingerprint log not supplied. M1 formal closure and M2 completion pending; no public execution.
 
 ## Quick start
 
@@ -13,11 +13,11 @@ Reference environment: Windows, Git Bash or PowerShell, Docker Desktop with Linu
 For a new checkout:
 
 ```bash
-git clone --branch feature/m2-environments https://github.com/adriangrana/QAForge.git
+git clone --branch feature/m2-durable-admission https://github.com/adriangrana/QAForge.git
 cd QAForge
 ```
 
-For an existing checkout on the M2 development branch, use `git pull`. **Do not start this branch against an existing persistent M1 workspace until the disposable migration/backup gates pass and a verified pre-upgrade backup exists.** M1 remains separately available on feature/m1-dispatcher-recovery.
+For an existing checkout, use the reviewed candidate commit. **Do not start a different schema against an existing persistent workspace without its exact verified upgrade rehearsal.** M1 remains separately available on feature/m1-dispatcher-recovery.
 
 Start the application from Git Bash:
 
@@ -44,6 +44,8 @@ Or from PowerShell:
 Keep the launcher terminal open: it runs the trusted host dispatcher. Stop with Ctrl+C. The local database volume and generated credentials survive normal stops. The token is held only in browser memory; reconnect after refreshing.
 
 **Do not share the token or commit** `artifacts/m1-local/local-config.json`. This gitignored file holds plaintext development credentials and must be kept private with its matching database volume.
+
+Persistent startup resolves config and artifacts from the original non-bare Git checkout (the parent of the common `.git` directory), not the active linked worktree. Linked worktrees are refused by default; `-AllowLinkedWorktree` is an explicit opt-in for reviewed maintenance using the original paths, not permission to bypass schema/rehearsal checks. A separate clone is not a linked worktree and is not an independent persistent instance: the Docker project name is fixed. Keep one original checkout per Docker host. Never copy or replace a missing config to bypass authentication. Use disposable focused tests from validation worktrees.
 
 ### Expected controlled-demo results
 
