@@ -305,9 +305,6 @@ finally {
         $clock.Stop()
     }
 }
-Write-Host ("M1 focused {0}: {1} checks passed in {2} seconds. NOT full acceptance." -f $Suite,$checks,[math]::Round($clock.Elapsed.TotalSeconds,2))
-if ($Suite -ne 'Fingerprint') { Write-Host "Reports retained at $root" }
-
 # Written only after successful suite assertions and teardown. The parent batch
 # verifies the independent evidence revision and this post-teardown record.
 if ($BatchResultPath) {
@@ -325,4 +322,8 @@ if ($BatchResultPath) {
     try { $source = Get-QAForgeSourceIdentity } finally { Pop-Location }
     $record = [ordered]@{suite=$Suite;project=$project;artifact_root=$root;checks=$checks;seconds=[math]::Round($clock.Elapsed.TotalSeconds,2);cleanup_verified=$true;source=$source}
     $record | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $BatchResultPath -Encoding UTF8
+    Write-Host 'PASS: post-teardown batch record written'
 }
+
+Write-Host ("M1 focused {0}: {1} checks passed in {2} seconds. NOT full acceptance." -f $Suite,$checks,[math]::Round($clock.Elapsed.TotalSeconds,2))
+if ($Suite -ne 'Fingerprint') { Write-Host "Reports retained at $root" }

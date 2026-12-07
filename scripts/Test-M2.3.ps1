@@ -23,7 +23,12 @@ try {
     function Save-Summary {
         $summary | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $summaryPath -Encoding UTF8
     }
-    function Literal([string]$value) { return "'" + $value.Replace("'","''") + "'" }
+    # Start-Process joins ArgumentList into a native command line. Windows
+    # filesystem paths cannot contain double quotes; quote absolute file paths.
+    function Quote-StagePath([string]$value) {
+        if ($value.Contains('"') -or -not [IO.Path]::IsPathRooted($value)) { throw 'Invalid stage file path' }
+        return ('"' + $value + '"')
+    }
     Save-Summary
     Write-Host "M2.3 controlled acceptance at $($source.commit)"
     Write-Host "Evidence directory: $root"
@@ -42,11 +47,13 @@ try {
         try {
             $current = Get-QAForgeSourceIdentity
             if ($current.dirty -or $current.commit -cne $source.commit) { throw 'Source changed during M2.3 batch' }
-            $command = ('$ErrorActionPreference="Stop"; try { Set-Location -LiteralPath ' + (Literal $repo) + '; & ./scripts/Test-M1Focused.ps1 -Suite ' + (Literal $name) + ' -Port ' + $Port + ' -BatchResultPath ' + (Literal $resultPath))
-            if ($ColdBuild) { $command += ' -ColdBuild' }
-            $command += '; exit 0 } catch { Write-Error -ErrorAction Continue $_; exit 1 }'
-            $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
-            $child = Start-Process -FilePath powershell.exe -ArgumentList @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-EncodedCommand',$encoded) -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+            $entry = Join-Path $repo 'scripts/Invoke-M2AcceptanceStage.ps1'
+            $childArgs = @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',(Quote-StagePath $entry),'-Suite',$name,'-Port',([string]$Port),'-BatchResultPath',(Quote-StagePath $resultPath))
+            if ($ColdBuild) { $childArgs += '-ColdBuild' }
+            $child = Start-Process -FilePath powershell.exe -ArgumentList $childArgs -PassThru -WorkingDirectory $repo -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+            # Retain the native process handle before it exits. Windows
+            # PowerShell Start-Process may otherwise lose ExitCode after exit.
+            $null = $child.Handle
             # Bound the host-side stage. If the child is killed on timeout,
             # Docker work may remain; fail closed and retain the evidence.
             $stage.process_id = $child.Id
@@ -59,9 +66,14 @@ try {
                     throw "Stage $name exceeded watchdog; child stopped, Docker cleanup unverified. Inspect logs and retained journal before any retry."
                 }
             }
-            $stage.exit_code = $child.ExitCode
+            $child.WaitForExit()
+            $exitCode = $child.ExitCode
+            $stage.exit_code = $exitCode
+            $stage.result_present = [bool](Test-Path -LiteralPath $resultPath -PathType Leaf)
             if (Test-Path -LiteralPath $stdout) { Get-Content -LiteralPath $stdout -Tail 8 | ForEach-Object { Write-Host $_ } }
-            if ($child.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $resultPath)) { throw "Stage $name failed or omitted post-teardown evidence" }
+            if ($null -eq $exitCode) { throw "Stage $name exit code unavailable; result_present=$($stage.result_present). No acceptance." }
+            if ($exitCode -ne 0) { throw "Stage $name exited $exitCode; result_present=$($stage.result_present). See stage stderr." }
+            if (-not $stage.result_present) { throw "Stage $name exited 0 but omitted post-teardown evidence." }
             $result = Get-Content -Raw -LiteralPath $resultPath | ConvertFrom-Json
             if ($result.suite -cne $name -or $result.project -cnotmatch '^qaforge-m1-focus-[a-f0-9]{8}$' -or
                 $result.source.commit -cne $source.commit -or $result.source.dirty -or $result.cleanup_verified -ne $true -or $result.checks -lt 1) {
@@ -85,7 +97,14 @@ try {
             $stage.status = 'failed'
             $stage.error = $_.Exception.Message
             $summary.status = 'failed'
-            if (Test-Path -LiteralPath $stderr) { Get-Content -LiteralPath $stderr -Tail 20 | ForEach-Object { Write-Host $_ } }
+            # Keep raw redirected stderr private in its file. Legacy CLIXML
+            # may contain a very long line and host/user metadata.
+            if (Test-Path -LiteralPath $stderr) {
+                Write-Host "Stage stderr: $stderr"
+                Get-Content -LiteralPath $stderr -Tail 8 | ForEach-Object {
+                    if ($_.Length -le 500 -and $_ -notmatch '^#< CLIXML|^<Objs') { Write-Host $_ }
+                }
+            }
             throw
         } finally {
             if ($child) { $child.Dispose() }
