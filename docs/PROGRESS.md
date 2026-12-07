@@ -993,6 +993,10 @@ Start-M1 separates code checkout from persistent workspace identity using Git co
 
 Test suites creation now opens on demand, supports cancel/reset and closes after acknowledged save; unresolved idempotent mutation stays locked and retryable. Test library and Regressions use common stacked fields; checkbox rows are explicitly excluded from the new vertical field layout. Test suite native acceptance extends create/cancel/reset and persistence checks, not executed here. Host-only workspace Git setup uses quiet commands for PowerShell compatibility. No schema or backend changes. Next TestSuites focused gate after API UI validation.
 
+## 2026-12-07 — Mandatory continuity documentation and validation checkout correction
+
+Maintainer requires durable documentation of all work so any contributor can resume independently of chat history, and Git Bash commands for Windows reference-host validation. Added docs/HANDOFF.md as rolling current-state entry point, strengthened AGENTS.md documentation obligations and updated README. Runtime checkpoint c701959da4744e1e3e94f350e3c1a8ad0366dc4c includes 033ced9 API UI, e2740aa workspace identity, and c701959 automation form changes. Native tests remain pending. Owner attempted Test-M1LocalWorkspace.ps1 while validation worktree was detached at bc3e267, which predates the script, and PowerShell reported missing -File. No acceptance test executed. Fetch and switch to current reviewed branch before retrying; do not change persistent installation. Prior assistant statement about a Linux Git experiment has no execution record here and is not acceptance evidence. Documentation-only checkpoint; no runtime/schema changes, merge, release or external execution.
+
 # Handoff template (append at each functional checkpoint)
 
 - Date, local commit, milestone and status:
