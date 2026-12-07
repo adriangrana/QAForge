@@ -94,6 +94,10 @@ def main():
         elif len(args) == 2 and args[0] == "check":
             check_manifest(raw, args[1])
             print("Manifest ready (preflight only; external execution disabled)")
+        elif len(args) == 2 and args[0] == "review-provisioning":
+            from .target_provisioning import provisioning_review
+            check_manifest(raw, args[1])
+            print(provisioning_review(raw, args[1]))
         elif len(args) == 3 and args[0] == "recover-expired" and args[2] == "cleanup-verified":
             plan = decode_plan(raw, args[1])
             sessions.recover_expired(plan.intent, cleanup_verified=True, expected_manifest_sha256=plan.digest)

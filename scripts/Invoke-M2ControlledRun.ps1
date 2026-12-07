@@ -4,7 +4,9 @@
 param(
     [Parameter(Mandatory=$true)][ValidateSet('static','json')][string]$Profile,
     [ValidateRange(1024,65535)][int]$Port=18084,
-    [switch]$ConfirmControlledFixture
+    [switch]$ConfirmControlledFixture,
+    [switch]$ColdBuild,
+    [string]$BatchResultPath
 )
 $ErrorActionPreference = 'Stop'
 if (-not $ConfirmControlledFixture) { throw 'Explicit controlled fixture confirmation required' }
@@ -18,9 +20,12 @@ try {
     $suite = if ($Profile -ceq 'static') { 'TargetLifecycle' } else { 'ApiTlsReports' }
     $root = Join-Path $repo ('artifacts/controlled-run-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $root -ErrorAction Stop | Out-Null
+    if ($BatchResultPath -and (-not [IO.Path]::IsPathRooted($BatchResultPath) -or (Test-Path -LiteralPath $BatchResultPath))) {
+        throw 'Batch result path must be absolute and unused'
+    }
     $resultPath = Join-Path $root 'run-result.json'
     Write-Host "Controlled $Profile fixture run at $($source.commit); no real target contacted"
-    & ./scripts/Test-M1Focused.ps1 -Suite $suite -Port $Port -BatchResultPath $resultPath
+    & ./scripts/Test-M1Focused.ps1 -Suite $suite -Port $Port -BatchResultPath $resultPath -ColdBuild:$ColdBuild
     $result = Get-Content -Raw -LiteralPath $resultPath | ConvertFrom-Json
     if ($result.suite -cne $suite -or $result.source.commit -cne $source.commit -or
         $result.source.dirty -or -not $result.cleanup_verified) { throw 'Controlled run result identity mismatch' }
@@ -40,5 +45,6 @@ try {
         evidence_sha256=(Get-FileHash -LiteralPath $evidencePath -Algorithm SHA256).Hash.ToLowerInvariant()
     }
     $summary | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $root 'summary.json') -Encoding UTF8
+    if ($BatchResultPath) { Copy-Item -LiteralPath $resultPath -Destination $BatchResultPath -ErrorAction Stop }
     Write-Host "Controlled run summary: $(Join-Path $root 'summary.json')"
 } finally { Pop-Location }

@@ -13,7 +13,12 @@ try {
     if (-not [IO.Path]::IsPathRooted($BatchResultPath) -or (Test-Path -LiteralPath $BatchResultPath)) {
         throw 'Stage result path must be absolute and unused'
     }
-    & "$PSScriptRoot/Test-M1Focused.ps1" -Suite $Suite -Port $Port -BatchResultPath $BatchResultPath -ColdBuild:$ColdBuild
+    if ($Suite -in @('TargetLifecycle','ApiTlsReports')) {
+        $profile = if ($Suite -eq 'TargetLifecycle') { 'static' } else { 'json' }
+        & "$PSScriptRoot/Invoke-M2ControlledRun.ps1" -Profile $profile -Port $Port -ConfirmControlledFixture -BatchResultPath $BatchResultPath -ColdBuild:$ColdBuild
+    } else {
+        & "$PSScriptRoot/Test-M1Focused.ps1" -Suite $Suite -Port $Port -BatchResultPath $BatchResultPath -ColdBuild:$ColdBuild
+    }
     if (-not (Test-Path -LiteralPath $BatchResultPath -PathType Leaf)) {
         throw 'Stage returned without its post-teardown record'
     }

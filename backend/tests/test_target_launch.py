@@ -83,3 +83,29 @@ def test_destination_change_changes_digest():
     assert prepare(addresses=("1.1.1.1",)).digest != prepare().digest
     with pytest.raises(ValueError):
         replace(prepare(),intent=replace(INTENT,target_id=UUID(int=99)))
+
+
+def test_provisioning_review_binds_exact_public_firewall_and_role_isolation():
+    from qaforge.target_firewall import render_public_firewall
+    from qaforge.target_provisioning import provisioning_review
+    plan = prepare()
+    review = json.loads(provisioning_review(plan.encode(), plan.digest))
+    assert review["manifest_sha256"] == plan.digest
+    assert review["session_id"] == str(INTENT.id)
+    assert review["egress_sha256"] == plan.binding.digest
+    assert review["addresses"] == list(plan.binding.addresses)
+    assert review["firewall_sha256"] == sha256(render_public_firewall(plan.binding.addresses).encode("ascii")).hexdigest()
+    assert not review["external_execution"] and not review["kernel_verified"] and not review["images_verified"]
+    assert review["authorization_is_runtime"]
+    roles = {r["role"]: r for r in review["roles"]}
+    assert {r["role"] for r in roles.values() if r["database_access"]} == {"broker"}
+    assert roles["browser"]["network"] == "none"
+    assert roles["browser"]["mounts"] == ["ipc:ro", "plan:ro"]
+    assert roles["connector"]["network"] == roles["firewall-installer"]["network"] == "holder-namespace"
+    assert roles["connector"]["capabilities"] == []
+    assert roles["firewall-installer"]["capabilities"] == ["NET_ADMIN"]
+    with pytest.raises(ValueError):
+        provisioning_review(plan.encode(), "0"*64)
+    changed = prepare(addresses=("1.1.1.1",))
+    other = json.loads(provisioning_review(changed.encode(), changed.digest))
+    assert other["firewall_sha256"] != review["firewall_sha256"]
