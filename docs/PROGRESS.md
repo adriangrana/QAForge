@@ -997,6 +997,10 @@ Test suites creation now opens on demand, supports cancel/reset and closes after
 
 Maintainer requires durable documentation of all work so any contributor can resume independently of chat history, and Git Bash commands for Windows reference-host validation. Added docs/HANDOFF.md as rolling current-state entry point, strengthened AGENTS.md documentation obligations and updated README. Runtime checkpoint c701959da4744e1e3e94f350e3c1a8ad0366dc4c includes 033ced9 API UI, e2740aa workspace identity, and c701959 automation form changes. Native tests remain pending. Owner attempted Test-M1LocalWorkspace.ps1 while validation worktree was detached at bc3e267, which predates the script, and PowerShell reported missing -File. No acceptance test executed. Fetch and switch to current reviewed branch before retrying; do not change persistent installation. Prior assistant statement about a Linux Git experiment has no execution record here and is not acceptance evidence. Documentation-only checkpoint; no runtime/schema changes, merge, release or external execution.
 
+## 2026-12-07 — Host-only workspace identity acceptance
+
+Owner supplied Windows Git Bash/PowerShell output from `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1LocalWorkspace.ps1`. Six checks passed: primary resolves to itself; linked worktree requires explicit opt-in; code and persistent identity remain distinct; both resolve identical config/artifact paths; resolution creates neither; stale linked-worktree config is ignored without fallback. Owner-reported native host-only evidence, exact tested HEAD not printed, no Docker or live database tested. Earlier missing-script incident is superseded. No runtime or schema changes; full persistent launcher and UI acceptance remain pending. Next: ApiSavedContracts then TestSuites in validation worktree, port 18084, record exact SHA and artifacts. No public target execution, merge or release.
+
 # Handoff template (append at each functional checkpoint)
 
 - Date, local commit, milestone and status:

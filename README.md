@@ -4,7 +4,7 @@
 
 QAForge is a local-first autonomous QA platform that explores web applications, observes their state, detects reproducible technical defects and preserves evidence using deterministic algorithms. It requires no AI provider, model API keys or token billing at runtime.
 
-> **Development status — M2 controlled development (2026-12-07).** Schema 20 disposable validation and isolated upgrade rehearsal passed per owner logs; persistent dashboard startup confirmed by owner, final live fingerprint log not supplied. API and automation UI consolidation plus linked-worktree identity hardening implemented at c701959; native acceptance pending. M1 formal closure and M2 completion pending; no public execution.
+> **Development status — M2 controlled development (2026-12-07).** Schema 20 disposable validation and isolated upgrade rehearsal passed per owner logs; persistent dashboard startup confirmed by owner, final live fingerprint log not supplied. API and automation UI consolidation plus linked-worktree identity hardening implemented at c701959; owner host-only workspace gate passed 6/6 on Windows, native UI and full launcher acceptance pending. M1 formal closure and M2 completion pending; no public execution.
 
 **Continuing development?** Start with [current handoff](docs/HANDOFF.md), [chronological progress](docs/PROGRESS.md) and [repository working instructions](AGENTS.md).
 

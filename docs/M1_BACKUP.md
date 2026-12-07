@@ -152,3 +152,8 @@ Reference rehearsal: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./
 ### 2026-12-07 — Persistent workspace identity
 
 The launcher now resolves the original Git checkout through the common .git directory and retains that checkout's artifacts/m1-local/config and artifact paths. The actual code, migrations and Compose build still follow the executing checkout. Linked worktrees require explicit -AllowLinkedWorktree; their private stale local-config.json is never selected. Existing-volume missing-config refusal, TCP authentication, schema checks and exact rehearsal remain unchanged. Back up from the original checkout with compatible source code; never copy credentials to a validation checkout. This does not isolate independent clones or change the fixed Docker project name. Host-only Test-M1LocalWorkspace.ps1 verifies path resolution without accessing Docker or real credentials; native PowerShell acceptance pending.
+
+
+### 2026-12-07 — Host-only identity gate passed
+
+Owner reported all six Test-M1LocalWorkspace.ps1 checks passed under Windows PowerShell from Git Bash. Exact tested HEAD not included. This validates temporary Git worktree resolution, explicit opt-in and stale config refusal without Docker or real database access. Full persistent launcher integration and final live upgrade fingerprints remain unconfirmed. No credentials, backups or volumes modified by this gate.
