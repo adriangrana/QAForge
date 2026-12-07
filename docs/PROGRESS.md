@@ -1037,6 +1037,29 @@ Maintainer explicitly requests grouping implementation and one final acceptance 
 
 Owner exact checkout 487811efbf08141b1e92192215177d5f00cc89b0, command `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M2.3.ps1 -Port 18084`. Batch artifact m2-3-acceptance-a60f2ceebd654118873d9e2f653d184b. Child TargetHostRecovery reported all 5 native checks in 21.24s, artifact qaforge-m1-focus-beba460f: exclusive supervisor, killed independent process, wrong digest refusal, exact partial orphan cleanup and retry, unrelated volume untouched. Parent stopped at stage 1 with "Stage TargetHostRecovery failed or omitted post-teardown evidence"; other 13 stages not run. Raw stderr included Docker build progress and PowerShell CLIXML information, no explicit child assertion error. Actual exit code and result-file presence not provided, so root cause not confirmed; suspected lost process handle/exit-code retrieval on Windows PowerShell. Fix: explicit -File child wrapper instead of -EncodedCommand, capture native process handle before waiting, final WaitForExit, independently record exit_code/result_present, fail on unknown or nonzero exit or missing evidence, retain result/source/cleanup validation, show focused completion only after result creation, keep unbounded CLIXML and host metadata out of console. No runtime, schema, external execution or persistent data change. Source reviewed, native retry pending; run corrected 14-stage batch once on exact clean revision. Prior five positive child checks retained as owner evidence, not aggregate acceptance.
 
+## 2026-12-07 — Consolidated controlled M2.3 acceptance PASS
+
+Owner native Windows Git Bash/PowerShell Docker Desktop output at exact 6d6d5d49222b809c6966c5a3845fa56c4a5dbfc2: PASS 14/14 controlled M2.3 stages, 120 script checks (overlap possible), zero failed stages, post-teardown record for every stage and aggregate provenance checks passed. Command: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M2.3.ps1 -Port 18084`. Batch artifact m2-3-acceptance-d3460a5dc0cd42c3a7df5a3dad2e1983/summary.json. Sum of printed stage durations 813.25s (not measured wall-clock total). Summary JSON and full pytest logs not supplied; do not infer aggregate pytest counts. Earlier runner failure superseded by successful corrected run; exact original root cause remains unconfirmed. No production release, external staging pilot, full daemon/power-loss recovery or generalized production provisioner acceptance.
+
+| Stage | Script checks | Seconds | Artifact suffix (qaforge-m1-focus-) |
+| --- | ---: | ---: | --- |
+| TargetHostRecovery | 5 | 23.15 | a9ebe02a |
+| TargetReadiness | 27 | 102.74 | e9028d6b |
+| GatewayBridge | 2 | 12.06 | 10b0bc7a |
+| TargetPipeline | 4 | 29.78 | 24132fb3 |
+| TargetEgress | 2 | 4.69 | 265ecdf1 |
+| TargetFirewall | 2 | 15.77 | bb302e2c |
+| TargetConnector | 1 | 4.56 | fd18e1be |
+| TargetLaunch | 4 | 21.92 | fbfcacad |
+| TargetReports | 7 | 63.67 | 0f8a60d3 |
+| TargetReportUI | 5 | 50.57 | fd596bb9 |
+| TargetLifecycleBatch | 30 | 247.75 | 1b05a151 |
+| ApiJsonRecovery | 9 | 92.56 | 836789eb |
+| ApiJsonLaunch | 8 | 61.33 | 5f048330 |
+| ApiTlsReports | 14 | 82.70 | a6c5ce6b |
+
+Validated native supervisor process-loss, authorization and isolated browser IPC, real PostgreSQL and TLS controlled fixtures, reviewed egress and independent kernel firewall, manifest claim/concurrency, scoped persistent static and JSON reports/UI, static completion/cancellation/recovery and schema 9–20 historical migration, schema 20 nonempty backup/restore and API recreation. No runtime or schema change in this checkpoint. Controlled acceptance accepted on owner evidence; no new native run by assistant. No immediate repeat requested; remaining production implementation and authorized staging gate stay open.
+
 # Handoff template (append at each functional checkpoint)
 
 - Date, local commit, milestone and status:
