@@ -27,3 +27,10 @@ def check_manifest(raw, expected_sha256):
 def claim_manifest(raw, expected_sha256):
     plan = decode_json_plan(raw, expected_sha256)
     return plan, sessions.open_fresh_json_launch(plan)
+
+
+def recover_manifest(raw, expected_sha256, *, cleanup_verified):
+    """Trusted recovery only; no renewal, relaunch or new admission."""
+    plan=decode_json_plan(raw,expected_sha256)
+    return sessions.recover_expired(plan.intent,cleanup_verified=cleanup_verified,
+                                    expected_manifest_sha256=plan.digest)

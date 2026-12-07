@@ -56,11 +56,11 @@ def load(digest):
     with PLAN_PATH.open("rb") as stream:
         plan=decode_json_plan(stream.read(MAX_PLAN_BYTES+1),digest)
     assert plan.paths==PATHS and plan.probe.contract==contract()
-    assert plan.intent.max_requests==2 and plan.intent.seconds==35
+    assert plan.intent.max_requests==2 and plan.intent.seconds in (20,35)
     return plan
 
 
-def prepare(project):
+def prepare(project, recovery=False):
     from qaforge import m2_targets as targets, m1_store as store, m2_target_sessions as sessions
     from qaforge import m2_target_json_launch as launch
     from qaforge.project_policy import DEFAULT_PROJECT
@@ -68,7 +68,7 @@ def prepare(project):
     def fresh():
         target=targets.create(project,project,uuid4(),ORIGIN,list(PATHS),2,1)
         targets.change(project,project,target["id"],target["policy_sha256"],approve=True)
-        intent=SessionIntent(uuid4(),project,project,target["id"],target["policy_sha256"],2,35)
+        intent=SessionIntent(uuid4(),project,project,target["id"],target["policy_sha256"],2,20 if recovery else 35)
         return launch.prepare_manifest(intent,addresses=(LOGICAL,),contract=contract(),confirmed=True)
 
     revoked=fresh()
@@ -191,7 +191,7 @@ def connector_worker(plan,actual,canary):
     print("JSON connector verified exactly two pinned TLS dials; kernel canary blocked",flush=True)
 
 
-def broker_worker(plan):
+def broker_worker(plan, recovery=False):
     from qaforge import m2_target_sessions as sessions
     from qaforge import m2_target_json_launch as launch
     from qaforge import target_session_read
@@ -216,6 +216,15 @@ def broker_worker(plan):
     def valid(intent,ordinal,url,method):
         assert intent==plan.intent
         return sessions.still_valid_json(plan,ordinal,url,method)
+    if recovery:
+        from qaforge.target_json_gateway import observe_json
+        first=observe_json(plan.probe,PATHS[0],expected_plan_sha256=plan.probe.digest,
+                           manifest_sha256=plan.digest,socket_path=IPC,deadline=time.monotonic()+10,
+                           reserve=reserve,still_valid=valid)
+        assert first["outcome"]=="matched"
+        print("JSON recovery barrier after first admitted GET",flush=True)
+        time.sleep(60)
+        raise AssertionError("Recovery broker was not interrupted")
     report=observe_contract(plan,expected_sha256=plan.digest,socket_path=IPC,
                             deadline=time.monotonic()+30,reserve=reserve,still_valid=valid)
     assert report["counts"]=={"matched":1,"value_mismatch":1}
@@ -223,7 +232,7 @@ def broker_worker(plan):
         stream.write(json.dumps(report,sort_keys=True,separators=(",",":"),ensure_ascii=True).encode("ascii"))
 
 
-def broker(plan):
+def broker(plan, recovery=False):
     from qaforge import m2_target_sessions as sessions
     from qaforge import m2_target_json_launch as launch
     def opener(intent):
@@ -231,7 +240,7 @@ def broker(plan):
         actual,row=launch.claim_manifest(plan.encode(),plan.digest)
         assert actual==plan
         return row
-    result=supervise_session(plan.intent,broker_worker,(plan,),open_fresh=opener,close=sessions.close)
+    result=supervise_session(plan.intent,broker_worker,(plan,recovery),open_fresh=opener,close=sessions.close)
     assert result is Outcome.COMPLETED,result
     row=sessions.open_session(plan.intent)
     assert row["requests_used"]==2 and row["close_reason"]=="completed" and row["launch_manifest_sha256"]==plan.digest
@@ -301,16 +310,50 @@ def persist(digest):
     print("Controlled TLS JSON report persisted:",first["report_sha256"])
 
 
+def recovery_control(digest, phase):
+    from qaforge import m2_target_json_launch as launch, m2_target_sessions as sessions, m1_store as store
+    from qaforge import m2_target_json_reports as reports
+    raw=sys.stdin.buffer.read(MAX_PLAN_BYTES+3).rstrip(b"\r\n")
+    plan=decode_json_plan(raw,digest)
+    assert plan.intent.seconds==20
+    with store.connect() as conn:
+        _,_,row=sessions._lock(conn,plan.intent)
+        assert row is not None and row["requests_used"]==1 and row["launch_manifest_sha256"]==digest
+        assert conn.execute("SELECT session_id FROM target_json_reports WHERE session_id=%s",(plan.intent.id,)).fetchone() is None
+        assert conn.execute("SELECT session_id FROM target_static_reports WHERE session_id=%s",(plan.intent.id,)).fetchone() is None
+    denied(lambda:launch.claim_manifest(raw,digest))
+    denied(lambda:launch.recover_manifest(raw,digest,cleanup_verified=False))
+    wrong=replace(plan,prepared_at=plan.prepared_at-timedelta(seconds=1),
+                  valid_until=plan.valid_until-timedelta(seconds=1))
+    denied(lambda:launch.recover_manifest(wrong.encode(),wrong.digest,cleanup_verified=True))
+    if phase=="before":
+        assert row["closed_at"] is None
+        denied(lambda:launch.recover_manifest(raw,digest,cleanup_verified=True))
+    elif phase=="after":
+        recovered=launch.recover_manifest(raw,digest,cleanup_verified=True)
+        assert recovered["requests_used"]==1 and recovered["close_reason"]=="failed"
+        assert recovered==launch.recover_manifest(raw,digest,cleanup_verified=True)
+        assert not sessions.still_valid_json(plan,1,ORIGIN+PATHS[0],"GET")
+        denied(lambda:sessions.reserve_json(plan,ORIGIN+PATHS[1],"GET"))
+        denied(lambda:sessions.close(plan.intent,"completed"))
+        denied(lambda:reports.import_report(plan,{},cleanup_verified=True))
+    else:
+        raise ValueError("Invalid recovery phase")
+    print("JSON recovery control verified:",phase)
+
+
 def main():
     args=sys.argv[1:]
     if args==["upstream"]:
         upstream()
-    elif len(args)==2 and args[0]=="prepare":
-        prepare(UUID(args[1]))
+    elif len(args)==2 and args[0] in ("prepare","prepare-recovery"):
+        prepare(UUID(args[1]),recovery=args[0]=="prepare-recovery")
     elif len(args)==2 and args[0]=="stage":
         stage(args[1])
-    elif len(args)==2 and args[0]=="broker":
-        broker(load(args[1]))
+    elif len(args)==2 and args[0] in ("broker","broker-recovery"):
+        broker(load(args[1]),recovery=args[0]=="broker-recovery")
+    elif len(args)==3 and args[0]=="recovery-control":
+        recovery_control(args[1],args[2])
     elif len(args)==4 and args[0]=="connector":
         assert run_bounded(connector_worker,(load(args[1]),args[2],args[3]),seconds=50) is Outcome.COMPLETED
     elif len(args)==2 and args[0]=="signal":

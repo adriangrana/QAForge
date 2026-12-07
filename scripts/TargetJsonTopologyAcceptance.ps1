@@ -1,9 +1,11 @@
 # Disposable JSON topology, no public launcher or external network.
 function Invoke-QAForgeTargetJsonTopologyAcceptance {
-    param([string]$Project,[string]$Root,[string]$WorkerImage,[guid]$ProjectId,[switch]$PersistReport)
+    param([string]$Project,[string]$Root,[string]$WorkerImage,[guid]$ProjectId,[switch]$PersistReport,[switch]$RecoveryRun)
     if ($Project -cnotmatch '^qaforge-m1-(test|focus)-[a-f0-9]{8}$') { throw 'JSON topology requires disposable project' }
     . ./scripts/TargetTopologyAcceptance.ps1
     . ./scripts/TargetFirewallAcceptance.ps1
+    . ./scripts/TargetRecovery.ps1
+    if ($RecoveryRun -and $PersistReport) { throw 'Recovery cannot persist a report' }
     $compose = @('compose','-f','compose.m1.yaml','-p',$Project)
     $storage = "$($Project)_storage"
     $net = "$Project-json-net"
@@ -21,9 +23,12 @@ function Invoke-QAForgeTargetJsonTopologyAcceptance {
     try {
         # The API container only executes trusted local fixture preparation and final checks.
         Docker cp $fixture "$($apiId):/home/qaforge/target_json_topology.py" | Out-Null
-        $lines = @(Docker exec $apiId python /home/qaforge/target_json_topology.py prepare ($ProjectId.ToString()))
+        $prepareRole = if ($RecoveryRun) { "prepare-recovery" } else { "prepare" }
+        $lines = @(Docker exec $apiId python /home/qaforge/target_json_topology.py $prepareRole ($ProjectId.ToString()))
         if ($lines.Count -ne 2 -or $lines[1] -cnotmatch '^[a-f0-9]{64}$') { throw 'JSON manifest preparation failed' }
         $planText = [string]$lines[0]
+        $sessionId = [guid](($planText | ConvertFrom-Json).session_id)
+        $ownership = @("--label","qaforge.json.session=$sessionId","--label","qaforge.json.manifest=$($lines[1])","--label","qaforge.json.project=$Project")
         $digest = [string]$lines[1]
         $planPath = Join-Path $Root 'controlled-json-launch.json'
         [IO.File]::WriteAllText($planPath,$planText,[Text.Encoding]::ASCII)
@@ -48,11 +53,11 @@ function Invoke-QAForgeTargetJsonTopologyAcceptance {
         if ($LASTEXITCODE -ne 0) { throw 'JSON manifest staging failed' }
         $planMount = "$($mounts.plan),readonly"
         Check $true "same verified JSON launch staged write-once and mounted readonly"
-        $server = ((Docker run -d --name "$Project-json-upstream" @common --network $net --sysctl net.ipv4.ip_unprivileged_port_start=0 --mount "$($mounts.cert),readonly" $WorkerImage python $fixture upstream) -join '').Trim()
+        $server = ((Docker run -d --name "$Project-json-upstream" @common @ownership --network $net --sysctl net.ipv4.ip_unprivileged_port_start=0 --mount "$($mounts.cert),readonly" $WorkerImage python $fixture upstream) -join '').Trim()
         if ($server -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid JSON upstream identity' }; $ids += $server
-        $canary = ((Docker run -d --name "$Project-json-canary" @common --network $net --sysctl net.ipv4.ip_unprivileged_port_start=0 $WorkerImage python $control serve) -join '').Trim()
+        $canary = ((Docker run -d --name "$Project-json-canary" @common @ownership --network $net --sysctl net.ipv4.ip_unprivileged_port_start=0 $WorkerImage python $control serve) -join '').Trim()
         if ($canary -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid JSON canary identity' }; $ids += $canary
-        $holder = ((Docker run -d --name "$Project-json-holder" @common --network $net $WorkerImage python $control hold) -join '').Trim()
+        $holder = ((Docker run -d --name "$Project-json-holder" @common @ownership --network $net $WorkerImage python $control hold) -join '').Trim()
         if ($holder -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid JSON namespace identity' }; $ids += $holder
         $upstreamIp = Wait-QAForgeFirewallFixture -Id $server -Network $net -ReadyMarker 'JSON TLS upstream ready' -Log (Join-Path $Root 'json-upstream-start.log')
         $canaryIp = Wait-QAForgeFirewallFixture -Id $canary -Network $net -ReadyMarker 'Fixture TCP and UDP listeners ready' -Log (Join-Path $Root 'json-canary-start.log')
@@ -61,7 +66,7 @@ function Invoke-QAForgeTargetJsonTopologyAcceptance {
         Docker exec $holder python backend/tests/target_split_topology.py baseline $canaryIp
         $setup = @('--rm','--network',"container:$holder",'--user','0:0','--cap-drop','ALL','--cap-add','NET_ADMIN','--security-opt','no-new-privileges','--pids-limit','32','--memory','128m','-e','PYTHONPATH=/app/backend')
         Docker run @setup $WorkerImage python $control apply $upstreamIp
-        $connector = ((Docker run -d --name "$Project-json-connector" @common --network "container:$holder" --mount $mounts.connector --mount "$($mounts.trust),readonly" --mount $planMount $WorkerImage python $fixture connector $digest $upstreamIp $canaryIp) -join '').Trim()
+        $connector = ((Docker run -d --name "$Project-json-connector" @common @ownership --network "container:$holder" --mount $mounts.connector --mount "$($mounts.trust),readonly" --mount $planMount $WorkerImage python $fixture connector $digest $upstreamIp $canaryIp) -join '').Trim()
         if ($connector -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid JSON connector identity' }; $ids += $connector
         $ready = $false
         for ($i=0; $i -lt 100; $i++) {
@@ -70,11 +75,36 @@ function Invoke-QAForgeTargetJsonTopologyAcceptance {
             Start-Sleep -Milliseconds 100
         }
         if (-not $ready) { throw 'JSON connector failed readiness' }
-        $broker = ((Docker create --name "$Project-json-broker" @common --network $storage --add-host example.com.:1.1.1.1 --mount "$($mounts.connector),readonly" --mount $planMount -e QAFORGE_DB_HOST=db -e QAFORGE_DB_NAME=qaforge -e QAFORGE_DB_USER=qaforge -e QAFORGE_DB_PASSWORD $apiImage python /tmp/target_json_topology.py broker $digest) -join '').Trim()
+        $brokerRole = if ($RecoveryRun) { "broker-recovery" } else { "broker" }
+        $broker = ((Docker create --name "$Project-json-broker" @common @ownership --network $storage --add-host example.com.:1.1.1.1 --mount "$($mounts.connector),readonly" --mount $planMount -e QAFORGE_DB_HOST=db -e QAFORGE_DB_NAME=qaforge -e QAFORGE_DB_USER=qaforge -e QAFORGE_DB_PASSWORD $apiImage python /tmp/target_json_topology.py $brokerRole $digest) -join '').Trim()
         if ($broker -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid JSON broker identity' }; $ids += $broker
         Docker cp $fixture "$($broker):/tmp/target_json_topology.py" | Out-Null
         $clock = [Diagnostics.Stopwatch]::StartNew()
         Docker start $broker | Out-Null
+        if ($RecoveryRun) {
+            $barrier = $false
+            while ($clock.Elapsed.TotalSeconds -lt 12) {
+                $logs = (Docker logs $broker) -join "`n"
+                if ($logs.Contains('JSON recovery barrier after first admitted GET')) { $barrier = $true; break }
+                Start-Sleep -Milliseconds 100
+            }
+            if (-not $barrier) { throw 'JSON recovery barrier not reached' }
+            Docker kill $broker | Out-Null
+            $planText | & docker.exe exec -i $apiId python /home/qaforge/target_json_topology.py recovery-control $digest before
+            if ($LASTEXITCODE -ne 0) { throw 'Premature JSON recovery control failed' }
+            Check $true "abrupt JSON broker loss retains one committed attempt; premature recovery denied"
+            Docker run @setup $WorkerImage python $control inspect | Tee-Object -FilePath (Join-Path $Root 'json-firewall-counters.log')
+            Remove-QAForgeOwnedSplitContainers -Project $Project -SessionId $sessionId -Digest $digest -Profile json
+            $ids = @()
+            # Repeat exact discovery/cleanup to prove idempotent absence.
+            Remove-QAForgeOwnedSplitContainers -Project $Project -SessionId $sessionId -Digest $digest -Profile json
+            Check $true "exact manifest-owned JSON roles removed without wildcard deletion"
+            Start-Sleep -Seconds 21
+            $planText | & docker.exe exec -i $apiId python /home/qaforge/target_json_topology.py recovery-control $digest after
+            if ($LASTEXITCODE -ne 0) { throw 'Expired JSON recovery control failed' }
+            Check $true "expired JSON session failed idempotently; no refund, relaunch or success report"
+            return
+        }
         Wait-QAForgeSplitExit -Id $broker -Clock $clock -Limit 37
         Docker logs $broker | Tee-Object -FilePath (Join-Path $Root 'json-broker.log')
         if (((Docker inspect --format '{{.State.Running}}' $connector) -join '').Trim() -cne 'true') { throw 'JSON connector exited before trusted completion' }
