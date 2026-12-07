@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)]
-    [ValidateSet('Fingerprint','Regression','Navigation','Isolation','Observation','Cyclic','Resources','FormPolicy','Exports','Backup','Dashboard','Environments','TargetPolicy','UIProbe','Targets','TargetReadiness','GatewayBridge','TargetPipeline','TargetEgress','TargetFirewall','TargetConnector','TargetTopology','TargetReports','TargetReportUI','TargetLaunch','TargetProvision','TargetLifecycle','TargetLifecycleBatch','TestLibrary','TestSuites','TestRegressions','ApiStatusContracts','ApiJsonContracts','ApiJsonJobs','ApiSavedContracts','ApiScalarAssertions','ApiTlsTransport','ApiJsonLaunch','ApiTlsReports','ApiJsonRecovery')]
+    [ValidateSet('Fingerprint','Regression','Navigation','Isolation','Observation','Cyclic','Resources','FormPolicy','Exports','Backup','Dashboard','Environments','TargetPolicy','UIProbe','Targets','TargetReadiness','GatewayBridge','TargetPipeline','TargetEgress','TargetFirewall','TargetConnector','TargetTopology','TargetReports','TargetReportUI','TargetLaunch','TargetProvision','TargetLifecycle','TargetLifecycleBatch','TestLibrary','TestSuites','TestRegressions','ApiStatusContracts','ApiJsonContracts','ApiJsonJobs','ApiSavedContracts','ApiScalarAssertions','ApiTlsTransport','ApiJsonLaunch','ApiTlsReports','ApiJsonRecovery','TargetStaticRecovery')]
     [string]$Suite,
     [ValidateRange(1024,65535)][int]$Port = 18082,
     [switch]$ColdBuild
@@ -46,10 +46,10 @@ try {
         $validationEvidence = New-QAForgeValidationEvidence -Suite $Suite -ColdBuild ([bool]$ColdBuild)
         $buildFlags = @('--platform','linux/amd64')
         if ($ColdBuild) { $buildFlags += '--no-cache' }
-        $target = if ($Suite -eq 'Exports') { 'export-tests' } elseif ($Suite -in @('TargetFirewall','TargetTopology','TargetReports','TargetReportUI','TargetProvision','TargetLifecycle','TargetLifecycleBatch','ApiStatusContracts','ApiJsonLaunch','ApiTlsReports','ApiJsonRecovery')) { 'firewall-tests' } else { 'runtime' }
+        $target = if ($Suite -eq 'Exports') { 'export-tests' } elseif ($Suite -in @('TargetFirewall','TargetTopology','TargetReports','TargetReportUI','TargetProvision','TargetLifecycle','TargetLifecycleBatch','ApiStatusContracts','ApiJsonLaunch','ApiTlsReports','ApiJsonRecovery','TargetStaticRecovery')) { 'firewall-tests' } else { 'runtime' }
         Docker build @buildFlags -f infra/Dockerfile.m0 --target $target -t $workerImage .
         $imageBuilt = $true
-        if ($Suite -notin @('Backup','Dashboard','Environments','Targets','TargetReadiness','TargetPipeline','TargetTopology','TargetReports','TargetReportUI','TargetLaunch','TargetProvision','TargetLifecycle','TargetLifecycleBatch','TestLibrary','TestSuites','TestRegressions','ApiStatusContracts','ApiJsonJobs','ApiSavedContracts','ApiJsonLaunch','ApiTlsReports','ApiJsonRecovery')) {
+        if ($Suite -notin @('Backup','Dashboard','Environments','Targets','TargetReadiness','TargetPipeline','TargetTopology','TargetReports','TargetReportUI','TargetLaunch','TargetProvision','TargetLifecycle','TargetLifecycleBatch','TestLibrary','TestSuites','TestRegressions','ApiStatusContracts','ApiJsonJobs','ApiSavedContracts','ApiJsonLaunch','ApiTlsReports','ApiJsonRecovery','TargetStaticRecovery')) {
             $testArgs = @('-q','-rP','-p','no:cacheprovider')
             switch ($Suite) {
                 'Navigation' { $testArgs += 'backend/tests/http_browser_acceptance.py' }
@@ -101,7 +101,10 @@ try {
             $h = @{Authorization=$headers.Authorization; 'Idempotency-Key'=[guid]::NewGuid().ToString()}
             $formProject = Invoke-RestMethod -Method Post -Uri "$base/projects" -Headers $h -ContentType 'application/json' -Body '{"name":"Focused backup fixture","scope_version":"http-demo-form-v1"}' -TimeoutSec 10
             Check ($formProject.scope.version -eq 'http-demo-form-v1' -and -not $formProject.scope.external_targets) "focused fixture project uses synthetic form scope"
-            if ($Suite -eq 'ApiJsonRecovery') {
+            if ($Suite -eq 'TargetStaticRecovery') {
+                . ./scripts/TargetTopologyAcceptance.ps1
+                Invoke-QAForgeTargetTopologyAcceptance -Project $project -Root $root -WorkerImage $workerImage -Base $base -Headers $headers -ProjectId $formProject.id -ManifestRun -RecoveryRun
+            } elseif ($Suite -eq 'ApiJsonRecovery') {
                 . ./scripts/TargetJsonTopologyAcceptance.ps1
                 Invoke-QAForgeTargetJsonTopologyAcceptance -Project $project -Root $root -WorkerImage $workerImage -ProjectId $formProject.id -RecoveryRun
             } elseif ($Suite -eq 'ApiTlsReports') {

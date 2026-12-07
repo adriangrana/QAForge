@@ -5,13 +5,13 @@ function Invoke-QAForgeTargetJsonTopologyAcceptance {
     . ./scripts/TargetTopologyAcceptance.ps1
     . ./scripts/TargetFirewallAcceptance.ps1
     . ./scripts/TargetRecovery.ps1
+    . ./scripts/TargetResourceJournal.ps1
     if ($RecoveryRun -and $PersistReport) { throw 'Recovery cannot persist a report' }
     $compose = @('compose','-f','compose.m1.yaml','-p',$Project)
     $storage = "$($Project)_storage"
     $net = "$Project-json-net"
     $ids = @()
-    $vols = @()
-    $networkCreated = $false
+    $journal = $null
     $fixture = 'backend/tests/target_json_topology.py'
     $control = 'backend/tests/target_firewall_control.py'
     $material = 'backend/tests/target_pipeline_material.py'
@@ -35,16 +35,15 @@ function Invoke-QAForgeTargetJsonTopologyAcceptance {
         if ((Get-FileHash -LiteralPath $planPath -Algorithm SHA256).Hash.ToLowerInvariant() -cne $digest) { throw 'JSON manifest hash mismatch' }
         [IO.File]::WriteAllText((Join-Path $Root 'controlled-json-launch.sha256'),$digest,[Text.Encoding]::ASCII)
         Check $true "real PostgreSQL preflight nonmutating; stale, revoked and duplicate claims denied; exactly one concurrent claim"
-        Docker network create --internal $net | Out-Null
-        $networkCreated = $true
+        $journal = New-QAForgeSplitResourceJournal -Root $Root -Project $Project -SessionId $sessionId -Digest $digest -Profile json
+        Docker network create --internal @ownership $net | Out-Null
         foreach ($network in @($net,$storage)) {
             if (((Docker network inspect --format '{{.Internal}}' $network) -join '').Trim() -cne 'true') { throw 'JSON fixture network is not internal' }
         }
         $mounts = @{}
         foreach ($name in @('connector','cert','trust','plan')) {
             $vol = "$Project-json-$name"
-            Docker volume create $vol | Out-Null
-            $vols += $vol
+            Docker volume create @ownership $vol | Out-Null
             $mounts[$name] = "type=volume,source=$vol,target=/$name,volume-nocopy"
             Docker run --rm --network none --user 0:0 --cap-drop ALL --cap-add CHOWN --security-opt no-new-privileges --mount $mounts[$name] $WorkerImage python $material init "/$name"
         }
@@ -107,11 +106,20 @@ function Invoke-QAForgeTargetJsonTopologyAcceptance {
                 if (((Docker inspect --format '{{.Id}}' $id) -join '').Trim() -cne $id) { throw 'Recovery ownership refusal modified a role' }
             }
             Check $true "mismatched ownership digest refused before any role deletion"
-            Remove-QAForgeOwnedSplitContainers -Project $Project -SessionId $sessionId -Digest $digest -Profile json
+            $storageSpec = Read-QAForgeSplitResourceJournal -Path $journal -Project $Project -SessionId $sessionId -Digest $digest -Profile json
+            $storageBefore = Get-QAForgeOwnedSplitStorage $storageSpec
+            if (-not $storageBefore.network_id -or $storageBefore.volumes.Count -ne 4) { throw 'JSON owned storage not fully registered' }
+            $wrongSpec = Get-QAForgeSplitResourceSpec -Project $Project -SessionId $sessionId -Digest $wrongDigest -Profile json
+            $storageRefused = $false
+            try { $null = Get-QAForgeOwnedSplitStorage $wrongSpec }
+            catch { if ($_.Exception.Message -cne 'Conflicting controlled storage ownership') { throw }; $storageRefused = $true }
+            if (-not $storageRefused) { throw 'Wrong JSON storage digest was accepted' }
+            Check $true "mismatched storage ownership refused"
+            Remove-QAForgeJournaledSplitResources -Path $journal -Project $Project -SessionId $sessionId -Digest $digest -Profile json
             $ids = @()
-            # Repeat exact discovery/cleanup to prove idempotent absence.
-            Remove-QAForgeOwnedSplitContainers -Project $Project -SessionId $sessionId -Digest $digest -Profile json
-            Check $true "exact manifest-owned JSON roles removed without wildcard deletion"
+            # Reopen journal and repeat exact discovery to prove idempotent absence.
+            Remove-QAForgeJournaledSplitResources -Path $journal -Project $Project -SessionId $sessionId -Digest $digest -Profile json
+            Check $true "exact manifest-owned JSON roles, network and volumes removed without wildcard deletion"
             Start-Sleep -Seconds 21
             $planText | & docker.exe exec -i $apiId python /home/qaforge/target_json_topology.py recovery-control $digest after
             if ($LASTEXITCODE -ne 0) { throw 'Expired JSON recovery control failed' }
@@ -132,13 +140,9 @@ function Invoke-QAForgeTargetJsonTopologyAcceptance {
         Docker cp "$($broker):/tmp/json-observations.json" $reportPath | Out-Null
         $report = Get-Content -Raw -LiteralPath $reportPath | ConvertFrom-Json
         # The stopped trusted broker exported only minimized assertions. Verify after all exact worker removals.
-        [array]::Reverse($ids)
-        Docker rm -f @ids | Out-Null
-        foreach ($id in $ids) {
-            if (((Docker ps -a --no-trunc --filter "id=$id" --format '{{.ID}}') -join '').Trim()) { throw 'JSON role cleanup not verified' }
-        }
+        Remove-QAForgeJournaledSplitResources -Path $journal -Project $Project -SessionId $sessionId -Digest $digest -Profile json
         $ids = @()
-        Check $true "exact JSON topology role containers removed before final verification"
+        Check $true "exact JSON topology role containers and owned storage removed before final verification"
         $envelope = @{plan=$planText;report=$report} | ConvertTo-Json -Depth 16 -Compress
         $envelope | & docker.exe exec -i $apiId python /home/qaforge/target_json_topology.py verify $digest
         if ($LASTEXITCODE -ne 0) { throw 'JSON durable verification failed' }
@@ -158,20 +162,7 @@ function Invoke-QAForgeTargetJsonTopologyAcceptance {
         throw $failure
     } finally {
         try {
-            if ($ids.Count -gt 0) {
-                [array]::Reverse($ids)
-                Docker rm -f @ids | Out-Null
-                foreach ($id in $ids) {
-                    if (((Docker ps -a --no-trunc --filter "id=$id" --format '{{.ID}}') -join '').Trim()) { throw 'JSON role cleanup not verified' }
-                }
-            }
-        } finally {
-            try {
-                if ($vols.Count -gt 0) { Docker volume rm @vols | Out-Null }
-            } finally {
-                try { if ($networkCreated) { Docker network rm $net | Out-Null } }
-                finally { Docker exec $apiId rm -f /home/qaforge/target_json_topology.py | Out-Null }
-            }
-        }
+            if ($journal) { Remove-QAForgeJournaledSplitResources -Path $journal -Project $Project -SessionId $sessionId -Digest $digest -Profile json }
+        } finally { Docker exec $apiId rm -f /home/qaforge/target_json_topology.py | Out-Null }
     }
 }

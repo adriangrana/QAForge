@@ -24,6 +24,7 @@ function Invoke-QAForgeTargetTopologyAcceptance {
     if ($abnormalRun -and (-not $ManifestRun -or $PersistReport -or $VerifyDashboard)) { throw 'Abnormal lifecycle requires isolated manifest mode without report import' }
     if ($ManifestRun -and (-not $abnormalRun -and (-not $PersistReport -or $VerifyDashboard))) { throw 'Manifest gate requires report persistence without unrelated UI/backup checks' }
     . ./scripts/TargetRecovery.ps1
+    . ./scripts/TargetResourceJournal.ps1
     . ./scripts/TargetFirewallAcceptance.ps1
     $compose = @('compose','-f','compose.m1.yaml','-p',$Project)
     $storage = "$($Project)_storage"
@@ -31,6 +32,7 @@ function Invoke-QAForgeTargetTopologyAcceptance {
     $ids = @()
     $vols = @()
     $networkCreated = $false
+    $journal = $null
     $apiId = ((Docker @compose ps --status running -q api) -join '').Trim()
     if ($apiId -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid disposable API identity' }
     $apiImage = ((Docker inspect --format '{{.Image}}' $apiId) -join '').Trim()
@@ -68,7 +70,8 @@ function Invoke-QAForgeTargetTopologyAcceptance {
         $common += $runLabels
     }
     try {
-        Docker network create --internal $net | Out-Null
+        if ($ManifestRun) { $journal = New-QAForgeSplitResourceJournal -Root $Root -Project $Project -SessionId ([guid]$identity[3]) -Digest $planDigest -Profile static }
+        Docker network create --internal @runLabels $net | Out-Null
         $networkCreated = $true
         foreach ($network in @($net,$storage)) {
             if (((Docker network inspect --format '{{.Internal}}' $network) -join '').Trim() -cne 'true') { throw 'Fixture network not internal' }
@@ -78,7 +81,7 @@ function Invoke-QAForgeTargetTopologyAcceptance {
         if ($ManifestRun) { $volumeNames += 'plan' }
         foreach ($name in $volumeNames) {
             $vol = "$Project-split-$name"
-            Docker volume create $vol | Out-Null
+            Docker volume create @runLabels $vol | Out-Null
             $vols += $vol
             $mounts[$name] = "type=volume,source=$vol,target=/$name,volume-nocopy"
             Docker run --rm --network none --user 0:0 --cap-drop ALL --cap-add CHOWN --security-opt no-new-privileges --mount $mounts[$name] $WorkerImage python $material init "/$name"
@@ -168,12 +171,16 @@ function Invoke-QAForgeTargetTopologyAcceptance {
                     if ($earlyRecovery -eq 0) { throw 'Unexpired recovery incorrectly allowed' }
                     Check $true "abrupt broker loss leaves spent attempt durable; premature recovery denied"
                     Docker run @setup $WorkerImage python $control inspect | Tee-Object -FilePath (Join-Path $Root 'recovery-firewall-counters.log')
-                    Remove-QAForgeOwnedSplitContainers -Project $Project -SessionId ([guid]$identity[3]) -Digest $planDigest
+                    $storageSpec = Read-QAForgeSplitResourceJournal -Path $journal -Project $Project -SessionId ([guid]$identity[3]) -Digest $planDigest -Profile static
+                    $storageBefore = Get-QAForgeOwnedSplitStorage $storageSpec
+                    if (-not $storageBefore.network_id -or $storageBefore.volumes.Count -ne 5) { throw 'Static owned storage not fully registered' }
+                    Remove-QAForgeJournaledSplitResources -Path $journal -Project $Project -SessionId ([guid]$identity[3]) -Digest $planDigest -Profile static
+                    Remove-QAForgeJournaledSplitResources -Path $journal -Project $Project -SessionId ([guid]$identity[3]) -Digest $planDigest -Profile static
                     foreach ($id in $ids) {
                         if (((Docker ps -a --no-trunc --filter "id=$id" --format '{{.ID}}') -join '').Trim()) { throw 'Previously registered recovery container still present' }
                     }
                     $ids = @()
-                    Check $true "interrupted session role containers discovered by exact identity and removed"
+                    Check $true "interrupted session role containers and owned storage discovered by exact identity and removed idempotently"
                     # The DB clock is authoritative; allow startup/claim offset without busy waiting.
                     $remaining = 23 - $executionClock.Elapsed.TotalSeconds
                     if ($remaining -gt 0) { Start-Sleep -Milliseconds ([int][math]::Ceiling($remaining*1000)) }
@@ -320,6 +327,9 @@ function Invoke-QAForgeTargetTopologyAcceptance {
         $ErrorActionPreference = 'Stop'
         throw $failure
     } finally {
+        if ($ManifestRun) {
+            if ($journal) { Remove-QAForgeJournaledSplitResources -Path $journal -Project $Project -SessionId ([guid]$identity[3]) -Digest $planDigest -Profile static }
+        } else {
         try {
             if ($ids.Count -gt 0) {
                 # Remove namespace users before the namespace holder.
@@ -335,6 +345,7 @@ function Invoke-QAForgeTargetTopologyAcceptance {
             } finally {
                 if ($networkCreated) { Docker network rm $net | Out-Null }
             }
+        }
         }
     }
 }
