@@ -67,7 +67,10 @@ function Invoke-QAForgeHostRecoveryAcceptance {
         catch { if ($_.Exception.Message -cne 'Controlled resource journal identity mismatch') { throw }; $denied = $true }
         $after = Get-QAForgeOwnedSplitStorage $spec
         Check ($denied -and $after.network_id -ceq $state.network_id -and $after.volumes.Count -eq 1) "wrong recovery identity cannot remove partially provisioned resources"
-        & ./scripts/Recover-M2ControlledResources.ps1 -Path $journal -Project $Project -SessionId $sessionId -Digest $digest -Profile json -ConfirmInterrupted
+        $inspection = & ./scripts/Reconcile-M2ControlledRun.ps1 -Journal $journal
+        Check ($inspection.mode -ceq 'inspect' -and -not $inspection.cleanup_verified -and $inspection.containers -eq 1 -and $inspection.volumes -eq 1 -and $inspection.network_present) "journal-only reconciliation inspection is nonmutating"
+        $reconciled = & ./scripts/Reconcile-M2ControlledRun.ps1 -Journal $journal -ConfirmInterrupted
+        Check ($reconciled.mode -ceq 'reconciled' -and $reconciled.cleanup_verified -and $reconciled.database_transition -ceq 'not_requested') "independent journal-only reconciliation verifies exact resource absence"
         & ./scripts/Recover-M2ControlledResources.ps1 -Path $journal -Project $Project -SessionId $sessionId -Digest $digest -Profile json -ConfirmInterrupted
         $remaining = Get-QAForgeOwnedSplitStorage $spec
         $remainingRoles = @((Docker ps -a --filter "label=qaforge.json.session=$sessionId" --format '{{.Names}}') | Where-Object { $_ })

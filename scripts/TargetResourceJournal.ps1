@@ -131,6 +131,8 @@ function Invoke-QAForgeJournaledSessionRecovery {
     Remove-QAForgeJournaledSplitResources -Path $Path -Project $Project -SessionId $SessionId -Digest $Digest -Profile $Profile
     $manifestPath = Join-Path (Split-Path -Parent (Get-Item -LiteralPath $Path).FullName) $spec.manifest
     Assert-QAForgeSplitManifest $spec (Split-Path -Parent $manifestPath)
-    (Get-Content -Raw -Encoding UTF8 -LiteralPath $manifestPath) | & docker.exe exec -i $api[0] python -m qaforge.controlled_recovery $Profile $Digest cleanup-verified
-    if ($LASTEXITCODE -ne 0) { throw 'Expired controlled ledger recovery denied; resource absence alone is not session recovery' }
+    . ./scripts/BoundedNative.ps1
+    $result = Invoke-QAForgeBoundedDocker -Arguments @('exec','-i',$api[0],'python','-m','qaforge.controlled_recovery',$Profile,$Digest,'cleanup-verified') -InputText (Get-Content -Raw -Encoding UTF8 -LiteralPath $manifestPath)
+    if ($result.exit_code -ne 0) { throw 'Expired controlled ledger recovery denied; resource absence alone is not session recovery' }
+    Write-QAForgeDockerOutput $result
 }

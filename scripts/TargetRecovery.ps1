@@ -11,7 +11,7 @@ function Get-QAForgeSplitRoles {
     return @($helpers + @('broker','connector','holder','canary','upstream'))
 }
 
-function Remove-QAForgeOwnedSplitContainers {
+function Get-QAForgeOwnedSplitContainers {
     param([string]$Project,[guid]$SessionId,[string]$Digest,[ValidateSet('static','json')][string]$Profile='static')
     if ($Project -cnotmatch '^qaforge-m1-(test|focus)-[a-f0-9]{8}$' -or
         $SessionId -eq [guid]::Empty -or $Digest -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid controlled recovery identity' }
@@ -47,6 +47,17 @@ function Remove-QAForgeOwnedSplitContainers {
         if ($role.Count -ne 1 -or $byRole.ContainsKey($role[0])) { throw 'Unknown or duplicate controlled role' }
         $byRole[$role[0]] = $id
     }
+    return [pscustomobject]@{roles=$roles;by_role=$byRole;ids=$owned;expected_names=$expectedNames;session_label=$sessionLabel}
+}
+
+function Remove-QAForgeOwnedSplitContainers {
+    param([string]$Project,[guid]$SessionId,[string]$Digest,[ValidateSet('static','json')][string]$Profile='static')
+    $inventory = Get-QAForgeOwnedSplitContainers -Project $Project -SessionId $SessionId -Digest $Digest -Profile $Profile
+    $roles = $inventory.roles
+    $byRole = $inventory.by_role
+    $owned = $inventory.ids
+    $expectedNames = $inventory.expected_names
+    $sessionLabel = $inventory.session_label
     foreach ($role in $roles) {
         if ($byRole.ContainsKey($role)) { Docker rm -f $byRole[$role] | Out-Null }
     }

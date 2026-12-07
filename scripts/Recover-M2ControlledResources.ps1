@@ -14,9 +14,9 @@ if (-not $ConfirmInterrupted) { throw 'Explicit interrupted topology confirmatio
 . "$PSScriptRoot/TargetHostSupervisor.ps1"
 . "$PSScriptRoot/TargetRecovery.ps1"
 . "$PSScriptRoot/TargetResourceJournal.ps1"
+. "$PSScriptRoot/BoundedNative.ps1"
 function Docker {
-    & docker.exe @args
-    if ($LASTEXITCODE -ne 0) { throw "Docker recovery command failed (exit $LASTEXITCODE)" }
+    Write-QAForgeDockerOutput (Invoke-QAForgeBoundedDocker -Arguments ([string[]]$args))
 }
 $journalPath = (Get-Item -LiteralPath $Path -ErrorAction Stop).FullName
 Push-Location -LiteralPath (Join-Path $PSScriptRoot '..')
