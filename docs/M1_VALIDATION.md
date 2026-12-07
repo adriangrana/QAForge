@@ -600,3 +600,11 @@ Owner ApiJsonLaunch PASS at exact HEAD e169143: 78 pytest in 6.17s, eight script
 New code and tests were reviewed against the repository. No new pytest, native PostgreSQL, PowerShell, Docker, backup or frontend build was executed locally: direct repository checkout/Docker are unavailable in the current environment. All results for the increment remain pending reference host acceptance; previous 78 pytest accepted only for e169143. No claim of successful schema 20 migration or report persistence yet.
 
 Next: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite ApiTlsReports -Port 18084`. Expected 14 checks / 28 pytest.
+
+### ApiTlsReports owner acceptance and next recovery gate
+
+Owner ApiTlsReports PASS at exact HEAD 5614528: 27 Python cases in 0.53s and one native UI case in 2.75s; 14 script checks in 118.88s; artifact qaforge-m1-focus-faedfe39. Real two-read isolated TLS topology and kernel counters, idempotent minimized report import, wrong/partial/changed report refusal, responsive scoped UI, genuine v19->v20 migration, exact nonempty backup-v12 fingerprint restoration and API recreation verified. Report SHA-256 2d6c0c13d651d42e100ea708dcff7ba8ad356f780857cb0087efc05df1e277a4. Focused acceptance only.
+
+Implementation and native harness reviewed against GitHub source. New Docker/PowerShell/PostgreSQL recovery gate has not been run locally; previous focused ApiTlsReports evidence applies to 5614528. Existing static recovery profile remains default but its native regression has not been rerun after the helper refactor. Do not mark recovery accepted until owner validation.
+
+Next: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite ApiJsonRecovery -Port 18084`. Expected 8 checks.

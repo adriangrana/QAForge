@@ -949,6 +949,24 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused
 
 Expected 14 script checks and 28 pytest (27 report validation cases and one native UI case). Uses one actual controlled JSON split topology, verified host cleanup, exact import retry and conflicts, read-time tamper refusal, scoped API/UI and 1440/1024/390 viewport controls, schema 19->20 with genuine historical policy/session rows, backup-v12 nonempty restore and API recreation. Schema 20 has 19 fingerprinted tables, supports prior archive schemas 9–19. No persistent installation upgrade until independent backup and explicit approval. Next: consolidate trusted host execution lifecycle and its recovery/security gates before any authorized real application pilot. M2 remains incomplete.
 
+## M2.6 ApiTlsReports accepted; controlled JSON interrupted-session recovery — 2026-12-07
+
+Owner ApiTlsReports PASS at exact HEAD 5614528: 27 Python cases in 0.53s and one native UI case in 2.75s; 14 script checks in 118.88s; artifact qaforge-m1-focus-faedfe39. Real two-read isolated TLS topology and kernel counters, idempotent minimized report import, wrong/partial/changed report refusal, responsive scoped UI, genuine v19->v20 migration, exact nonempty backup-v12 fingerprint restoration and API recreation verified. Report SHA-256 2d6c0c13d651d42e100ea708dcff7ba8ad356f780857cb0087efc05df1e277a4. Focused acceptance only.
+
+M2.6 controlled JSON interrupted-session recovery increment: JSON-specific recovery wrapper decodes the canonical manifest and delegates to the existing durable expired-session transition with exact digest and trusted cleanup acknowledgement. Shared host cleanup now supports the explicit JSON role profile, preserving static as default. The five disposable JSON containers carry session, manifest and project ownership labels; discovery cross-checks exact role names and immutable IDs, validates all labels before deleting any role, then verifies absence and allows an idempotent empty retry. The native recovery branch claims a 20-second session and pauses after the first real admitted TLS GET; host kills the broker and checks one upstream read, one durable consumed reservation, no terminal report, denial of duplicate claim, wrong manifest, missing cleanup and premature recovery. Wrong host ownership digest must refuse before deletion. After exact role cleanup and expiry, recovery marks the existing row failed, retains spent budget, and refuses relaunch, later admissions, terminal success rewrite and report import. No schema change, no new HTTP route, no automatic restart, no public target execution. This remains a disposable controlled harness, not a general launcher, a crash-safe host journal, or automatic recovery across a complete host failure. Network/volume cleanup remains the existing fixture finally path; the ownership helper validates containers only.
+
+Commits 55966a4 (recovery wrapper, shared ownership and native harness), 50acbfe (independent upstream and mismatched ownership checks).
+
+Implementation and native harness reviewed against GitHub source. New Docker/PowerShell/PostgreSQL recovery gate has not been run locally; previous focused ApiTlsReports evidence applies to 5614528. Existing static recovery profile remains default but its native regression has not been rerun after the helper refactor. Do not mark recovery accepted until owner validation.
+
+Next disposable focused gate:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite ApiJsonRecovery -Port 18084
+```
+
+Expected 8 script checks: two setup, manifest preflight and staging, abrupt loss with one read and premature recovery denial, wrong ownership refusal, exact role cleanup, and expired recovery. No new pytest invocation, schema migration, backup or Chromium. Schema 20 disposable acceptance recorded; persistent installation remains unchanged. Next: consolidate trusted host lifecycle, durable resource ownership/recovery journal and authorized real-target pilot boundary. M2 remains incomplete.
+
 # Handoff template (append at each functional checkpoint)
 
 - Date, local commit, milestone and status:

@@ -176,3 +176,9 @@ Command: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test
 New code and tests were reviewed against the repository. No new pytest, native PostgreSQL, PowerShell, Docker, backup or frontend build was executed locally: direct repository checkout/Docker are unavailable in the current environment. All results for the increment remain pending reference host acceptance; previous 78 pytest accepted only for e169143. No claim of successful schema 20 migration or report persistence yet.
 
 Command: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite ApiTlsReports -Port 18084`. Expected 14 checks / 28 pytest. No full milestone claim.
+
+### ApiJsonRecovery focused validation
+
+Implementation and native harness reviewed against GitHub source. New Docker/PowerShell/PostgreSQL recovery gate has not been run locally; previous focused ApiTlsReports evidence applies to 5614528. Existing static recovery profile remains default but its native regression has not been rerun after the helper refactor. Do not mark recovery accepted until owner validation.
+
+Command: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite ApiJsonRecovery -Port 18084`. Expected 8 checks. No full milestone claim.

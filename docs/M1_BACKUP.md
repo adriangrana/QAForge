@@ -131,3 +131,9 @@ No new migration for scalar assertions. Persistent upgrade remains unauthorized 
 ### Schema 20 development checkpoint
 
 Migration 020 introduces target_json_reports, no changes to historical session rows. Nineteen fingerprinted tables, backup-v12 / verification-v12; prior schema mappings preserved. Native schema 19->20 migration, actual report archive restore and API recreation pending. No upgrade of persistent installation approved.
+
+### Schema 20 disposable acceptance recorded
+
+Owner ApiTlsReports PASS at exact HEAD 5614528: 27 Python cases in 0.53s and one native UI case in 2.75s; 14 script checks in 118.88s; artifact qaforge-m1-focus-faedfe39. Real two-read isolated TLS topology and kernel counters, idempotent minimized report import, wrong/partial/changed report refusal, responsive scoped UI, genuine v19->v20 migration, exact nonempty backup-v12 fingerprint restoration and API recreation verified. Report SHA-256 2d6c0c13d651d42e100ea708dcff7ba8ad356f780857cb0087efc05df1e277a4. Focused acceptance only.
+
+Recovery increment has no schema changes. No persistent installation upgrade approved.
