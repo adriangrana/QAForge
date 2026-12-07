@@ -33,11 +33,41 @@ Maintainer requested completing work in milestone batches and giving one executa
 
 Owner native Windows Git Bash/PowerShell Docker Desktop output at exact 6d6d5d49222b809c6966c5a3845fa56c4a5dbfc2: PASS 14/14 controlled M2.3 stages, 120 script checks (overlap possible), zero failed stages, post-teardown record for every stage and aggregate provenance checks passed. Command: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M2.3.ps1 -Port 18084`. Batch artifact m2-3-acceptance-d3460a5dc0cd42c3a7df5a3dad2e1983/summary.json. Sum of printed stage durations 813.25s (not measured wall-clock total). Summary JSON and full pytest logs not supplied; do not infer aggregate pytest counts. Earlier runner failure superseded by successful corrected run; exact original root cause remains unconfirmed. No production release, external staging pilot, full daemon/power-loss recovery or generalized production provisioner acceptance.
 
-No immediate operator test required. Preserve local artifacts privately. No rerun for documentation-only changes. Current accepted controlled candidate is 6d6d5d49222b809c6966c5a3845fa56c4a5dbfc2; do not conflate this with production readiness. Subsequent implementation should be grouped in one block with a final batch, per maintainer preference. Keep persistent installation intact.
+The previous accepted controlled candidate remains 6d6d5d49222b809c6966c5a3845fa56c4a5dbfc2; the new candidate is not yet accepted. Keep persistent installation intact and preserve artifacts privately.
+
+## Current implementation block — native deadline, reconciliation and operator launch
+
+New controlled host-hardening candidate after the owner accepted exact 6d6d5d4 (14 stages, 120 checks). bdb4b2c adds selected-journal reconciliation: Reconcile-M2ControlledRun.ps1 is read-only by default, derives exact project/session/profile/digest from the operator-selected intact journal, validates retained manifest and independent Docker ownership labels/names under the project mutex, and requires explicit -ConfirmInterrupted before deleting exact resources; optional -RecoverExpiredSession uses existing exact Compose API and expiry-only ledger transition. It can be called from a new PowerShell process after supervisor loss; no automatic recovery, daemon restart or power-loss acceptance. c4a79fd moves manifest broker supervision (fresh exact claim, bounded spawn child, terminal accounting, no direct transport) into reusable target_roles.py and adds operator-facing Invoke-M2ControlledRun.ps1 for fixed static/JSON disposable profiles, wrapping existing actual fixture runs and recording provenance/cleanup summaries. 321bc4d routes static/JSON topology Docker commands, staging stdin, terminal controls and reconciliation through a Windows native adapter with argument quoting, asynchronous pipe capture and monotonic timeout (ordinary calls 20s, readiness probes 5s, attached run/start/wait up to 120s). Timeout kills the client only; daemon action may remain in flight and cleanup is not proved. Output limit is checked after capture, not a hard in-memory cap. Image builds/outer Compose and legacy unrelated scripts still use existing watchdogs, not universal per-call deadlines. 5777a0d adds read-only static provisioning review bound to the exact fresh manifest and public firewall rule hash, role isolation/mount/credential requirements, explicit false kernel/image verification and external execution; no provisioning or route activation. Native tests exercise review with synthetic logical address only. The consolidated script now contains 15 stages (adds TargetLifecycle; TargetLifecycle and ApiTlsReports go through the operator command), expands TargetHostRecovery with stdout/stderr/exit, ASCII stdin, quoting, timeout and journal inspection/reconciliation controls, and adds blocked-stdin watchdog control. No DB schema/API permission expansion, persistent workspace changes or public target execution.
+
+No native Windows PowerShell, Docker or PostgreSQL available to assistant; source inspected only, no test execution claimed. Production generalized provisioning/activation, actual daemon/OS/power-loss proof and independently authorized staging pilot remain open. No target permission inferred from fixture data.
+
+## Next operator action — Git Bash on Windows
+
+Run the single consolidated acceptance entry point. Inspect local status; stop if dirty. Keep persistent application running.
+
+```bash
+cd ~/Documents/Repository/QAForge-durable-validation
+git fetch origin
+git status --short
+git switch --detach origin/feature/m2-durable-admission
+git rev-parse HEAD
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M2.3.ps1 -Port 18084
+```
+
+Expected 15/15 controlled stages only; exact check counts from native execution, not assumed. The runner retains summary.json, per-stage logs and post-teardown evidence, stops on first failure. Send summary or final console output; no separate operator launch or recovery test needed. If a timeout occurs, do not assume resource absence or repeat blindly; inspect retained journal and daemon state first. No new schema migration.
+
+Standalone operator commands (not additional required tests):
+
+```bash
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Invoke-M2ControlledRun.ps1 -Profile static -Port 18084 -ConfirmControlledFixture
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Invoke-M2ControlledRun.ps1 -Profile json -Port 18084 -ConfirmControlledFixture
+```
+
+For interrupted disposable runs, select exact private journal path; default inspection is read-only. Add -ConfirmInterrupted only after confirming the prior supervisor stopped; optional -RecoverExpiredSession additionally attempts the expiry-only DB transition using the exact running disposable API. No blanket cleanup or persistent workspace mutation.
 
 ## Next development priorities
 
-1. Close remaining M2.3 implementation gaps: general production provisioner and operator-facing controlled launch, independent real-destination egress verification, bounded Docker CLI and daemon/power-loss reconciliation. Define exact safety and acceptance contracts before external enablement. No authorized staging destination has been provided. Do not treat synthetic example.com mappings as permission.
+1. Validate new controlled block with the single 15-stage gate; fix any native failure. The generalized production provisioner is not yet implemented: read-only role/firewall review and reusable broker are inputs to it, not runtime activation. Need actual independent public-egress enforcement and host/daemon/power-loss validation; no authorized staging destination supplied. Do not treat synthetic example.com mappings as permission.
 2. Run consolidated regression after substantive changes; authorized staging pilot only after explicit scope/authorization and safety gates. Keep visual polish deferred.
 3. M2.4: authorized test identities, secret references, authentication/reset adapters and generalized SPA exploration.
 4. Complete M2.5/2.6/2.7: build-aware regressions on real staging, constrained general API contracts, finding lifecycle and comparative reporting. Formal M1/M2 closure before M3.
