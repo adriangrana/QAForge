@@ -5,7 +5,7 @@ Last updated: 2026-12-07. Rolling snapshot, not historical log. At every checkpo
 ## Current checkpoint
 
 - Milestone: M2.3 controlled host lifecycle and recovery. Owner confirmed updated persistent application starts and supplied UI screenshots; remaining UX polish deferred to final phase by owner. M0 demo validated; M1 functional acceptance history (273 checks) but formal closure remains open; M2 incomplete; M3/M4 planned.
-- Development branch: feature/m2-durable-admission. Last UI runtime candidate: c701959da4744e1e3e94f350e3c1a8ad0366dc4c. New host resource journal candidate is the branch revision containing this handoff; record actual tested HEAD.
+- Development branch: feature/m2-durable-admission. Last UI runtime candidate: c701959da4744e1e3e94f350e3c1a8ad0366dc4c. Host resource journal runtime candidate: 72d919cbd3bf4bc89f08ec8cd83fdcc04656cf31 (exact owner-tested HEAD for static recovery).
 - Database schema: 20 (19 fingerprinted tables). No migrations in this UI/identity increment.
 - Original checkout: QAForge; persistent Docker project qaforge-m1-local, dashboard port 18080. Linked validation worktree: QAForge-durable-validation, focused test port 18084. Owner confirmed updated application starts; exact persistent HEAD and live fingerprint log not supplied.
 - Owner reported successful schema 11 -> 20 isolated rehearsal at bc3e267e0b61b060dbd88e4ae3233bda922378da and persistent dashboard startup after using original credentials. Final live fingerprint PASS output not supplied; do not claim independent live integrity verification. Preserve original backup, configuration and artifacts privately.
@@ -23,7 +23,7 @@ Owner reported all six host-only Test-M1LocalWorkspace checks passed on Windows 
 
 ## M2.3 current increment — resource intent and recovery
 
-Manifest-bound static/JSON disposable topologies persist a write-once host resource intent before provisioning. Private manifest hash and session are checked; exact names are derived from validated profile/project, and network/volumes share role ownership labels. Cleanup reopens the intent, cross-checks name/label identities and refuses conflicting storage before deleting roles. Exact container IDs and network ID, exact local volume names only, non-force removal, verified absence and idempotent retry. JSON success and interrupted static/JSON recovery use this cleanup before verification/recovery acknowledgement; static successful/cancelled cleanup is in finally. Legacy nonmanifest fixture unchanged. No general production launcher, automatic recovery, external execution or schema changes. Trusted exclusive host, responsive Docker and intact local manifest/journal required. Native PowerShell/Docker tests pending; no native results invented.
+Manifest-bound static/JSON disposable topologies persist a write-once host resource intent before provisioning. Private manifest hash and session are checked; exact names are derived from validated profile/project, and network/volumes share role ownership labels. Cleanup reopens the intent, cross-checks name/label identities and refuses conflicting storage before deleting roles. Exact container IDs and network ID, exact local volume names only, non-force removal, verified absence and idempotent retry. JSON success and interrupted static/JSON recovery use this cleanup before verification/recovery acknowledgement; static successful/cancelled cleanup is in finally. Legacy nonmanifest fixture unchanged. No general production launcher, automatic recovery, external execution or schema changes. Trusted exclusive host, responsive Docker and intact local manifest/journal required. Owner TargetStaticRecovery PASS twice at exact 72d919c: 7 checks in 76.67s (qaforge-m1-focus-bc104e68) and 7 checks in 62.77s (qaforge-m1-focus-5c799f0b). Both retained one consumed attempt, blocked premature recovery, verified role/network/five-volume cleanup twice, kernel counters 8 accepted/3 denied and terminal expired failure. JSON regression still pending.
 
 ## Next operator action — Git Bash on Windows
 
@@ -35,11 +35,10 @@ git fetch origin
 git status --short
 git switch --detach origin/feature/m2-durable-admission
 git rev-parse HEAD
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite TargetStaticRecovery -Port 18084
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite ApiJsonRecovery -Port 18084
 ```
 
-Run sequentially, stop on unexpected failure. Expected: static interrupted live Chromium one-read recovery, exact five volumes/network/role cleanup twice; JSON wrong container/storage digest denial, exact four volumes/network/role cleanup twice, one-read accounting and expiry recovery. Retain controlled-resources.json and existing validation artifacts privately. Next positive/cancelled manifest lifecycle and JSON success/report regression; exact command/output/HEAD required. No restart of persistent application for these tests.
+Static recovery passed twice; no repeat needed on this runtime revision. Next JSON gate expected nine script checks: wrong container/storage digest denial, exact four volumes/network/role cleanup twice, one-read accounting and expiry recovery. Retain controlled-resources.json and existing validation artifacts privately. Next positive/cancelled manifest lifecycle and JSON success/report regression; exact command/output/HEAD required. No restart of persistent application for these tests.
 
 ## Next development priorities
 
