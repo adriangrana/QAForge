@@ -192,8 +192,7 @@ function Invoke-QAForgeTargetTopologyAcceptanceCore {
                     # The DB clock is authoritative; allow startup/claim offset without busy waiting.
                     $remaining = 23 - $executionClock.Elapsed.TotalSeconds
                     if ($remaining -gt 0) { Start-Sleep -Milliseconds ([int][math]::Ceiling($remaining*1000)) }
-                    $planText | & docker.exe @compose exec -T api python -m qaforge.m2_target_launch recover-expired $planDigest cleanup-verified
-                    if ($LASTEXITCODE -ne 0) { throw 'Expired session recovery failed' }
+                    Invoke-QAForgeJournaledSessionRecovery -Path $journal -Project $Project -SessionId ([guid]$identity[3]) -Digest $planDigest -Profile static
                     Get-Content -Raw -LiteralPath 'backend/tests/target_recovery_control.py' | & docker.exe @compose exec -T api python - recovered @identity $planDigest
                     if ($LASTEXITCODE -ne 0) { throw 'Recovered session accounting verification failed' }
                     Check $true "expired interrupted session marked failed idempotently; no report or reused budget"

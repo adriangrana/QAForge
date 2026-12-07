@@ -5,7 +5,8 @@ param(
     [ValidateSet('Fingerprint','Regression','Navigation','Isolation','Observation','Cyclic','Resources','FormPolicy','Exports','Backup','Dashboard','Environments','TargetPolicy','UIProbe','Targets','TargetReadiness','GatewayBridge','TargetPipeline','TargetEgress','TargetFirewall','TargetConnector','TargetTopology','TargetReports','TargetReportUI','TargetLaunch','TargetProvision','TargetLifecycle','TargetLifecycleBatch','TestLibrary','TestSuites','TestRegressions','ApiStatusContracts','ApiJsonContracts','ApiJsonJobs','ApiSavedContracts','ApiScalarAssertions','ApiTlsTransport','ApiJsonLaunch','ApiTlsReports','ApiJsonRecovery','TargetStaticRecovery','TargetHostRecovery')]
     [string]$Suite,
     [ValidateRange(1024,65535)][int]$Port = 18082,
-    [switch]$ColdBuild
+    [switch]$ColdBuild,
+    [string]$BatchResultPath
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
@@ -303,3 +304,22 @@ finally {
 }
 Write-Host ("M1 focused {0}: {1} checks passed in {2} seconds. NOT full acceptance." -f $Suite,$checks,[math]::Round($clock.Elapsed.TotalSeconds,2))
 if ($Suite -ne 'Fingerprint') { Write-Host "Reports retained at $root" }
+
+# Written only after successful suite assertions and teardown. The parent batch
+# verifies the independent evidence revision and this post-teardown record.
+if ($BatchResultPath) {
+    $left = @()
+    foreach ($kind in @('ps','network','volume')) {
+        $names = if ($kind -eq 'ps') { @(Docker ps -a --format '{{.Names}}') }
+                 else { @(Docker $kind ls --format '{{.Name}}') }
+        $left += @($names | Where-Object { $_ -clike "$project-*" -or $_ -clike "$($project)_*" })
+    }
+    foreach ($id in $jobIds) {
+        $left += @((Docker ps -a --filter "name=^/qaforge-job-$id$" --format '{{.Names}}') | Where-Object { $_ })
+    }
+    if ($left.Count) { throw 'Disposable project resources remain after suite teardown' }
+    Push-Location -LiteralPath $repo
+    try { $source = Get-QAForgeSourceIdentity } finally { Pop-Location }
+    $record = [ordered]@{suite=$Suite;project=$project;artifact_root=$root;checks=$checks;seconds=[math]::Round($clock.Elapsed.TotalSeconds,2);cleanup_verified=$true;source=$source}
+    $record | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $BatchResultPath -Encoding UTF8
+}

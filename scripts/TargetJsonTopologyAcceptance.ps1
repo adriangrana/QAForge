@@ -129,6 +129,7 @@ function Invoke-QAForgeTargetJsonTopologyAcceptanceCore {
             Remove-QAForgeJournaledSplitResources -Path $journal -Project $Project -SessionId $sessionId -Digest $digest -Profile json
             Check $true "exact manifest-owned JSON roles, network and volumes removed without wildcard deletion"
             Start-Sleep -Seconds 21
+            Invoke-QAForgeJournaledSessionRecovery -Path $journal -Project $Project -SessionId $sessionId -Digest $digest -Profile json
             $planText | & docker.exe exec -i $apiId python /home/qaforge/target_json_topology.py recovery-control $digest after
             if ($LASTEXITCODE -ne 0) { throw 'Expired JSON recovery control failed' }
             Check $true "expired JSON session failed idempotently; no refund, relaunch or success report"

@@ -114,3 +114,23 @@ function Remove-QAForgeJournaledSplitResources {
     $remaining = Get-QAForgeOwnedSplitStorage $spec
     if ($remaining.network_id -or $remaining.volumes.Count) { throw 'Controlled storage cleanup not verified' }
 }
+
+# Called only while owning the project supervisor mutex; may be retried after
+# database expiry. Never infer a terminal DB result from Docker absence alone.
+function Invoke-QAForgeJournaledSessionRecovery {
+    param([string]$Path,[string]$Project,[guid]$SessionId,[string]$Digest,[ValidateSet('static','json')][string]$Profile)
+    $spec = Read-QAForgeSplitResourceJournal -Path $Path -Project $Project -SessionId $SessionId -Digest $Digest -Profile $Profile
+    $compose = @('compose','-f','compose.m1.yaml','-p',$Project)
+    $api = @((Docker @compose ps --status running -q api) | Where-Object { $_ })
+    if ($api.Count -ne 1 -or $api[0] -cnotmatch '^[a-f0-9]{64}$') { throw 'Exact running disposable API required for ledger recovery' }
+    $item = @(((Docker inspect $api[0]) -join "`n" | ConvertFrom-Json))[0]
+    if ($item.Id -cne $api[0] -or $item.Config.Labels.'com.docker.compose.project' -cne $Project -or
+        $item.Config.Labels.'com.docker.compose.service' -cne 'api' -or -not $item.State.Running) {
+        throw 'Conflicting disposable API recovery identity'
+    }
+    Remove-QAForgeJournaledSplitResources -Path $Path -Project $Project -SessionId $SessionId -Digest $Digest -Profile $Profile
+    $manifestPath = Join-Path (Split-Path -Parent (Get-Item -LiteralPath $Path).FullName) $spec.manifest
+    Assert-QAForgeSplitManifest $spec (Split-Path -Parent $manifestPath)
+    (Get-Content -Raw -Encoding UTF8 -LiteralPath $manifestPath) | & docker.exe exec -i $api[0] python -m qaforge.controlled_recovery $Profile $Digest cleanup-verified
+    if ($LASTEXITCODE -ne 0) { throw 'Expired controlled ledger recovery denied; resource absence alone is not session recovery' }
+}
