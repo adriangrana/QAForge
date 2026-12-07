@@ -65,6 +65,16 @@ def test_suite_workspace():
             expect(menu.get_by_role("button")).to_have_count(12)
             menu.get_by_role("button", name="Test suites", exact=True).click()
             panel = page.get_by_test_id("test-suites")
+            expect(page.get_by_label("Suite name")).to_have_count(0)
+            panel.get_by_role("button", name="+ New suite", exact=True).click()
+            page.get_by_label("Suite name").fill("Discarded suite")
+            panel.get_by_role("checkbox").first.check()
+            panel.get_by_role("button", name="Cancel", exact=True).click()
+            expect(page.get_by_label("Suite name")).to_have_count(0)
+            assert not request(suites)["suites"]
+            panel.get_by_role("button", name="+ New suite", exact=True).click()
+            expect(page.get_by_label("Suite name")).to_have_value("")
+            expect(panel.get_by_role("checkbox").first).not_to_be_checked()
             page.get_by_label("Suite name").fill("Smoke suite")
             expect(panel.get_by_role("checkbox")).to_have_count(2)
             # Select by label in stable order, not creation timestamp.
@@ -72,6 +82,7 @@ def test_suite_workspace():
                 panel.get_by_role("checkbox", name=test["label"]+" · "+test["kind"]).check()
             panel.get_by_role("button", name="Save suite", exact=True).click()
             expect(panel.get_by_role("heading", name="Smoke suite")).to_be_visible()
+            expect(page.get_by_label("Suite name")).to_have_count(0)
             suite = request(suites)["suites"][0]
             assert [m["test_id"] for m in suite["members"]] == ids
             assert request(suites,"POST",{"name":"Smoke suite","test_ids":ids},201,key=suite["id"]) == suite

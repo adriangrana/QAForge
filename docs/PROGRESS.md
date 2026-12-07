@@ -989,6 +989,10 @@ Owner confirmed the persistent dashboard starts after the schema-11 to 20 rehear
 
 Start-M1 separates code checkout from persistent workspace identity using Git common directory. Default linked-worktree refusal before Docker; explicit opt-in resolves credentials and artifacts to the original checkout, ignores stale validation config, retains prior missing-config/TCP auth/schema/rehearsal/dispatcher checks. No schema, volume, credential or backend changes. Separate independent clones still require operational discipline (fixed Compose project); direct Docker commands are outside the guard. Host-only Test-M1LocalWorkspace creates a unique temporary Git repository/worktree, covers six path and refusal assertions, touches neither real repo data nor Docker. Native Windows PowerShell test not executed here. Next: host-only identity check and disposable ApiSavedContracts/ApiJsonJobs UI gates; do not interrupt live persistent installation. No GitHub Actions, merge, release or public targets.
 
+## 2026-12-07 — Automation form consistency
+
+Test suites creation now opens on demand, supports cancel/reset and closes after acknowledged save; unresolved idempotent mutation stays locked and retryable. Test library and Regressions use common stacked fields; checkbox rows are explicitly excluded from the new vertical field layout. Test suite native acceptance extends create/cancel/reset and persistence checks, not executed here. Host-only workspace Git setup uses quiet commands for PowerShell compatibility. No schema or backend changes. Next TestSuites focused gate after API UI validation.
+
 # Handoff template (append at each functional checkpoint)
 
 - Date, local commit, milestone and status:

@@ -303,8 +303,8 @@ td p { font-size: 12px; }
 textarea { font: inherit; color: inherit; min-width: 0; width: 100%; max-width: 100%; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 6px; background: var(--surface); padding: 10px 12px; resize: vertical; }
 textarea:disabled { opacity: .58; cursor: not-allowed; }
 textarea:focus-visible { outline: 3px solid #739fed; outline-offset: 3px; }
-.form-stack > label, .field-stack { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.form-stack > label > input, .form-stack > label > select, .field-stack > select { width: 100%; }
+.form-stack > label:not(.target-confirm), .field-stack { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.form-stack > label:not(.target-confirm) > input, .form-stack > label > select, .field-stack > select, .field-stack > input { width: 100%; }
 .form-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .code-editor { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 13px; line-height: 1.55; min-height: 160px; }
 .api-workspace { min-width: 0; }
@@ -316,3 +316,16 @@ textarea:focus-visible { outline: 3px solid #739fed; outline-offset: 3px; }
 .api-workspace td { white-space: normal; }
 .api-workspace .api-empty { border: 1px dashed var(--line); border-radius: 6px; }
 @media (max-width: 700px) { .api-workspace .budget-fields { grid-template-columns: minmax(0,1fr); } .api-workspace .api-editor { padding: 12px; } }
+
+/* Consistent automation forms without overriding checkbox layout. */
+.field-stack { max-width: 680px; margin: 8px 0; font-size: 13px; font-weight: 600; }
+.field-stack > select, .budget-fields select { min-width: 0; max-width: 100%; }
+[data-testid="test-suites"] .section-head, [data-testid="test-library"] .section-head, [data-testid="regressions"] .section-head { flex-wrap: wrap; }
+[data-testid="test-suites"] .suite-editor { margin: 14px 0; padding: 16px; border: 1px solid var(--line); border-radius: 8px; background: #f7f9fc; }
+[data-testid="test-suites"] .suite-members { display: grid; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+[data-testid="test-suites"] .suite-members .target-confirm { margin: 0; padding: 8px; background: var(--surface); border-radius: 5px; }
+[data-testid="test-suites"] .suite-members .target-confirm input { margin-top: 3px; }
+[data-testid="test-suites"] .suite-members .target-confirm span { min-width: 0; }
+[data-testid="test-library"] .controls { align-items: end; }
+[data-testid="test-library"] .controls .field-stack { flex: 1 1 200px; margin: 0; }
+[data-testid="regression-detail"] .field-stack { margin-bottom: 12px; }

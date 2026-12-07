@@ -17,9 +17,9 @@ $primary = Join-Path $root 'primary checkout'
 $linked = Join-Path $root 'linked checkout'
 try {
     New-Item -ItemType Directory -Path $primary -Force | Out-Null
-    Invoke-WorkspaceTestGit -C $primary init
-    Invoke-WorkspaceTestGit -C $primary -c user.name=QAForge -c user.email=fixture@example.invalid -c commit.gpgsign=false -c ("core.hooksPath=" + $root) commit --allow-empty -m fixture
-    Invoke-WorkspaceTestGit -C $primary worktree add --detach $linked HEAD
+    Invoke-WorkspaceTestGit -C $primary init --quiet
+    Invoke-WorkspaceTestGit -C $primary -c user.name=QAForge -c user.email=fixture@example.invalid -c commit.gpgsign=false -c ("core.hooksPath=" + $root) commit --quiet --allow-empty -m fixture
+    Invoke-WorkspaceTestGit -C $primary worktree add --quiet --detach $linked HEAD
     $original = Get-QAForgeLocalWorkspace -Checkout $primary
     Assert-Workspace ($original.primary -ieq (Get-Item -LiteralPath $primary).FullName -and -not $original.linked) 'Primary checkout resolves to itself'
     $refused = $false

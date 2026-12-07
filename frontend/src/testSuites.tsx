@@ -11,6 +11,7 @@ export function TestSuites({token,projectId,environmentId,newKey,onOpenJob}:Prop
   const [data,setData]=useState<Workspace|null>(null),[tests,setTests]=useState<Saved[]>([]);
   const [name,setName]=useState(""),[ids,setIds]=useState<string[]>([]),[mode,setMode]=useState<Mode>("clean");
   const [buildRef,setBuildRef]=useState("");
+  const [creating,setCreating]=useState(false);
   const [busy,setBusy]=useState(false),[error,setError]=useState(""),[revision,setRevision]=useState(0),[pending,setPending]=useState<Pending|null>(null);
   const lock=useRef(false),mutation=useRef<AbortController|null>(null);
   const prefix="/api/v1/projects/"+encodeURIComponent(projectId)+"/environments/"+encodeURIComponent(environmentId);
@@ -47,7 +48,7 @@ export function TestSuites({token,projectId,environmentId,newKey,onOpenJob}:Prop
         }
         const item=await response.json();
         if(item.project_id!==projectId||item.environment_id!==environmentId||item.id!==intent.key)throw new Error("Unexpected operation identity");
-        if(!controller.signal.aborted){setPending(null);if(intent.path==="/test-suites"){setName("");setIds([])}setRevision(r=>r+1)}
+        if(!controller.signal.aborted){setPending(null);if(intent.path==="/test-suites"){setName("");setIds([]);setCreating(false)}setRevision(r=>r+1)}
       }catch(e){if(!controller.signal.aborted)setError(e instanceof Error?e.message:"Suite operation failed")}
       finally{if(mutation.current===controller){mutation.current=null;lock.current=false;if(!controller.signal.aborted)setBusy(false)}}
     })();
@@ -56,18 +57,18 @@ export function TestSuites({token,projectId,environmentId,newKey,onOpenJob}:Prop
   const label=(id:string)=>tests.find(t=>t.id===id)?.label??id.slice(0,8);
   const blocked=busy||pending!==null;
   return <div data-testid="test-suites">
-    <section className="panel"><div className="section-head"><h2>Create a test suite</h2><button disabled={busy} onClick={()=>setRevision(r=>r+1)}>Refresh suites</button></div>
+    <section className="panel"><div className="section-head"><h2>Test suite management</h2><div className="form-actions"><button disabled={busy} onClick={()=>setRevision(r=>r+1)}>Refresh suites</button><button className="primary" disabled={blocked||!data||data.suites.length>=20} aria-expanded={creating} onClick={()=>{setCreating(v=>!v);setName("");setIds([])}}>{creating?"Close editor":"+ New suite"}</button></div></div>
       <p className="muted">Choose up to 10 saved tests. Membership is immutable. The existing dispatcher runs each isolated fixture replay; no external execution.</p>
       {error&&<p role="alert" className="error">{error}</p>}
       {pending&&!busy&&<div className="controls"><button onClick={()=>submit(pending.path,pending.body)}>Retry pending operation</button><span className="muted">Retry uses the same request identity.</span></div>}
-      <form className="form-stack" onSubmit={event=>{event.preventDefault();submit("/test-suites",JSON.stringify({name:name.trim(),test_ids:ids}))}}>
+      {creating&&<form className="form-stack suite-editor" onSubmit={event=>{event.preventDefault();submit("/test-suites",JSON.stringify({name:name.trim(),test_ids:ids}))}}>
         <label>Suite name<input maxLength={80} value={name} disabled={blocked} onChange={event=>setName(event.target.value)}/></label>
-        {tests.map(test=><label key={test.id} className="target-confirm"><input type="checkbox" checked={ids.includes(test.id)} disabled={blocked||(!ids.includes(test.id)&&ids.length>=10)} onChange={event=>setIds(prev=>event.target.checked?[...prev,test.id]:prev.filter(id=>id!==test.id))}/>{test.label} · {test.kind}</label>)}
+        <div className="suite-members">{tests.map(test=><label key={test.id} className="target-confirm"><input type="checkbox" checked={ids.includes(test.id)} disabled={blocked||(!ids.includes(test.id)&&ids.length>=10)} onChange={event=>setIds(prev=>event.target.checked?[...prev,test.id]:prev.filter(id=>id!==test.id))}/><span>{test.label} · {test.kind}</span></label>)}</div>
         {!tests.length&&<p className="muted">Save tests in Test library first.</p>}
-        <button className="primary" disabled={blocked||!data||!name.trim()||!ids.length||data.suites.length>=20}>Save suite</button>
-      </form>
+        <div className="form-actions"><button type="button" disabled={blocked} onClick={()=>{setCreating(false);setName("");setIds([])}}>Cancel</button><button type="submit" className="primary" disabled={blocked||!data||!name.trim()||!ids.length||data.suites.length>=20}>Save suite</button></div>
+      </form>}
     </section>
-    <section className="panel"><h2>Saved suites</h2><label>Build label (optional)<input maxLength={80} value={buildRef} disabled={blocked} onChange={event=>setBuildRef(event.target.value)} placeholder="e.g. build-2026.12.06"/></label><p className="muted">Operator label only, not verified build identity. Required for regression comparison.</p><label>Suite fixture mode<select value={mode} disabled={blocked} onChange={event=>setMode(event.target.value as Mode)}><option value="clean">Clean</option><option value="defective">Defective</option></select></label>
+    <section className="panel"><h2>Saved suites</h2><label className="field-stack">Build label (optional)<input maxLength={80} value={buildRef} disabled={blocked} onChange={event=>setBuildRef(event.target.value)} placeholder="e.g. build-2026.12.06"/></label><p className="muted">Operator label only, not verified build identity. Required for regression comparison.</p><label className="field-stack">Suite fixture mode<select value={mode} disabled={blocked} onChange={event=>setMode(event.target.value as Mode)}><option value="clean">Clean</option><option value="defective">Defective</option></select></label>
       {data?.suites.map(suite=><article className="finding" key={suite.id} data-suite-id={suite.id}><h3>{suite.name}</h3><ol>{suite.members.map(m=><li key={m.test_id}>{label(m.test_id)}</li>)}</ol><button disabled={blocked||(buildRef!==""&&!/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(buildRef))} onClick={()=>submit("/test-suites/"+suite.id+"/runs",JSON.stringify({mode,build_ref:buildRef||null}))}>Run suite</button></article>)}
       {data&&!data.suites.length&&<p className="muted">No saved suites.</p>}
     </section>
