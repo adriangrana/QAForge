@@ -1072,6 +1072,30 @@ Owner run at exact 6cb974c91c3e201b1481a93607f0ac7ae04a6375, Test-M2.3.ps1 -Port
 
 First eight native stage results (checks / seconds / artifact suffix): TargetHostRecovery 13 / 37.38 / b2ce2aff; TargetReadiness 27 / 104.58 / c56ce7c5; GatewayBridge 2 / 12.04 / 64612b12; TargetPipeline 4 / 31.75 / 94ab04fa; TargetEgress 2 / 6.69 / 77bba8b0; TargetFirewall 2 / 17.52 / 9f8525a2; TargetConnector 1 / 6.19 / fb3b018e; TargetLaunch 4 / 24.10 / 542eca37. Firewall counters 9 accepted/3 denied; TargetLaunch 28 pytest passed; TargetReports 20 pytest passed before parse error, not stage acceptance. Keep failed stage logs privately. No persistent data or schema changes.
 
+## 2026-12-07 — Host hardening consolidated acceptance PASS
+
+Owner native Windows Git Bash/PowerShell Docker Desktop output at exact 50fb62aaca0b5f6b4f7ac344316de5b7d70ad13e: PowerShell syntax preflight PASS (42 tracked files); 15/15 controlled stages PASS, 136 script checks (overlap possible), zero failed stages, post-teardown evidence and aggregate provenance checks passed. Command: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M2.3.ps1 -Port 18084`. Batch artifact m2-3-acceptance-dce0f748dd1e4e1fb0642e82dc31b07d/summary.json. Sum of printed stage durations 1046.56s (not measured wall-clock total). Static operator summary controlled-run-9fd72b2490754ade845a68b6d5461f10/summary.json; JSON operator summary controlled-run-10d933f5a6c5419e829246c72d98ca7b/summary.json. Prior 6cb974c parse failure superseded by successful corrected run. Summary JSON and full pytest logs not supplied, aggregate pytest count unknown. Controlled acceptance only: generalized production provisioner, independent real-destination egress, actual daemon/OS/power-loss validation and explicitly authorized staging pilot remain open. No external traffic or production release accepted.
+
+| Stage | Script checks | Seconds | Artifact suffix (qaforge-m1-focus-) |
+| --- | ---: | ---: | --- |
+| TargetHostRecovery | 13 | 44.40 | a3fc7576 |
+| TargetReadiness | 27 | 117.77 | 7e016659 |
+| GatewayBridge | 2 | 14.13 | 2ae3e591 |
+| TargetPipeline | 4 | 33.23 | 94f3e4ca |
+| TargetEgress | 2 | 6.23 | 9b09a6bb |
+| TargetFirewall | 2 | 16.17 | f163492a |
+| TargetConnector | 1 | 5.27 | 0f33897e |
+| TargetLaunch | 4 | 26.25 | 48f14790 |
+| TargetReports | 7 | 71.27 | 70e751f7 |
+| TargetReportUI | 5 | 55.40 | 6308ed28 |
+| TargetLifecycle | 8 | 78.30 | d2957047 |
+| TargetLifecycleBatch | 30 | 303.60 | 780ff3fa |
+| ApiJsonRecovery | 9 | 106.26 | fa18128a |
+| ApiJsonLaunch | 8 | 74.57 | 99c61821 |
+| ApiTlsReports | 14 | 93.71 | 046c7896 |
+
+Confirmed native syntax gate, expanded host recovery/watchdog controls, real isolated browser and TLS fixtures, reviewed egress and independent kernel firewall (TargetFirewall 8 accepted/3 denied; ApiJsonLaunch 16/3), immutable manifest admission, static and JSON operator launch summaries, cancellation/recovery and schema 9–20 history preservation, report persistence and backup/restore. This is owner-reported native evidence, not independent assistant execution or a real-target proof. No runtime, schema or persistent workspace change in this checkpoint.
+
 # Handoff template (append at each functional checkpoint)
 
 - Date, local commit, milestone and status:

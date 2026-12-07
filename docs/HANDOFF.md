@@ -33,7 +33,9 @@ Maintainer requested completing work in milestone batches and giving one executa
 
 Owner native Windows Git Bash/PowerShell Docker Desktop output at exact 6d6d5d49222b809c6966c5a3845fa56c4a5dbfc2: PASS 14/14 controlled M2.3 stages, 120 script checks (overlap possible), zero failed stages, post-teardown record for every stage and aggregate provenance checks passed. Command: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M2.3.ps1 -Port 18084`. Batch artifact m2-3-acceptance-d3460a5dc0cd42c3a7df5a3dad2e1983/summary.json. Sum of printed stage durations 813.25s (not measured wall-clock total). Summary JSON and full pytest logs not supplied; do not infer aggregate pytest counts. Earlier runner failure superseded by successful corrected run; exact original root cause remains unconfirmed. No production release, external staging pilot, full daemon/power-loss recovery or generalized production provisioner acceptance.
 
-The previous accepted controlled candidate remains 6d6d5d49222b809c6966c5a3845fa56c4a5dbfc2; the new candidate is not yet accepted. Keep persistent installation intact and preserve artifacts privately.
+Owner native Windows Git Bash/PowerShell Docker Desktop output at exact 50fb62aaca0b5f6b4f7ac344316de5b7d70ad13e: PowerShell syntax preflight PASS (42 tracked files); 15/15 controlled stages PASS, 136 script checks (overlap possible), zero failed stages, post-teardown evidence and aggregate provenance checks passed. Command: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M2.3.ps1 -Port 18084`. Batch artifact m2-3-acceptance-dce0f748dd1e4e1fb0642e82dc31b07d/summary.json. Sum of printed stage durations 1046.56s (not measured wall-clock total). Static operator summary controlled-run-9fd72b2490754ade845a68b6d5461f10/summary.json; JSON operator summary controlled-run-10d933f5a6c5419e829246c72d98ca7b/summary.json. Prior 6cb974c parse failure superseded by successful corrected run. Summary JSON and full pytest logs not supplied, aggregate pytest count unknown. Controlled acceptance only: generalized production provisioner, independent real-destination egress, actual daemon/OS/power-loss validation and explicitly authorized staging pilot remain open. No external traffic or production release accepted.
+
+The currently accepted controlled candidate is 50fb62aaca0b5f6b4f7ac344316de5b7d70ad13e; keep persistent installation intact and preserve artifacts privately.
 
 ## Current implementation block — native deadline, reconciliation and operator launch
 
@@ -43,34 +45,14 @@ Owner run at exact 6cb974c91c3e201b1481a93607f0ac7ae04a6375, Test-M2.3.ps1 -Port
 
 No native Windows PowerShell, Docker or PostgreSQL available to assistant; source inspected only, no new test execution claimed. Production generalized provisioning/activation, actual daemon/OS/power-loss proof and independently authorized staging pilot remain open. No target permission inferred from fixture data.
 
-## Next operator action — Git Bash on Windows
+## Next operator action
 
-Run the single consolidated acceptance entry point. Inspect local status; stop if dirty. Keep persistent application running.
-
-```bash
-cd ~/Documents/Repository/QAForge-durable-validation
-git fetch origin
-git status --short
-git switch --detach origin/feature/m2-durable-admission
-git rev-parse HEAD
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M2.3.ps1 -Port 18084
-```
-
-Expected syntax preflight PASS before stage 1, then 15/15 controlled stages only; exact check counts from native execution, not assumed. The runner retains summary.json, per-stage logs and post-teardown evidence, stops on first failure. Send summary or final console output; no separate operator launch or recovery test needed. If a timeout occurs, do not assume resource absence or repeat blindly; inspect retained journal and daemon state first. No new schema migration.
-
-Standalone operator commands (not additional required tests):
-
-```bash
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Invoke-M2ControlledRun.ps1 -Profile static -Port 18084 -ConfirmControlledFixture
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Invoke-M2ControlledRun.ps1 -Profile json -Port 18084 -ConfirmControlledFixture
-```
-
-For interrupted disposable runs, select exact private journal path; default inspection is read-only. Add -ConfirmInterrupted only after confirming the prior supervisor stopped; optional -RecoverExpiredSession additionally attempts the expiry-only DB transition using the exact running disposable API. No blanket cleanup or persistent workspace mutation.
+No additional test required on this documentation-only checkpoint. Keep the 15-stage batch artifacts and both controlled-run summaries privately. Do not repeat the expensive matrix until implementation changes require acceptance.
 
 ## Next development priorities
 
-1. Validate new controlled block with the single 15-stage gate; fix any native failure. The generalized production provisioner is not yet implemented: read-only role/firewall review and reusable broker are inputs to it, not runtime activation. Need actual independent public-egress enforcement and host/daemon/power-loss validation; no authorized staging destination supplied. Do not treat synthetic example.com mappings as permission.
-2. Run consolidated regression after substantive changes; authorized staging pilot only after explicit scope/authorization and safety gates. Keep visual polish deferred.
+1. Build the actual generalized provisioner from the accepted reusable components; distinguish real deployment from the existing fixed-fixture wrapper and read-only review. Verify independent egress and crash reconciliation without enabling public execution prematurely. Actual daemon/OS/power-loss testing needs an isolated environment; no authorized staging destination has been provided.
+2. Consolidated regression on the next functional candidate, then an explicitly authorized staging pilot after its safety gates. UX polish remains deferred.
 3. M2.4: authorized test identities, secret references, authentication/reset adapters and generalized SPA exploration.
 4. Complete M2.5/2.6/2.7: build-aware regressions on real staging, constrained general API contracts, finding lifecycle and comparative reporting. Formal M1/M2 closure before M3.
 
