@@ -14,6 +14,8 @@ function Invoke-QAForgeTargetJsonTopologyAcceptanceCore {
     . ./scripts/TargetFirewallAcceptance.ps1
     . ./scripts/TargetRecovery.ps1
     . ./scripts/TargetResourceJournal.ps1
+    . ./scripts/BoundedNative.ps1
+    function Docker { Invoke-QAForgeTopologyDocker -Arguments ([string[]]$args) }
     if ($RecoveryRun -and $PersistReport) { throw 'Recovery cannot persist a report' }
     $compose = @('compose','-f','compose.m1.yaml','-p',$Project)
     $storage = "$($Project)_storage"
@@ -56,8 +58,7 @@ function Invoke-QAForgeTargetJsonTopologyAcceptanceCore {
             Docker run --rm --name "$Project-json-init-$name" @ownership --network none --user 0:0 --cap-drop ALL --cap-add CHOWN --security-opt no-new-privileges --mount $mounts[$name] $WorkerImage python $material init "/$name"
         }
         Docker run --rm --name "$Project-json-certificate" @ownership --network none --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges --mount $mounts.cert --mount $mounts.trust $WorkerImage python $material certificate-and-trust
-        $planText | & docker.exe run --rm -i --name "$Project-json-stage" @ownership --network none @common --mount $mounts.plan $WorkerImage python $fixture stage $digest
-        if ($LASTEXITCODE -ne 0) { throw 'JSON manifest staging failed' }
+        Write-QAForgeDockerOutput (Invoke-QAForgeBoundedDocker -Arguments (@('run','--rm','-i','--name',"$Project-json-stage") + $ownership + @('--network','none') + $common + @('--mount',$mounts.plan,$WorkerImage,'python',$fixture,'stage',$digest)) -InputText $planText)
         $planMount = "$($mounts.plan),readonly"
         Check $true "same verified JSON launch staged write-once and mounted readonly"
         $server = ((Docker run -d --name "$Project-json-upstream" @common @ownership --network $net --sysctl net.ipv4.ip_unprivileged_port_start=0 --mount "$($mounts.cert),readonly" $WorkerImage python $fixture upstream) -join '').Trim()
@@ -77,8 +78,8 @@ function Invoke-QAForgeTargetJsonTopologyAcceptanceCore {
         if ($connector -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid JSON connector identity' }; $ids += $connector
         $ready = $false
         for ($i=0; $i -lt 100; $i++) {
-            & docker.exe exec $connector test -S /connector/transport.sock
-            if ($LASTEXITCODE -eq 0) { $ready=$true; break }
+            $probe = Invoke-QAForgeBoundedDocker -Arguments @('exec',$connector,'test','-S','/connector/transport.sock') -TimeoutSeconds 5
+            if ($probe.exit_code -eq 0) { $ready=$true; break }
             Start-Sleep -Milliseconds 100
         }
         if (-not $ready) { throw 'JSON connector failed readiness' }
@@ -101,8 +102,7 @@ function Invoke-QAForgeTargetJsonTopologyAcceptanceCore {
             if (@($upstreamLog | Where-Object { $_ -ceq "JSON upstream completed one approved TLS read" }).Count -ne 1) { throw "Recovery did not observe exactly one TLS read" }
             $upstreamLog | Set-Content -LiteralPath (Join-Path $Root "json-upstream-recovery.log") -Encoding UTF8
             Docker logs $broker | Set-Content -LiteralPath (Join-Path $Root "json-broker-recovery.log") -Encoding UTF8
-            $planText | & docker.exe exec -i $apiId python /home/qaforge/target_json_topology.py recovery-control $digest before
-            if ($LASTEXITCODE -ne 0) { throw 'Premature JSON recovery control failed' }
+            Write-QAForgeDockerOutput (Invoke-QAForgeBoundedDocker -Arguments @('exec','-i',$apiId,'python','/home/qaforge/target_json_topology.py','recovery-control',$digest,'before') -InputText $planText)
             Check $true "abrupt JSON broker loss retains one committed attempt; premature recovery denied"
             Docker run @setup $WorkerImage python $control inspect | Tee-Object -FilePath (Join-Path $Root 'json-firewall-counters.log')
             $wrongDigest = if ($digest -ceq ('0' * 64)) { '1' * 64 } else { '0' * 64 }
@@ -130,8 +130,7 @@ function Invoke-QAForgeTargetJsonTopologyAcceptanceCore {
             Check $true "exact manifest-owned JSON roles, network and volumes removed without wildcard deletion"
             Start-Sleep -Seconds 21
             Invoke-QAForgeJournaledSessionRecovery -Path $journal -Project $Project -SessionId $sessionId -Digest $digest -Profile json
-            $planText | & docker.exe exec -i $apiId python /home/qaforge/target_json_topology.py recovery-control $digest after
-            if ($LASTEXITCODE -ne 0) { throw 'Expired JSON recovery control failed' }
+            Write-QAForgeDockerOutput (Invoke-QAForgeBoundedDocker -Arguments @('exec','-i',$apiId,'python','/home/qaforge/target_json_topology.py','recovery-control',$digest,'after') -InputText $planText)
             Check $true "expired JSON session failed idempotently; no refund, relaunch or success report"
             return
         }
@@ -153,19 +152,20 @@ function Invoke-QAForgeTargetJsonTopologyAcceptanceCore {
         $ids = @()
         Check $true "exact JSON topology role containers and owned storage removed before final verification"
         $envelope = @{plan=$planText;report=$report} | ConvertTo-Json -Depth 16 -Compress
-        $envelope | & docker.exe exec -i $apiId python /home/qaforge/target_json_topology.py verify $digest
-        if ($LASTEXITCODE -ne 0) { throw 'JSON durable verification failed' }
+        Write-QAForgeDockerOutput (Invoke-QAForgeBoundedDocker -Arguments @('exec','-i',$apiId,'python','/home/qaforge/target_json_topology.py','verify',$digest) -InputText $envelope)
         Check $true "exact ordered durable reservations, canonical manifest and minimized real assertions verified; static import denied"
         if ($PersistReport) {
-            $envelope | & docker.exe exec -i $apiId python /home/qaforge/target_json_topology.py persist $digest
-            if ($LASTEXITCODE -ne 0) { throw 'Trusted JSON evidence persistence failed' }
+            Write-QAForgeDockerOutput (Invoke-QAForgeBoundedDocker -Arguments @('exec','-i',$apiId,'python','/home/qaforge/target_json_topology.py','persist',$digest) -InputText $envelope)
             Check $true "trusted completed JSON report imported idempotently; wrong, partial and changed reports denied"
         }
     } catch {
         $failure = $_
         $ErrorActionPreference = 'Continue'
         foreach ($id in $ids) {
-            & docker.exe logs $id 2>&1 | Out-String | Set-Content -LiteralPath (Join-Path $Root "json-$id-failure.log") -Encoding UTF8
+            try {
+                $diagnostic = Invoke-QAForgeBoundedDocker -Arguments @('logs',$id) -TimeoutSeconds 5
+                ($diagnostic.stdout + $diagnostic.stderr) | Set-Content -LiteralPath (Join-Path $Root "json-$id-failure.log") -Encoding UTF8
+            } catch { Write-Warning 'Bounded fixture diagnostics unavailable' }
         }
         $ErrorActionPreference = 'Stop'
         throw $failure

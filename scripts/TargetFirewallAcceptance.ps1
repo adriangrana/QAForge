@@ -1,12 +1,14 @@
 # Kernel egress acceptance only: dedicated internal network, no host firewall changes.
 function Wait-QAForgeFirewallFixture {
     param([string]$Id,[string]$Network,[string]$ReadyMarker,[string]$Log)
+    . ./scripts/BoundedNative.ps1
     $deadline = [DateTime]::UtcNow.AddSeconds(12)
     do {
         $state = @((Docker inspect $Id | Out-String | ConvertFrom-Json))[0]
         if (-not $state.State.Running) { break }
-        $logText = (& docker.exe logs $Id 2>&1 | Out-String)
-        if ($LASTEXITCODE -ne 0) { throw 'Cannot read disposable fixture logs' }
+        $logResult = Invoke-QAForgeBoundedDocker -Arguments @('logs',$Id) -TimeoutSeconds 5
+        if ($logResult.exit_code -ne 0) { throw 'Cannot read disposable fixture logs' }
+        $logText = $logResult.stdout + "`n" + $logResult.stderr
         $logText | Set-Content -LiteralPath $Log -Encoding UTF8
         if ($logText.Contains($ReadyMarker)) {
             $networks = @($state.NetworkSettings.Networks.PSObject.Properties)
@@ -23,7 +25,10 @@ function Wait-QAForgeFirewallFixture {
     } while ([DateTime]::UtcNow -lt $deadline)
     # Native stderr is useful here: preserve startup traceback even on PS 5.1.
     $ErrorActionPreference = 'Continue'
-    $logText = (& docker.exe logs $Id 2>&1 | Out-String)
+    try {
+        $logResult = Invoke-QAForgeBoundedDocker -Arguments @('logs',$Id) -TimeoutSeconds 5
+        $logText = $logResult.stdout + "`n" + $logResult.stderr
+    } catch { $logText = 'Bounded fixture diagnostics unavailable' }
     $logText | Set-Content -LiteralPath $Log -Encoding UTF8
     Write-Host "Fixture startup failed. Container $Id. Status: $($state.State.Status); exit: $($state.State.ExitCode)"
     Write-Host $logText

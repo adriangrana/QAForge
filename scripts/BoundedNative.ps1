@@ -37,13 +37,12 @@ function Invoke-QAForgeBoundedNative {
         # process that never reads stdin cannot block the host watchdog.
         $outTask = $process.StandardOutput.ReadToEndAsync()
         $errTask = $process.StandardError.ReadToEndAsync()
-        $writer = $process.StandardInput
-        $writer.AutoFlush = $false
+        $pipe = $process.StandardInput.BaseStream
+        $inputBytes = [Text.Encoding]::UTF8.GetBytes($InputText)
         $inTask = $null
-        $flushTask = $null
         $closed = $false
-        if ($InputText.Length -eq 0) { $writer.Close(); $closed = $true }
-        else { $inTask = $writer.WriteAsync($InputText) }
+        if ($inputBytes.Length -eq 0) { $pipe.Close(); $closed = $true }
+        else { $inTask = $pipe.WriteAsync($inputBytes,0,$inputBytes.Length) }
         while ($true) {
             if ($clock.Elapsed.TotalSeconds -ge $TimeoutSeconds) {
                 if (-not $process.HasExited) { $process.Kill(); $null = $process.WaitForExit(3000) }
@@ -51,12 +50,8 @@ function Invoke-QAForgeBoundedNative {
             }
             if (-not $closed -and $inTask.IsCompleted) {
                 if ($inTask.IsFaulted -or $inTask.IsCanceled) { throw 'Native stdin write failed' }
-                if ($null -eq $flushTask) { $flushTask = $writer.FlushAsync() }
-                if ($flushTask.IsCompleted) {
-                    if ($flushTask.IsFaulted -or $flushTask.IsCanceled) { throw 'Native stdin flush failed' }
-                    $writer.Close()
-                    $closed = $true
-                }
+                $pipe.Close()
+                $closed = $true
             }
             if ($process.HasExited -and $outTask.IsCompleted -and $errTask.IsCompleted -and $closed) { break }
             Start-Sleep -Milliseconds 20
@@ -89,4 +84,18 @@ function Write-QAForgeDockerOutput {
     if ($Result.stdout.Length) {
         $Result.stdout.TrimEnd([char[]]@([char]13,[char]10)) -split '\r?\n'
     }
+}
+
+# Trusted fixture command wrapper, not a general user-facing command endpoint.
+# Attached fixture commands can legitimately wait for their own bounded process.
+function Invoke-QAForgeTopologyDocker {
+    param([string[]]$Arguments)
+    if (-not $Arguments.Count) { throw 'Missing topology command' }
+    $limit = if ($Arguments[0] -in @('run','wait','start')) { 120 } else { 20 }
+    $result = Invoke-QAForgeBoundedDocker -Arguments $Arguments -TimeoutSeconds $limit
+    if ($Arguments[0] -ceq 'logs') {
+        if ($result.exit_code -ne 0) { throw "Docker logs failed (exit $($result.exit_code))" }
+        $log = ($result.stdout + "`n" + $result.stderr).TrimEnd([char[]]@([char]13,[char]10))
+        if ($log.Length) { $log -split '\r?\n' }
+    } else { Write-QAForgeDockerOutput $result }
 }
