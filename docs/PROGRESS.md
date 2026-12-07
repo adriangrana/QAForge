@@ -981,6 +981,10 @@ Next run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test
 
 Owner local upgrade rehearsal at 72e2810 restored the actual schema-11 archive with exact fingerprints, then stopped at Windows PowerShell 5.1 NativeCommandError from the transient direct urllib readiness probe. No migration failure or successful upgrade established; original persistent volume remains outside the isolated rehearsal. Replace direct docker exec health polling with Docker-managed bounded healthcheck using a quiet fixed loopback module, proxy disabled, and inspect health state. Preserve full startup diagnostics on failure without treating Uvicorn stderr as a terminating PowerShell error. Optional image removal no longer masks an earlier error. No acceptance or fingerprint checks relaxed; repeat the full isolated rehearsal on the new exact commit. No schema change.
 
+## 2026-12-07 — API workspace UI consolidation, first slice
+
+Owner confirmed the persistent dashboard starts after the schema-11 to 20 rehearsal and authentication correction. Screenshot confirms API testing navigation, not live fingerprint verification; startup PASS log still needed. First UI slice separates saved-contract list, on-demand editor with cancel/example/byte counter, bounded run form and table-based job history. Shared textarea and field/action primitives, responsive layout and clearer scope messaging. Existing endpoint, authorization, idempotency, result validation and schema unchanged. Existing status and TLS evidence remain separate accessible panels. Extended native saved-contract and job acceptance for editor lifecycle, scope, responsive layout at 1440/1024/390 and table history. No native build or browser gate executed in this session; next focused ApiSavedContracts, then ApiJsonJobs, ApiStatusContracts and ApiTlsReports as applicable. Workspace identity hardening is a separate next slice; do not switch persistent checkout or alter credentials/volume for UI validation. No GitHub Actions, merge, release or external execution.
+
 # Handoff template (append at each functional checkpoint)
 
 - Date, local commit, milestone and status:

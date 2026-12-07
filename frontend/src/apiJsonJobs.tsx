@@ -15,6 +15,8 @@ export function ApiJsonJobs({token,projectId,environmentId,newKey,onOpenJob}:{to
   const [mode,setMode]=useState<Mode>("clean"),[jobs,setJobs]=useState<Job[]>([]),[loaded,setLoaded]=useState(false),[error,setError]=useState(""),[busy,setBusy]=useState(false),[revision,setRevision]=useState(0);
   const [pending,setPending]=useState<{key:string;mode:Mode;contractId:string;digest:string|null}|null>(null);
   const [contracts,setContracts]=useState<Contract[]>([]),[contractId,setContractId]=useState(""),[name,setName]=useState(""),[raw,setRaw]=useState(""),[contractsLoaded,setContractsLoaded]=useState(false);
+  const [creating,setCreating]=useState(false);
+  const size=new TextEncoder().encode(raw).length;
   const contractRoot="/api/v1/projects/"+encodeURIComponent(projectId)+"/environments/"+encodeURIComponent(environmentId)+"/api-json-contracts";
   const mutation=useRef<AbortController|null>(null);
   const root="/api/v1/projects/"+encodeURIComponent(projectId)+"/environments/"+encodeURIComponent(environmentId)+"/api-json-jobs";
@@ -48,7 +50,7 @@ export function ApiJsonJobs({token,projectId,environmentId,newKey,onOpenJob}:{to
       if(!response.ok)throw new Error("Save contract: HTTP "+response.status);
       const item:Contract=await response.json();
       if(item.project_id!==projectId||item.environment_id!==environmentId||item.name!==name||!/^[a-f0-9]{64}$/.test(item.contract_sha256))throw new Error("Unexpected saved contract identity");
-      if(!controller.signal.aborted){setContracts(prev=>[item,...prev.filter(i=>i.id!==item.id)]);setContractId(item.id);setName("");setRaw("");setRevision(r=>r+1)}
+      if(!controller.signal.aborted){setContracts(prev=>[item,...prev.filter(i=>i.id!==item.id)]);setContractId(item.id);setName("");setRaw("");setCreating(false);setRevision(r=>r+1)}
     }catch(e){if(!controller.signal.aborted)setError(e instanceof Error?e.message:"Save failed")}
     finally{if(mutation.current===controller){mutation.current=null;if(!controller.signal.aborted)setBusy(false)}}
   }
@@ -67,17 +69,43 @@ export function ApiJsonJobs({token,projectId,environmentId,newKey,onOpenJob}:{to
     }catch(e){if(!controller.signal.aborted)setError(e instanceof Error?e.message:"API job unavailable")}
     finally{if(mutation.current===controller){mutation.current=null;if(!controller.signal.aborted)setBusy(false)}}
   }
-  return <div data-testid="api-json-jobs"><section className="panel"><div className="section-head"><h2>Run synthetic JSON contract</h2><button disabled={busy} onClick={()=>setRevision(r=>r+1)}>Refresh API jobs</button></div>
-    <p className="muted">Fixed synthetic service · up to three loopback GETs · 5-second execution budget. No external API, credentials or customer data. The local host dispatcher must be running.</p>
-    {error&&<p role="alert" className="error">{error}</p>}
-    <h3>Saved contracts</h3><p className="muted">Immutable per environment. Paste a supported synthetic OpenAPI 3.1.0 JSON contract (16 KiB maximum). New content requires a new name. Descriptions and info are discarded.</p>
-    <label>Contract name<input aria-label="Contract name" value={name} maxLength={80} disabled={busy||pending!==null} onChange={e=>setName(e.target.value)}/></label>
-    <label>Synthetic OpenAPI JSON<textarea aria-label="Synthetic OpenAPI JSON" rows={6} value={raw} disabled={busy||pending!==null} onChange={e=>setRaw(e.target.value)}/></label>
-    <button disabled={busy||pending!==null} onClick={example}>Use health example</button> <button disabled={busy||pending!==null||!contractsLoaded||!name.trim()||!raw||new TextEncoder().encode(raw).length>16384} onClick={()=>void save()}>Save API contract</button>
-    <label>API contract<select aria-label="API contract" value={contractId} disabled={busy||pending!==null||!contractsLoaded} onChange={e=>setContractId(e.target.value)}><option value="">Built-in fixture-json-v1</option>{contracts.map(i=><option key={i.id} value={i.id}>{i.name} · {i.operation_count} GETs</option>)}</select></label>
-    <label>JSON fixture mode<select aria-label="JSON fixture mode" value={mode} disabled={busy||pending!==null} onChange={e=>setMode(e.target.value as Mode)}><option value="clean">Clean</option><option value="defective">Defective</option></select></label>
-    <button className="primary" disabled={busy||!loaded||!contractsLoaded} onClick={()=>void launch()}>{pending?"Retry same API job":"Queue JSON contract"}</button>
-    <h3>Recent API jobs</h3>{loaded&&!jobs.length&&<p>No JSON jobs yet.</p>}
-    {jobs.map(j=><article className="finding" key={j.id} data-json-job={j.id}><h3>{j.mode} · {j.status}</h3><p>{j.api_saved_contract_id?(contracts.find(i=>i.id===j.api_saved_contract_id)?.name??"Saved contract"):"Built-in fixture-json-v1"}</p><p className="mono muted">{j.id}</p>{j.failure_code&&<p className="error">{j.failure_code}</p>}{j.api_result&&<p>{j.api_result.counts.matched??0} / {j.api_result.items.length} assertions matched</p>}<button onClick={()=>onOpenJob(j.id)}>Open API job</button></article>)}
-  </section></div>;
+  const contractName=(j:Job)=>j.api_saved_contract_id?(contracts.find(i=>i.id===j.api_saved_contract_id)?.name??"Saved contract"):"Built-in fixture-json-v1";
+  return <div className="api-workspace" data-testid="api-json-jobs">
+    <section className="panel" aria-labelledby="api-contract-heading">
+      <div className="section-head"><h2 id="api-contract-heading">Saved contracts</h2><button className="primary" aria-expanded={creating} aria-controls="api-contract-editor" disabled={busy||pending!==null} onClick={()=>{setCreating(v=>!v);setName("");setRaw("");setError("")}}>{creating?"Close editor":"+ New contract"}</button></div>
+      <p className="muted">Reusable, immutable synthetic OpenAPI 3.1.0 contracts for this environment. New content requires a new name. No credentials or customer data.</p>
+      {error&&<p role="alert" className="error">{error}</p>}
+      {creating&&<form id="api-contract-editor" className="form-stack api-editor" onSubmit={e=>{e.preventDefault();void save()}}>
+        <h3>Create contract</h3>
+        <label>Contract name<input aria-label="Contract name" value={name} maxLength={80} disabled={busy||pending!==null} onChange={e=>setName(e.target.value)}/></label>
+        <label>Synthetic OpenAPI JSON<textarea className="code-editor" aria-label="Synthetic OpenAPI JSON" rows={12} value={raw} disabled={busy||pending!==null} onChange={e=>setRaw(e.target.value)}/></label>
+        <small aria-live="polite" className={size>16384?"error":"muted"}>{size} / 16384 bytes · Descriptions and info are discarded.</small>
+        <div className="form-actions"><button type="button" disabled={busy||pending!==null} onClick={example}>Use health example</button><button type="button" disabled={busy} onClick={()=>{setCreating(false);setName("");setRaw("");setError("")}}>Cancel</button><button type="submit" className="primary" disabled={busy||pending!==null||!contractsLoaded||!name.trim()||!raw||size>16384}>Save API contract</button></div>
+      </form>}
+      <div className="table-scroll"><table aria-label="Saved API contracts"><thead><tr><th>Contract</th><th>Operations</th><th>Source</th></tr></thead><tbody>
+        <tr><td>fixture-json-v1</td><td>3 GETs</td><td>Built-in</td></tr>
+        {contracts.map(i=><tr key={i.id}><td>{i.name}</td><td>{i.operation_count} GETs</td><td>Saved</td></tr>)}
+      </tbody></table></div>
+      {!contractsLoaded&&!error&&<p role="status" className="muted">Loading saved contracts…</p>}
+    </section>
+    <section className="panel" aria-labelledby="api-run-heading">
+      <div className="section-head"><h2 id="api-run-heading">Run synthetic JSON contract</h2></div>
+      <p className="muted">Fixed synthetic service · up to three loopback GETs · 5-second execution budget. No external API. The local host dispatcher must be running.</p>
+      <form className="form-stack" onSubmit={e=>{e.preventDefault();void launch()}}>
+        <div className="budget-fields">
+          <label>API contract<select aria-label="API contract" value={contractId} disabled={busy||pending!==null||!contractsLoaded} onChange={e=>setContractId(e.target.value)}><option value="">Built-in fixture-json-v1</option>{contracts.map(i=><option key={i.id} value={i.id}>{i.name} · {i.operation_count} GETs</option>)}</select></label>
+          <label>JSON fixture mode<select aria-label="JSON fixture mode" value={mode} disabled={busy||pending!==null} onChange={e=>setMode(e.target.value as Mode)}><option value="clean">Clean</option><option value="defective">Defective</option></select></label>
+        </div>
+        <button type="submit" className="primary" disabled={busy||!loaded||!contractsLoaded}>{pending?"Retry same API job":"Queue JSON contract"}</button>
+      </form>
+    </section>
+    <section className="panel" aria-labelledby="api-jobs-heading">
+      <div className="section-head"><h2 id="api-jobs-heading">Recent API jobs</h2><button disabled={busy} onClick={()=>setRevision(r=>r+1)}>Refresh API jobs</button></div>
+      {!loaded&&!error&&<p role="status" className="muted">Loading API jobs…</p>}
+      {loaded&&!jobs.length&&<div className="empty api-empty"><p>No JSON jobs yet.</p><small>Queue a synthetic contract to see execution results here.</small></div>}
+      {!!jobs.length&&<div className="table-scroll"><table aria-label="Recent API jobs"><thead><tr><th>Contract / Job</th><th>Mode</th><th>Status</th><th>Assertions</th><th>Action</th></tr></thead><tbody>
+        {jobs.map(j=><tr key={j.id} data-json-job={j.id}><td>{contractName(j)}<div className="mono muted">{j.id.slice(0,8)}</div></td><td>{j.mode}</td><td>{j.status}{j.failure_code&&<div className="error">{j.failure_code}</div>}</td><td>{j.api_result?(j.api_result.counts.matched??0)+" / "+j.api_result.items.length+" matched":"—"}</td><td><button onClick={()=>onOpenJob(j.id)}>Open API job</button></td></tr>)}
+      </tbody></table></div>}
+    </section>
+  </div>;
 }

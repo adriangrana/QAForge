@@ -75,6 +75,11 @@ def test_queue_api_jobs():
             page.get_by_role("combobox", name="JSON fixture mode", exact=True).select_option("defective")
             page.get_by_role("button", name="Queue JSON contract", exact=True).click()
             expect(panel.locator("[data-json-job]")).to_have_count(2)
+            for width in (1440,1024,390):
+                page.set_viewport_size({"width":width,"height":900})
+                expect(panel.get_by_role("table",name="Recent API jobs")).to_be_visible()
+                assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+            page.set_viewport_size({"width":1440,"height":900})
             page.get_by_label("Project", exact=True).select_option(other)
             expect(panel.get_by_text("No JSON jobs yet.")).to_be_visible()
             assert not errors and not external,(errors,external)

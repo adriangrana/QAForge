@@ -298,3 +298,21 @@ td p { font-size: 12px; }
 
 /* Static reports retain observation semantics, independent from fixture defects. */
 .static-reports,.static-report-detail{display:grid;gap:16px;min-width:0}.static-reports .panel{min-width:0;overflow-wrap:anywhere}.static-reports .section-head{flex-wrap:wrap}.static-reports .table-scroll{max-height:420px}.static-reports table td{overflow-wrap:anywhere;white-space:normal}.static-reports .metrics{margin:0}.static-reports .technical-records dd{min-width:0;max-width:75%}
+
+/* Shared form primitives and bounded API workspace layout. */
+textarea { font: inherit; color: inherit; min-width: 0; width: 100%; max-width: 100%; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 6px; background: var(--surface); padding: 10px 12px; resize: vertical; }
+textarea:disabled { opacity: .58; cursor: not-allowed; }
+textarea:focus-visible { outline: 3px solid #739fed; outline-offset: 3px; }
+.form-stack > label, .field-stack { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.form-stack > label > input, .form-stack > label > select, .field-stack > select { width: 100%; }
+.form-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.code-editor { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 13px; line-height: 1.55; min-height: 160px; }
+.api-workspace { min-width: 0; }
+.api-workspace .section-head { flex-wrap: wrap; gap: 12px; }
+.api-workspace .panel { overflow-wrap: anywhere; }
+.api-workspace .api-editor { background: #f7f9fc; border: 1px solid var(--line); border-radius: 8px; padding: 16px; margin: 16px 0; }
+.api-workspace .api-editor h3 { margin: 0; }
+.api-workspace .table-scroll { margin-top: 12px; }
+.api-workspace td { white-space: normal; }
+.api-workspace .api-empty { border: 1px dashed var(--line); border-radius: 6px; }
+@media (max-width: 700px) { .api-workspace .budget-fields { grid-template-columns: minmax(0,1fr); } .api-workspace .api-editor { padding: 12px; } }
