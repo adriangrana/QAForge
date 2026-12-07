@@ -15,11 +15,11 @@ Last updated: 2026-12-07. Rolling snapshot, not historical log. At every checkpo
 
 | Commit | Work | Acceptance |
 | --- | --- | --- |
-| 033ced9 | API testing catalog, on-demand JSON editor, separate launch form and history table, responsive fields | Native pending |
+| 033ced9 | API testing catalog, on-demand JSON editor, separate launch form and history table, responsive fields | Owner ApiSavedContracts PASS (11 checks / 60 pytest); remaining API UI gates pending |
 | e2740aa | Original Git common directory for persistent config/artifacts; linked worktrees refused by default | Host-only Windows PASS (6/6); full launcher integration pending |
 | c701959 | On-demand suite creation, library/regression fields, checkbox layout fix, expanded acceptance | Native pending |
 
-Owner reported all six host-only Test-M1LocalWorkspace checks passed on Windows PowerShell via Git Bash; exact tested HEAD not included in the output. Native Docker/Chromium UI acceptance remains pending. Earlier focused fixture acceptance includes ApiJsonRecovery (8 checks at a7de0dc), ApiTlsReports (14 checks, 28 pytest at 5614528), ApiSavedContracts (11 checks, 60 pytest at 229ce33), TestSuites (13 checks, 24 pytest; exact SHA not supplied). These results belong to earlier revisions and are not acceptance of current HEAD.
+Owner reported all six host-only Test-M1LocalWorkspace checks passed on Windows PowerShell via Git Bash; exact tested HEAD not included in the output. Owner supplied full ApiSavedContracts log: 11 checks in 69.04s, 58 Python tests (2.11s), two Chromium cases (2.57s and 1.66s), artifact qaforge-m1-focus-c81ee45b. Exact tested HEAD not printed; cached frontend build. Other native UI gates remain pending. Earlier focused fixture acceptance includes ApiJsonRecovery (8 checks at a7de0dc), ApiTlsReports (14 checks, 28 pytest at 5614528), ApiSavedContracts (11 checks, 60 pytest at 229ce33), TestSuites (13 checks, 24 pytest; exact SHA not supplied). These results belong to earlier revisions and are not acceptance of current HEAD.
 
 ## Next operator action — Git Bash on Windows
 
@@ -38,11 +38,10 @@ Run sequentially, stopping at unexpected failure:
 
 ```bash
 git rev-parse HEAD
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite ApiSavedContracts -Port 18084
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite TestSuites -Port 18084
 ```
 
-Host-only result: 6 checks passed; no rerun needed for documentation-only changes. Existing focused API/suite gates retain functional assertions and include new UI controls; actual output must be recorded before acceptance. Follow with ApiJsonJobs, ApiStatusContracts, ApiTlsReports, TestLibrary and TestRegressions as appropriate for affected paths. Do not run Start-M1 from validation worktree or rerun live upgrade as part of these tests. Never publish credentials or operator token in logs.
+Host-only result: 6 checks passed; ApiSavedContracts result: 11 checks / 60 pytest passed. No rerun needed for documentation-only changes. Record TestSuites output and exact HEAD before accepting that gate. Follow with ApiJsonJobs, ApiStatusContracts, ApiTlsReports, TestLibrary and TestRegressions as appropriate for affected paths. Do not run Start-M1 from validation worktree or rerun live upgrade as part of these tests. Never publish credentials or operator token in logs.
 
 ## Next development priorities
 

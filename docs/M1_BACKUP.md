@@ -157,3 +157,8 @@ The launcher now resolves the original Git checkout through the common .git dire
 ### 2026-12-07 — Host-only identity gate passed
 
 Owner reported all six Test-M1LocalWorkspace.ps1 checks passed under Windows PowerShell from Git Bash. Exact tested HEAD not included. This validates temporary Git worktree resolution, explicit opt-in and stale config refusal without Docker or real database access. Full persistent launcher integration and final live upgrade fingerprints remain unconfirmed. No credentials, backups or volumes modified by this gate.
+
+
+### 2026-12-07 — Saved-contract UI focused regression on schema 20
+
+Owner ApiSavedContracts log: 11 checks passed in 69.04s, 60 executed pytest cases passed, artifact qaforge-m1-focus-c81ee45b. Genuine historical migration 9 through 20, nonempty schema-20 backup/restore of saved contract and bound execution history, API recreation and disposable cleanup passed. Exact tested HEAD not supplied. This is disposable fixture evidence, not proof of persistent live upgrade fingerprints; no live volume changes authorized.
