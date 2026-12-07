@@ -32,6 +32,19 @@ try {
     Save-Summary
     Write-Host "M2.3 controlled acceptance at $($source.commit)"
     Write-Host "Evidence directory: $root"
+    $summary.syntax_preflight = [ordered]@{status='running'}
+    Save-Summary
+    try {
+        $syntax = & ./scripts/Test-PowerShellSyntax.ps1
+        if ($syntax.status -cne 'passed' -or $syntax.parser_errors -ne 0 -or $syntax.files -lt 1) { throw 'Invalid PowerShell syntax preflight result' }
+        $summary.syntax_preflight = $syntax
+        Save-Summary
+        Write-Host "PASS: PowerShell syntax preflight ($($syntax.files) tracked files)"
+    } catch {
+        $summary.syntax_preflight = [ordered]@{status='failed';error=$_.Exception.Message}
+        Save-Summary
+        throw
+    }
     foreach ($stage in $stages) {
         $name = $stage.suite
         $stage.status = 'running'
