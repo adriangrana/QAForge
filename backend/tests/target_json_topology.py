@@ -157,6 +157,7 @@ def upstream():
                     assert b"Cookie:" not in req and b"Authorization:" not in req
                     tls.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "+
                                 str(len(body)).encode("ascii")+b"\r\nConnection: close\r\nSet-Cookie: private-canary\r\n\r\n"+body)
+                    print("JSON upstream completed one approved TLS read",flush=True)
     assert names==["example.com","example.com"]
     print("JSON upstream verified two exact GETs and TLS SNI",flush=True)
 

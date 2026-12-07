@@ -90,10 +90,23 @@ function Invoke-QAForgeTargetJsonTopologyAcceptance {
             }
             if (-not $barrier) { throw 'JSON recovery barrier not reached' }
             Docker kill $broker | Out-Null
+            $upstreamLog = @(Docker logs $server)
+            if (@($upstreamLog | Where-Object { $_ -ceq "JSON upstream completed one approved TLS read" }).Count -ne 1) { throw "Recovery did not observe exactly one TLS read" }
+            $upstreamLog | Set-Content -LiteralPath (Join-Path $Root "json-upstream-recovery.log") -Encoding UTF8
+            Docker logs $broker | Set-Content -LiteralPath (Join-Path $Root "json-broker-recovery.log") -Encoding UTF8
             $planText | & docker.exe exec -i $apiId python /home/qaforge/target_json_topology.py recovery-control $digest before
             if ($LASTEXITCODE -ne 0) { throw 'Premature JSON recovery control failed' }
             Check $true "abrupt JSON broker loss retains one committed attempt; premature recovery denied"
             Docker run @setup $WorkerImage python $control inspect | Tee-Object -FilePath (Join-Path $Root 'json-firewall-counters.log')
+            $wrongDigest = if ($digest -ceq ('0' * 64)) { '1' * 64 } else { '0' * 64 }
+            $refused = $false
+            try { Remove-QAForgeOwnedSplitContainers -Project $Project -SessionId $sessionId -Digest $wrongDigest -Profile json }
+            catch { if ($_.Exception.Message -cne 'Conflicting controlled recovery labels') { throw }; $refused = $true }
+            if (-not $refused) { throw 'Wrong JSON ownership digest was accepted' }
+            foreach ($id in $ids) {
+                if (((Docker inspect --format '{{.Id}}' $id) -join '').Trim() -cne $id) { throw 'Recovery ownership refusal modified a role' }
+            }
+            Check $true "mismatched ownership digest refused before any role deletion"
             Remove-QAForgeOwnedSplitContainers -Project $Project -SessionId $sessionId -Digest $digest -Profile json
             $ids = @()
             # Repeat exact discovery/cleanup to prove idempotent absence.
