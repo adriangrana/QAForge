@@ -1,6 +1,14 @@
 # Disposable JSON topology, no public launcher or external network.
 function Invoke-QAForgeTargetJsonTopologyAcceptance {
     param([string]$Project,[string]$Root,[string]$WorkerImage,[guid]$ProjectId,[switch]$PersistReport,[switch]$RecoveryRun)
+    . ./scripts/TargetHostSupervisor.ps1
+    $forward = @{}
+    foreach ($key in $PSBoundParameters.Keys) { $forward[$key] = $PSBoundParameters[$key] }
+    Invoke-QAForgeControlledSupervisor -Project $Project -Operation { Invoke-QAForgeTargetJsonTopologyAcceptanceCore @forward }
+}
+
+function Invoke-QAForgeTargetJsonTopologyAcceptanceCore {
+    param([string]$Project,[string]$Root,[string]$WorkerImage,[guid]$ProjectId,[switch]$PersistReport,[switch]$RecoveryRun)
     if ($Project -cnotmatch '^qaforge-m1-(test|focus)-[a-f0-9]{8}$') { throw 'JSON topology requires disposable project' }
     . ./scripts/TargetTopologyAcceptance.ps1
     . ./scripts/TargetFirewallAcceptance.ps1
@@ -45,10 +53,10 @@ function Invoke-QAForgeTargetJsonTopologyAcceptance {
             $vol = "$Project-json-$name"
             Docker volume create @ownership $vol | Out-Null
             $mounts[$name] = "type=volume,source=$vol,target=/$name,volume-nocopy"
-            Docker run --rm --network none --user 0:0 --cap-drop ALL --cap-add CHOWN --security-opt no-new-privileges --mount $mounts[$name] $WorkerImage python $material init "/$name"
+            Docker run --rm --name "$Project-json-init-$name" @ownership --network none --user 0:0 --cap-drop ALL --cap-add CHOWN --security-opt no-new-privileges --mount $mounts[$name] $WorkerImage python $material init "/$name"
         }
-        Docker run --rm --network none --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges --mount $mounts.cert --mount $mounts.trust $WorkerImage python $material certificate-and-trust
-        $planText | & docker.exe run --rm -i --network none @common --mount $mounts.plan $WorkerImage python $fixture stage $digest
+        Docker run --rm --name "$Project-json-certificate" @ownership --network none --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges --mount $mounts.cert --mount $mounts.trust $WorkerImage python $material certificate-and-trust
+        $planText | & docker.exe run --rm -i --name "$Project-json-stage" @ownership --network none @common --mount $mounts.plan $WorkerImage python $fixture stage $digest
         if ($LASTEXITCODE -ne 0) { throw 'JSON manifest staging failed' }
         $planMount = "$($mounts.plan),readonly"
         Check $true "same verified JSON launch staged write-once and mounted readonly"
@@ -63,7 +71,7 @@ function Invoke-QAForgeTargetJsonTopologyAcceptance {
         $holderIp = Wait-QAForgeFirewallFixture -Id $holder -Network $net -ReadyMarker 'Fixture connector namespace ready' -Log (Join-Path $Root 'json-holder-start.log')
         if (@(@($upstreamIp,$canaryIp,$holderIp) | Select-Object -Unique).Count -ne 3) { throw 'JSON fixture addresses not distinct' }
         Docker exec $holder python backend/tests/target_split_topology.py baseline $canaryIp
-        $setup = @('--rm','--network',"container:$holder",'--user','0:0','--cap-drop','ALL','--cap-add','NET_ADMIN','--security-opt','no-new-privileges','--pids-limit','32','--memory','128m','-e','PYTHONPATH=/app/backend')
+        $setup = @('--rm','--name',"$Project-json-firewall") + $ownership + @('--network',"container:$holder",'--user','0:0','--cap-drop','ALL','--cap-add','NET_ADMIN','--security-opt','no-new-privileges','--pids-limit','32','--memory','128m','-e','PYTHONPATH=/app/backend')
         Docker run @setup $WorkerImage python $control apply $upstreamIp
         $connector = ((Docker run -d --name "$Project-json-connector" @common @ownership --network "container:$holder" --mount $mounts.connector --mount "$($mounts.trust),readonly" --mount $planMount $WorkerImage python $fixture connector $digest $upstreamIp $canaryIp) -join '').Trim()
         if ($connector -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid JSON connector identity' }; $ids += $connector

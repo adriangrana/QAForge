@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)]
-    [ValidateSet('Fingerprint','Regression','Navigation','Isolation','Observation','Cyclic','Resources','FormPolicy','Exports','Backup','Dashboard','Environments','TargetPolicy','UIProbe','Targets','TargetReadiness','GatewayBridge','TargetPipeline','TargetEgress','TargetFirewall','TargetConnector','TargetTopology','TargetReports','TargetReportUI','TargetLaunch','TargetProvision','TargetLifecycle','TargetLifecycleBatch','TestLibrary','TestSuites','TestRegressions','ApiStatusContracts','ApiJsonContracts','ApiJsonJobs','ApiSavedContracts','ApiScalarAssertions','ApiTlsTransport','ApiJsonLaunch','ApiTlsReports','ApiJsonRecovery','TargetStaticRecovery')]
+    [ValidateSet('Fingerprint','Regression','Navigation','Isolation','Observation','Cyclic','Resources','FormPolicy','Exports','Backup','Dashboard','Environments','TargetPolicy','UIProbe','Targets','TargetReadiness','GatewayBridge','TargetPipeline','TargetEgress','TargetFirewall','TargetConnector','TargetTopology','TargetReports','TargetReportUI','TargetLaunch','TargetProvision','TargetLifecycle','TargetLifecycleBatch','TestLibrary','TestSuites','TestRegressions','ApiStatusContracts','ApiJsonContracts','ApiJsonJobs','ApiSavedContracts','ApiScalarAssertions','ApiTlsTransport','ApiJsonLaunch','ApiTlsReports','ApiJsonRecovery','TargetStaticRecovery','TargetHostRecovery')]
     [string]$Suite,
     [ValidateRange(1024,65535)][int]$Port = 18082,
     [switch]$ColdBuild
@@ -49,7 +49,10 @@ try {
         $target = if ($Suite -eq 'Exports') { 'export-tests' } elseif ($Suite -in @('TargetFirewall','TargetTopology','TargetReports','TargetReportUI','TargetProvision','TargetLifecycle','TargetLifecycleBatch','ApiStatusContracts','ApiJsonLaunch','ApiTlsReports','ApiJsonRecovery','TargetStaticRecovery')) { 'firewall-tests' } else { 'runtime' }
         Docker build @buildFlags -f infra/Dockerfile.m0 --target $target -t $workerImage .
         $imageBuilt = $true
-        if ($Suite -notin @('Backup','Dashboard','Environments','Targets','TargetReadiness','TargetPipeline','TargetTopology','TargetReports','TargetReportUI','TargetLaunch','TargetProvision','TargetLifecycle','TargetLifecycleBatch','TestLibrary','TestSuites','TestRegressions','ApiStatusContracts','ApiJsonJobs','ApiSavedContracts','ApiJsonLaunch','ApiTlsReports','ApiJsonRecovery','TargetStaticRecovery')) {
+        if ($Suite -eq 'TargetHostRecovery') {
+            . ./scripts/TargetHostRecoveryAcceptance.ps1
+            Invoke-QAForgeHostRecoveryAcceptance -Project $project -Root $root -WorkerImage $workerImage
+        } elseif ($Suite -notin @('Backup','Dashboard','Environments','Targets','TargetReadiness','TargetPipeline','TargetTopology','TargetReports','TargetReportUI','TargetLaunch','TargetProvision','TargetLifecycle','TargetLifecycleBatch','TestLibrary','TestSuites','TestRegressions','ApiStatusContracts','ApiJsonJobs','ApiSavedContracts','ApiJsonLaunch','ApiTlsReports','ApiJsonRecovery','TargetStaticRecovery')) {
             $testArgs = @('-q','-rP','-p','no:cacheprovider')
             switch ($Suite) {
                 'Navigation' { $testArgs += 'backend/tests/http_browser_acceptance.py' }

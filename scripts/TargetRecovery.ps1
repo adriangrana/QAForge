@@ -2,6 +2,15 @@
 # Controlled split topology only. No production launch or automatic restart.
 # A trusted host owns Docker and retains the canonical manifest/digest privately.
 # Refuse ambiguous identities; never use prefix/wildcard deletion.
+# Exact known helper names are part of the same ownership contract. Helpers
+# precede namespace holders and mounted resources in cleanup order.
+function Get-QAForgeSplitRoles {
+    param([ValidateSet('static','json')][string]$Profile)
+    $helpers = @('init-connector','init-cert','init-trust','init-plan','certificate','stage','firewall')
+    if ($Profile -ceq 'static') { $helpers += 'init-ipc'; $helpers += 'browser' }
+    return @($helpers + @('broker','connector','holder','canary','upstream'))
+}
+
 function Remove-QAForgeOwnedSplitContainers {
     param([string]$Project,[guid]$SessionId,[string]$Digest,[ValidateSet('static','json')][string]$Profile='static')
     if ($Project -cnotmatch '^qaforge-m1-(test|focus)-[a-f0-9]{8}$' -or
@@ -12,13 +21,17 @@ function Remove-QAForgeOwnedSplitContainers {
     $projectKey = "qaforge.$Profile.project"
     $sessionLabel = "$sessionKey=$($SessionId.ToString())"
     $owned = @((Docker ps -a --no-trunc --filter "label=$sessionLabel" --format '{{.ID}}') | Where-Object { $_ })
-    $roles = if ($Profile -ceq 'json') { @('broker','connector','holder','canary','upstream') } else { @('browser','broker','connector','holder','canary','upstream') }
+    $roles = @(Get-QAForgeSplitRoles -Profile $Profile)
     $byRole = @{}
     # Independent exact-name query detects missing/mismatched ownership labels.
-    foreach ($role in $roles) {
-        $name = "^/$Project-$prefix-$role$"
-        $named = @((Docker ps -a --no-trunc --filter "name=$name" --format '{{.ID}}') | Where-Object { $_ })
-        if ($named.Count -gt 1 -or ($named.Count -eq 1 -and $owned -cnotcontains $named[0])) { throw 'Controlled role name has conflicting ownership' }
+    $expectedNames = @($roles | ForEach-Object { "$Project-$prefix-$_" })
+    $named = @((Docker ps -a --no-trunc --format '{{.ID}} {{.Names}}') | Where-Object {
+        $parts = $_ -split ' ',2
+        $parts.Count -eq 2 -and $expectedNames -ccontains $parts[1]
+    })
+    foreach ($entry in $named) {
+        $id = ($entry -split ' ',2)[0]
+        if ($owned -cnotcontains $id) { throw 'Controlled role name has conflicting ownership' }
     }
     # Complete validation before any deletion. Inspect exact IDs, not user names.
     foreach ($id in $owned) {
@@ -41,8 +54,5 @@ function Remove-QAForgeOwnedSplitContainers {
         if (((Docker ps -a --no-trunc --filter "id=$id" --format '{{.ID}}') -join '').Trim()) { throw 'Recovered container remains present' }
     }
     if (((Docker ps -a --no-trunc --filter "label=$sessionLabel" --format '{{.ID}}') -join '').Trim()) { throw 'Recovered session still owns containers' }
-    foreach ($role in $roles) {
-        $name = "^/$Project-$prefix-$role$"
-        if (((Docker ps -a --no-trunc --filter "name=$name" --format '{{.ID}}') -join '').Trim()) { throw 'Controlled role name still present' }
-    }
+    if (@((Docker ps -a --format '{{.Names}}') | Where-Object { $expectedNames -ccontains $_ }).Count) { throw 'Controlled role name still present' }
 }

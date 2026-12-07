@@ -16,6 +16,14 @@ function Wait-QAForgeSplitExit {
 # Disposable integrated split connector gate; never a production launcher.
 function Invoke-QAForgeTargetTopologyAcceptance {
     param([string]$Project,[string]$Root,[string]$WorkerImage,[string]$Base,[hashtable]$Headers,[guid]$ProjectId,[switch]$PersistReport,[switch]$VerifyDashboard,[switch]$ManifestRun,[switch]$CancelRun,[switch]$RecoveryRun,[switch]$ComparisonRun)
+    . ./scripts/TargetHostSupervisor.ps1
+    $forward = @{}
+    foreach ($key in $PSBoundParameters.Keys) { $forward[$key] = $PSBoundParameters[$key] }
+    Invoke-QAForgeControlledSupervisor -Project $Project -Operation { Invoke-QAForgeTargetTopologyAcceptanceCore @forward }
+}
+
+function Invoke-QAForgeTargetTopologyAcceptanceCore {
+    param([string]$Project,[string]$Root,[string]$WorkerImage,[string]$Base,[hashtable]$Headers,[guid]$ProjectId,[switch]$PersistReport,[switch]$VerifyDashboard,[switch]$ManifestRun,[switch]$CancelRun,[switch]$RecoveryRun,[switch]$ComparisonRun)
     if ($Project -cnotmatch '^qaforge-m1-(test|focus)-[a-f0-9]{8}$') { throw 'Split topology requires a disposable project' }
     if ($VerifyDashboard -and -not $PersistReport) { throw 'Dashboard gate requires real persisted observations' }
     $abnormalRun = $CancelRun -or $RecoveryRun
@@ -84,12 +92,12 @@ function Invoke-QAForgeTargetTopologyAcceptance {
             Docker volume create @runLabels $vol | Out-Null
             $vols += $vol
             $mounts[$name] = "type=volume,source=$vol,target=/$name,volume-nocopy"
-            Docker run --rm --network none --user 0:0 --cap-drop ALL --cap-add CHOWN --security-opt no-new-privileges --mount $mounts[$name] $WorkerImage python $material init "/$name"
+            Docker run --rm --name "$Project-split-init-$name" @runLabels --network none --user 0:0 --cap-drop ALL --cap-add CHOWN --security-opt no-new-privileges --mount $mounts[$name] $WorkerImage python $material init "/$name"
         }
-        Docker run --rm --network none --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges --mount $mounts.cert --mount $mounts.trust $WorkerImage python $material certificate-and-trust
+        Docker run --rm --name "$Project-split-certificate" @runLabels --network none --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges --mount $mounts.cert --mount $mounts.trust $WorkerImage python $material certificate-and-trust
         $planMountArgs = @()
         if ($ManifestRun) {
-            $planText | & docker.exe run --rm -i --network none --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges -e PYTHONPATH=/app/backend --mount $mounts.plan $WorkerImage python -m qaforge.target_runtime stage $planDigest
+            $planText | & docker.exe run --rm -i --name "$Project-split-stage" @runLabels --network none --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges -e PYTHONPATH=/app/backend --mount $mounts.plan $WorkerImage python -m qaforge.target_runtime stage $planDigest
             if ($LASTEXITCODE -ne 0) { throw 'Verified manifest staging failed' }
             $planMountArgs = @('--mount',"$($mounts.plan),readonly")
             $planText | & docker.exe @compose exec -T api python -m qaforge.m2_target_launch check $planDigest
@@ -108,7 +116,7 @@ function Invoke-QAForgeTargetTopologyAcceptance {
         $holderIp = Wait-QAForgeFirewallFixture -Id $holder -Network $net -ReadyMarker 'Fixture connector namespace ready' -Log (Join-Path $Root 'split-holder-start.log')
         if (@(@($upstreamIp,$canaryIp,$holderIp) | Select-Object -Unique).Count -ne 3) { throw 'Fixture addresses not distinct' }
         Docker exec $holder python $fixture baseline $canaryIp
-        $setup = @('--rm','--network',"container:$holder",'--user','0:0','--cap-drop','ALL','--cap-add','NET_ADMIN','--security-opt','no-new-privileges','--pids-limit','32','--memory','128m','-e','PYTHONPATH=/app/backend')
+        $setup = @('--rm','--name',"$Project-split-firewall") + $runLabels + @('--network',"container:$holder",'--user','0:0','--cap-drop','ALL','--cap-add','NET_ADMIN','--security-opt','no-new-privileges','--pids-limit','32','--memory','128m','-e','PYTHONPATH=/app/backend')
         Docker run @setup $WorkerImage python $control apply $upstreamIp
         # The connector starts only after the policy was installed. No DB network or TLS key.
         $connectorArgs = @('connector') + $identity + @($upstreamIp,$canaryIp)
@@ -233,7 +241,10 @@ function Invoke-QAForgeTargetTopologyAcceptance {
         Docker run --rm --init --network none --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m --mount "$($mounts.ipc),readonly" $WorkerImage python -m pytest -q -p no:cacheprovider backend/tests/target_pipeline_acceptance.py | Tee-Object -FilePath (Join-Path $Root 'split-browser.log')
         }
         foreach ($item in @(@{id=$broker;name='broker'},@{id=$connector;name='connector'},@{id=$server;name='upstream'})) {
-            $code = ((Docker wait $item.id) -join '').Trim()
+            if ($ManifestRun) {
+                Wait-QAForgeSplitExit -Id $item.id -Clock $executionClock -Limit 40
+                $code = '0'
+            } else { $code = ((Docker wait $item.id) -join '').Trim() }
             Docker logs $item.id | Tee-Object -FilePath (Join-Path $Root "split-$($item.name).log")
             if ($code -cne '0') { throw "Split $($item.name) did not complete successfully" }
         }

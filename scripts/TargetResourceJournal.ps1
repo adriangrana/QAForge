@@ -7,8 +7,7 @@ function Get-QAForgeSplitResourceSpec {
     $prefix = if ($Profile -ceq 'json') { 'json' } else { 'split' }
     $suffixes = @('connector','cert','trust','plan')
     if ($Profile -ceq 'static') { $suffixes += 'ipc' }
-    $roles = @('broker','connector','holder','canary','upstream')
-    if ($Profile -ceq 'static') { $roles += 'browser' }
+    $roles = @(Get-QAForgeSplitRoles -Profile $Profile)
     [pscustomobject]@{
         project=$Project; session=$SessionId.ToString(); digest=$Digest; profile=$Profile
         network="$Project-$prefix-net"
