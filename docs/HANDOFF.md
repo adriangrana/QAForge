@@ -47,7 +47,21 @@ No native Windows PowerShell, Docker or PostgreSQL available to assistant; sourc
 
 ## Next operator action
 
-No additional test required on this documentation-only checkpoint. Keep the 15-stage batch artifacts and both controlled-run summaries privately. Do not repeat the expensive matrix until implementation changes require acceptance.
+Owner requested a fictional web application instead of the live personal-data application. Added independent Northstar Test Lab in backend/testlab: stdlib HTTP server, clean/defective versions, four linked HTML routes (/, /catalog, /orders, /support), two JSON endpoints, disabled support form, all writes denied, no database, no credentials and no outbound connections. compose.testlab.yaml publishes only localhost 3101/3102, separate Compose project and no volumes; do not expose externally. Added native TargetLab gate: genuine HTTP smoke tests, then separate TLS lab process per variant on existing manifest-owned internal topology with separate QAForge disposable projects, exact four-path budget, private certificate, actual Chromium, durable reservations, independent kernel firewall and strict SNI/GET sequence. Clean expected all 200; defective expected 200,404,500,200. Observations not confirmed findings. Fixture-only logical example.com mapping retained; no public traffic, arbitrary target launcher, external DNS or private IP exception. Added TargetLab as stage 16 of future consolidated Test-M2.3.ps1. Existing 15-stage result remains prior evidence. Focused TargetLab is immediate next operator gate; no full repeat for this increment. Native Windows/Docker execution not available to assistant; source inspected only unless separately recorded. No schema or persistent workspace mutation.
+
+Run only the new focused gate from Git Bash in a clean validation checkout:
+
+```bash
+cd ~/Documents/Repository/QAForge-durable-validation
+git fetch origin
+git status --short
+git switch --detach origin/feature/m2-durable-admission
+git rev-parse HEAD
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-PowerShellSyntax.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite TargetLab -Port 18084
+```
+
+The focused suite provisions its own two lab instances; no manual startup required. Optional independent browser demo documented in [TESTLAB.md](TESTLAB.md). No connection to existing port 3100. General production provisioner and real target activation remain pending.
 
 ## Next development priorities
 

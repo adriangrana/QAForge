@@ -1,0 +1,33 @@
+services:
+  clean:
+    build:
+      context: .
+      dockerfile: infra/Dockerfile.testlab
+    command: ["--variant","clean"]
+    ports: ["127.0.0.1:3101:8080"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz',timeout=2).close()"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+  defective:
+    build:
+      context: .
+      dockerfile: infra/Dockerfile.testlab
+    command: ["--variant","defective"]
+    ports: ["127.0.0.1:3102:8080"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz',timeout=2).close()"]
+      interval: 3s
+      timeout: 3s
+      retries: 10

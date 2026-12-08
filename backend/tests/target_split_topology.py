@@ -27,6 +27,7 @@ from target_pipeline_broker import ORIGIN, SCOPE, HOME, CATALOG, IPC_PATH
 
 CONNECTOR_PATH = "/connector/transport.sock"
 LOGICAL_IP = "1.1.1.1"
+LAB_SCOPE = ProposedReadScope(ORIGIN, ("/", "/catalog", "/orders", "/support"))
 
 
 def identities(values):
@@ -128,7 +129,7 @@ def connector_worker(intent, binding, actual, canary, terminal=None, manifest=No
                 with peer:
                     connector.serve(peer)
     # Counts below are assertions of this synthetic acceptance, never a service stop condition.
-    expected = 1 if terminal == "cancelled" else 2
+    expected = 1 if terminal == "cancelled" else (manifest.max_pages if manifest is not None else 2)
     assert dials == [(LOGICAL_IP, 443)] * expected
     print(f"Split connector verified {expected} pinned TLS dials; kernel canary blocked", flush=True)
 
@@ -175,7 +176,7 @@ def broker(intent, binding, manifest=None, expected_terminal='completed'):
         result = supervise_manifest_broker(manifest)
     assert result is Outcome(expected_terminal), result.value
     row = sessions.open_session(intent)
-    expected = 1 if expected_terminal == "cancelled" else 2
+    expected = 1 if expected_terminal == "cancelled" else (manifest.max_pages if manifest is not None else 2)
     assert row["requests_used"] == expected and row["close_reason"] == expected_terminal and row["closed_at"] is not None
     try:
         sessions.open_fresh_session(intent)
@@ -196,6 +197,18 @@ def main():
         assert outcome is Outcome.COMPLETED, outcome.value
     elif len(args) == 6 and args[0] == "broker":
         broker(*identities(args[1:]))
+    elif len(args) in (2, 5) and args[0] in ("lab-manifest-broker", "lab-manifest-connector"):
+        plan = load_manifest(PLAN_PATH, args[1])
+        assert (plan.binding.policy.scope == LAB_SCOPE and plan.binding.addresses == (LOGICAL_IP,)
+                and plan.intent.max_requests == plan.max_pages == 4
+                and plan.intent.seconds == 35 and plan.start_path == "/")
+        if args[0] == "lab-manifest-broker" and len(args) == 2:
+            broker(plan.intent, plan.binding, manifest=plan)
+        elif args[0] == "lab-manifest-connector" and len(args) == 5 and args[4] == "completed":
+            outcome = run_bounded(connector_worker, (plan.intent, plan.binding, args[2], args[3], "completed", plan), seconds=45)
+            assert outcome is Outcome.COMPLETED, outcome.value
+        else:
+            raise SystemExit("Invalid lab manifest fixture role")
     elif len(args) in (2, 4, 5) and args[0] in ("manifest-broker", "manifest-connector", "manifest-cancel-broker"):
         plan = load_manifest(PLAN_PATH, args[1])
         # These fixture-only entrypoints still have the existing controlled
