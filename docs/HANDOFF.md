@@ -57,11 +57,10 @@ git fetch origin
 git status --short
 git switch --detach origin/feature/m2-durable-admission
 git rev-parse HEAD
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-PowerShellSyntax.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite TargetLab -Port 18084
 ```
 
-The focused suite provisions its own two lab instances; no manual startup required. Optional independent browser demo documented in [TESTLAB.md](TESTLAB.md). No connection to existing port 3100. General production provisioner and real target activation remain pending.
+The focused suite first parses tracked PowerShell files, then provisions its own two lab instances; no manual startup required. Optional independent browser demo documented in [TESTLAB.md](TESTLAB.md). No connection to existing port 3100. General production provisioner and real target activation remain pending.
 
 ## Next development priorities
 

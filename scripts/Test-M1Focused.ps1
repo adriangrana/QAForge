@@ -46,6 +46,12 @@ try {
         New-Item -ItemType Directory -Path $root -Force | Out-Null
         . ./scripts/ValidationEvidence.ps1
         $validationEvidence = New-QAForgeValidationEvidence -Suite $Suite -ColdBuild ([bool]$ColdBuild)
+        if ($Suite -eq 'TargetLab') {
+            $syntax = & ./scripts/Test-PowerShellSyntax.ps1
+            if ($syntax.status -cne 'passed' -or $syntax.parser_errors -ne 0 -or $syntax.files -lt 1) { throw 'Invalid syntax preflight' }
+            $syntax | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $root 'syntax-preflight.json') -Encoding UTF8
+            Check $true "native PowerShell syntax preflight ($($syntax.files) tracked files)"
+        }
         $buildFlags = @('--platform','linux/amd64')
         if ($ColdBuild) { $buildFlags += '--no-cache' }
         $target = if ($Suite -eq 'Exports') { 'export-tests' } elseif ($Suite -in @('TargetFirewall','TargetTopology','TargetReports','TargetReportUI','TargetProvision','TargetLifecycle','TargetLifecycleBatch','ApiStatusContracts','ApiJsonLaunch','ApiTlsReports','ApiJsonRecovery','TargetStaticRecovery','TargetLab')) { 'firewall-tests' } else { 'runtime' }

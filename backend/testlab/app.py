@@ -2,6 +2,7 @@
 import argparse
 from html import escape
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from socketserver import TCPServer
 import json
 import ssl
 import time
@@ -134,6 +135,12 @@ class LabServer(HTTPServer):
         self.sni = []
         self.context = None
         super().__init__(address, LabHandler)
+
+    def server_bind(self):
+        # HTTPServer normally performs getfqdn() on bind. No name resolution
+        # is needed for this deterministic numeric-address lab.
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
     def get_request(self):
         raw, address = super().get_request()
