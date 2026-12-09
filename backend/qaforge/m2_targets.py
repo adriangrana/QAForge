@@ -3,6 +3,7 @@ from uuid import UUID
 
 from . import m1_store as store
 from .target_configuration import proposal, present
+from .lab_profile import ORIGINS, profile_for
 
 MAX_PROPOSALS = 20
 
@@ -33,11 +34,13 @@ def list_targets(project_id: UUID, environment_id: UUID):
         _lock_environment(conn, project_id, environment_id)
         now = _now(conn)
         return [present(row, now) for row in conn.execute(
-            """SELECT * FROM target_read_policies WHERE project_id=%s AND environment_id=%s
-               ORDER BY created_at DESC,id DESC""", (project_id, environment_id)).fetchall()]
+            """SELECT * FROM target_read_policies WHERE project_id=%s AND environment_id=%s AND NOT (origin=ANY(%s))
+               ORDER BY created_at DESC,id DESC""", (project_id, environment_id, list(ORIGINS.values()))).fetchall()]
 
 
 def create(project_id, environment_id, target_id, origin, paths, max_requests, validity_hours):
+    if profile_for(origin) is not None:
+        raise ValueError("Reserved lab identity; use explicit lab launch")
     policy, hours = proposal(project_id, environment_id, origin, paths, max_requests, validity_hours)
     if type(target_id) is not UUID or not target_id.int:
         raise ValueError("Invalid target key")
@@ -73,7 +76,7 @@ def change(project_id, environment_id, target_id, digest, *, approve: bool):
         row = conn.execute(
             """SELECT * FROM target_read_policies WHERE project_id=%s AND environment_id=%s
                AND id=%s FOR UPDATE""", (project_id, environment_id, target_id)).fetchone()
-        if row is None:
+        if row is None or profile_for(row["origin"]) is not None:
             raise TargetMissing("Target not found")
         now = _now(conn)
         view = present(row, now)

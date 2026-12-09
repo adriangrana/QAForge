@@ -8,6 +8,7 @@ from psycopg.types.json import Jsonb
 from . import m1_store as store
 from . import m2_target_sessions as sessions
 from .target_session import SessionIntent, approved_policy
+from .lab_profile import profile_for
 from .target_launch import MAX_PLAN_BYTES, LaunchPlan, decode_plan
 from .target_report import MAX_REPORT_BYTES, normalize_report, report_digest
 from .target_comparison import compare_reports
@@ -22,6 +23,8 @@ def import_controlled_report(intent, payload, *, start_path, max_pages, manifest
         if (row is None or row["closed_at"] is None or row["close_reason"] != "completed"
                 or type(max_pages) is not int or not 1 <= max_pages <= min(intent.max_requests, env["max_requests"])):
             raise ValueError("Completed bounded session required")
+        if profile_for(target["origin"]) is not None and target["revoked_at"] is not None:
+            raise ValueError("Revoked lab result cannot be published")
         claimed_digest = row.get("launch_manifest_sha256")
         if claimed_digest is not None:
             if (type(manifest) is not LaunchPlan or manifest.intent != intent

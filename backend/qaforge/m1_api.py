@@ -21,6 +21,7 @@ from . import m1_activity as activity
 from . import m1_projects as projects
 from . import m1_environments as environments
 from . import m2_targets as targets
+from . import m2_lab_runs as lab_runs
 from . import m2_target_reports as target_reports
 from . import m2_target_json_reports as json_reports
 from .project_policy import SCOPE_VERSION
@@ -398,6 +399,40 @@ def target_operation(operation, *args, **kwargs):
         raise HTTPException(409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(422, detail="Invalid target configuration") from exc
+
+
+class LaunchLab(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    profile: Literal["clean", "defective"]
+    confirm: bool
+
+
+@app.get("/api/v1/projects/{project_id}/environments/{environment_id}/lab-runs",
+         dependencies=[Depends(authorize)])
+def list_lab_runs(project_id: UUID, environment_id: UUID):
+    return {"items": target_operation(lab_runs.list_runs, project_id, environment_id),
+            "external_execution": False}
+
+
+@app.post("/api/v1/projects/{project_id}/environments/{environment_id}/lab-runs",
+          status_code=202, dependencies=[Depends(authorize)])
+def launch_lab(project_id: UUID, environment_id: UUID, body: LaunchLab,
+               idempotency_key: UUID = Header(alias="Idempotency-Key")):
+    if body.confirm is not True:
+        raise HTTPException(422, detail="Explicit lab confirmation required")
+    return target_operation(lab_runs.enqueue, project_id, environment_id, idempotency_key, body.profile)
+
+
+@app.get("/api/v1/projects/{project_id}/environments/{environment_id}/lab-runs/{target_id}",
+         dependencies=[Depends(authorize)])
+def lab_run(project_id: UUID, environment_id: UUID, target_id: UUID):
+    return target_operation(lab_runs.get, project_id, environment_id, target_id)
+
+
+@app.post("/api/v1/projects/{project_id}/environments/{environment_id}/lab-runs/{target_id}/cancel",
+          dependencies=[Depends(authorize)])
+def cancel_lab_run(project_id: UUID, environment_id: UUID, target_id: UUID):
+    return target_operation(lab_runs.revoke, project_id, environment_id, target_id)
 
 
 @app.get("/api/v1/projects/{project_id}/environments/{environment_id}/targets",
