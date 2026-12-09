@@ -64,3 +64,27 @@ def test_split_topology_fixture_import_and_exact_lab_scope():
         assert LAB_SCOPE.matches(LAB_SCOPE.origin + path, "GET")
         assert not LAB_SCOPE.matches(LAB_SCOPE.origin + path, "POST")
     assert not LAB_SCOPE.matches(LAB_SCOPE.origin + "/api/products", "GET")
+
+
+
+def test_operator_lab_reserved_identities_match_actual_server():
+    from qaforge.lab_profile import ORIGINS, PATHS as APPROVED, lab_scope, profile_for, require_lab_policy
+    from testlab.app import PILOT_HOSTS
+    from uuid import uuid4
+
+    assert APPROVED == PATHS
+    for variant, origin in ORIGINS.items():
+        assert origin == "https://" + PILOT_HOSTS[variant]
+        assert lab_scope(variant).paths == PATHS
+        assert profile_for(origin) == variant
+        assert require_lab_policy({"origin": origin, "paths": list(PATHS),
+                                   "max_requests": 4, "validity_hours": 1}) == variant
+        with LabServer(("127.0.0.1", 0), variant, pilot=True, pilot_host=PILOT_HOSTS[variant]) as server:
+            assert server.pilot_host == PILOT_HOSTS[variant]
+    assert profile_for("https://example.com") is None
+    with pytest.raises(ValueError):
+        lab_scope("https://example.com")
+    with pytest.raises(ValueError):
+        LabServer(("127.0.0.1", 0), "clean", pilot=True, pilot_host=PILOT_HOSTS["defective"])
+    with pytest.raises(ValueError):
+        require_lab_policy({"origin": ORIGINS["clean"], "paths": ["/"], "max_requests": 4, "validity_hours": 1})

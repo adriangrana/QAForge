@@ -125,7 +125,6 @@ function Invoke-QAForgeLabDispatch {
     if ($image -cnotmatch '^sha256:[a-f0-9]{64}$') { throw 'Expected immutable lab worker image ID' }
     $root = Join-Path $ArtifactRoot "lab-$($request.id)"
     if (Test-Path -LiteralPath $root) { throw 'Lab artifact root already exists; no relaunch' }
-    New-Item -ItemType Directory -Path $root -ErrorAction Stop | Out-Null
     $record = [ordered]@{schema='qaforge-lab-dispatch-v1';workspace_project=$Project;request_id=$request.id;
         project_id=$request.project_id;environment_id=$request.environment_id;resource_project=$resourceProject;
         policy_sha256=$request.policy_sha256;profile=$request.profile}
@@ -134,9 +133,12 @@ function Invoke-QAForgeLabDispatch {
     try { $stream.Write($bytes,0,$bytes.Length); $stream.Flush($true) }
     finally { $stream.Dispose() }
     try {
+        New-Item -ItemType Directory -Path $root -ErrorAction Stop | Out-Null
         Invoke-QAForgeTargetTopologyAcceptance -Project $resourceProject -WorkspaceProject $Project -Root $root -WorkerImage $image -Base $base -Headers $headers -ProjectId ([guid]$request.project_id) -PersistReport -ManifestRun -LabProfile $request.profile -LabRequest $request | Out-Host
         $final = Lab-Command @('get',$request.project_id,$request.environment_id,$request.id)
-        if ($final.status -cne 'completed' -or $final.session_id -cne $request.id -or $final.report_sha256 -cnotmatch '^[a-f0-9]{64}$') { throw 'Lab completion not established' }
+        $completed = $final.status -ceq 'completed' -and $final.session_id -ceq $request.id -and $final.report_sha256 -cmatch '^[a-f0-9]{64}$'
+        $revoked = $final.status -ceq 'revoked' -and $final.session_id -ceq $request.id -and $null -eq $final.report_sha256 -and $final.close_reason -cin @('cancelled','completed')
+        if (-not ($completed -or $revoked)) { throw 'Lab completion or acknowledged revocation not established' }
         Remove-Item -LiteralPath $marker -ErrorAction Stop
     } catch {
         # An unknown daemon outcome is not evidence of absence. Revoke

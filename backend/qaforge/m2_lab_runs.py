@@ -41,7 +41,7 @@ def _view(row, now):
     else:
         state = "queued" if policy["status"] == "approved" else policy["status"]
     return {key: row[key] for key in ("id", "project_id", "environment_id", "origin",
-            "policy_sha256", "created_at", "expires_at", "session_id", "report_sha256", "deadline_at")} | {
+            "policy_sha256", "created_at", "expires_at", "session_id", "report_sha256", "deadline_at", "close_reason")} | {
                 "profile": profile, "status": state, "requests_used": row["requests_used"] or 0,
                 "max_requests": REQUESTS, "seconds": SECONDS, "external_execution": False}
 

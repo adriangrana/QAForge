@@ -26,8 +26,9 @@ def initialize(path):
 
 
 def generate_certificate(path, hostname="example.com"):
-    from qaforge.lab_profile import ORIGINS
-    if hostname not in ("example.com", *(origin[8:] for origin in ORIGINS.values())):
+    # This helper also runs directly as a file without PYTHONPATH.
+    if hostname not in ("example.com", "northstar-clean.qaforge.example",
+                        "northstar-defective.qaforge.example"):
         raise ValueError("Unsupported fixture certificate name")
     if os.geteuid() != UID or os.getegid() != GID:
         raise RuntimeError("Certificate generation requires fixture user 10001:10001")

@@ -181,7 +181,7 @@ function Invoke-QAForgeTargetTopologyAcceptanceCore {
         Docker run @setup $WorkerImage python $control apply $upstreamIp
         # The connector starts only after the policy was installed. No DB network or TLS key.
         $connectorArgs = @('connector') + $identity + @($upstreamIp,$canaryIp)
-        $terminalReason = if ($abnormalRun) { 'cancelled' } else { 'completed' }
+        $terminalReason = if ($operatorLab) { 'operator' } elseif ($abnormalRun) { 'cancelled' } else { 'completed' }
         if ($ManifestRun) { $connectorArgs = @('manifest-connector',$planDigest,$upstreamIp,$canaryIp,$terminalReason) }
         if ($LabProfile) { $connectorArgs[0] = 'lab-manifest-connector' }
         $connector = ((Docker run -d --name "$Project-split-connector" @common --network "container:$holder" --mount $mounts.connector --mount "$($mounts.trust),readonly" @planMountArgs $WorkerImage python $fixture @connectorArgs) -join '').Trim()
@@ -217,8 +217,20 @@ function Invoke-QAForgeTargetTopologyAcceptanceCore {
             if ($abnormalRun) { $browserArgs = @('backend/tests/target_cancel_browser.py',$planDigest) }
             $browserId = ((Docker create --name "$Project-split-browser" --init --network none --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m --mount "$($mounts.ipc),readonly" @planMountArgs @runLabels -e PYTHONPATH=/app/backend $WorkerImage python @browserArgs) -join '').Trim()
             if ($browserId -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid browser identity' }; $ids += $browserId
+            function Stop-QAForgeRevokedLab {
+                # A revocation is already durable. Stop the exact browser,
+                # publish trusted cancellation to the supervised roles and
+                # let the manifest-owned finally path verify all cleanup.
+                Docker rm -f $browserId | Out-Null
+                Docker exec $broker python -m qaforge.target_lifecycle signal $planDigest cancelled
+                Wait-QAForgeSplitExit -Id $broker -Clock $executionClock -Limit 35
+                Docker exec $connector python -m qaforge.target_lifecycle signal $planDigest cancelled
+                Wait-QAForgeSplitExit -Id $connector -Clock $executionClock -Limit 38
+                Write-Host 'Lab revocation acknowledged by both supervised roles'
+            }
             if ($operatorLab) {
                 $live = Invoke-RestMethod -Uri $labBase -Headers $Headers -TimeoutSec 5
+                if ($live.status -ceq 'revoking') { Stop-QAForgeRevokedLab; return }
                 if ($live.status -cne 'running') { throw 'Lab admission stopped before browser start' }
             }
             Docker start $browserId | Out-Null
@@ -283,6 +295,7 @@ function Invoke-QAForgeTargetTopologyAcceptanceCore {
             do {
                 if ($operatorLab) {
                     $live = Invoke-RestMethod -Uri $labBase -Headers $Headers -TimeoutSec 5
+                    if ($live.status -ceq 'revoking') { Stop-QAForgeRevokedLab; return }
                     if ($live.status -cne 'running') { throw 'Lab admission stopped during execution' }
                 }
                 $browserRunning = ((Docker inspect --format '{{.State.Running}}' $browserId) -join '').Trim()
@@ -294,6 +307,11 @@ function Invoke-QAForgeTargetTopologyAcceptanceCore {
             Docker logs $browserId | Tee-Object -FilePath (Join-Path $Root 'split-browser.log')
             if (((Docker inspect --format '{{.State.ExitCode}}' $browserId) -join '').Trim() -cne '0') { throw 'Manifest browser worker failed' }
             if (((Docker inspect --format '{{.State.Running}}' $broker) -join '').Trim() -cne 'true') { throw 'Broker exited before trusted browser completion' }
+            if ($operatorLab) {
+                $live = Invoke-RestMethod -Uri $labBase -Headers $Headers -TimeoutSec 5
+                if ($live.status -ceq 'revoking') { Stop-QAForgeRevokedLab; return }
+                if ($live.status -cne 'running') { throw 'Lab admission stopped before completion' }
+            }
             Docker exec $broker python -m qaforge.target_lifecycle signal $planDigest completed
             Check $true "broker stayed alive until the host verified successful browser exit and published terminal decision"
             Wait-QAForgeSplitExit -Id $broker -Clock $executionClock -Limit 35
@@ -337,7 +355,15 @@ function Invoke-QAForgeTargetTopologyAcceptanceCore {
                 Remove-QAForgeJournaledSplitResources -Path $journal -Project $Project -SessionId ([guid]$identity[3]) -Digest $planDigest -Profile static
                 $labCleanupVerified = $true
                 $ids = @()
-                Write-QAForgeDockerOutput (Invoke-QAForgeBoundedDocker -Arguments ($compose + @('exec','-T','api','python','-m','qaforge.m2_target_reports') + $importArgs) -InputText $importPayload)
+                $publication = Invoke-QAForgeBoundedDocker -Arguments ($compose + @('exec','-T','api','python','-m','qaforge.m2_target_reports') + $importArgs) -InputText $importPayload
+                if ($publication.exit_code -ne 0) {
+                    $live = Invoke-RestMethod -Uri $labBase -Headers $Headers -TimeoutSec 5
+                    if ($live.status -ceq 'revoked' -and $null -eq $live.report_sha256) {
+                        Write-Host 'Lab revoked before report publication; cleanup verified'
+                        return
+                    }
+                }
+                Write-QAForgeDockerOutput $publication
                 $saved = Invoke-RestMethod -Uri "$reportBase/$sessionId" -Headers $Headers -TimeoutSec 10
                 if ($saved.session_id -cne $sessionId -or $saved.target_id -cne $labId -or
                     $saved.project_id -cne $pidText -or $saved.environment_id -cne $eidText -or

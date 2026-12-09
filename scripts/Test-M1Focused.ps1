@@ -126,6 +126,54 @@ try {
                     Invoke-QAForgeTargetTopologyAcceptance -Project $project -Root $labRoot -WorkerImage $workerImage -Base $base -Headers $headers -ProjectId $labProject.id -PersistReport -ManifestRun -LabProfile $variant
                 }
                 Check $true "both independent fictional application variants explored and persisted in isolated project scopes"
+                # Actual dashboard queues two runs and revokes a third before claim.
+                $storage = "$($project)_storage"
+                $ui = 'backend/tests/lab_dashboard_ui_acceptance.py'
+                Docker run --rm --init --network $storage --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m -e QAFORGE_API_TOKEN -e QAFORGE_UI_TEST_URL=http://api:8000 $workerImage python -m pytest -q -p no:cacheprovider $ui -k queue_from_dashboard | Tee-Object -FilePath (Join-Path $root 'lab-dashboard-queue.log')
+                Check $true "actual dashboard queued both lab variants, denied arbitrary URLs and revoked a queued run"
+                $labEnv = @((Invoke-RestMethod -Uri "$base/projects/$($formProject.id)/environments" -Headers $headers -TimeoutSec 10).items | Where-Object name -ceq 'Northstar dashboard QA')[0]
+                $labBase = "$base/projects/$($formProject.id)/environments/$($labEnv.id)/lab-runs"
+                if (-not $labEnv -or $labEnv.id -eq $formProject.id) { throw 'Expected independent lab environment' }
+                foreach ($i in 1..2) {
+                    & ./scripts/Invoke-M1Worker.ps1 -Project $project -ArtifactRoot $root -WorkerImage $workerImage -LabWorkerImage $workerImage
+                    if (Test-Path -LiteralPath (Join-Path $root 'lab-dispatch-active.json')) { throw 'Dashboard lab left a recovery marker' }
+                }
+                $launched = @((Invoke-RestMethod -Uri $labBase -Headers $headers -TimeoutSec 10).items)
+                Check (@($launched | Where-Object status -ceq 'completed').Count -eq 2 -and @($launched | Where-Object status -ceq 'revoked').Count -eq 1) "same local dispatcher completed two scoped one-use lab requests"
+                # Model a crash after a durable host intent, before any
+                # provisioned resource or session. Explicit recovery must
+                # revoke only this request and never launch it.
+                $lh = @{Authorization=$headers.Authorization; 'Idempotency-Key'=[guid]::NewGuid().ToString()}
+                $pendingLab = Invoke-RestMethod -Method Post -Uri $labBase -Headers $lh -ContentType 'application/json' -Body '{"profile":"clean","confirm":true}' -TimeoutSec 10
+                $resourceProject = 'qaforge-m1-focus-' + ([guid]$pendingLab.id).ToString('N').Substring(0,8)
+                $activeMarker = Join-Path $root 'lab-dispatch-active.json'
+                $intent = [ordered]@{schema='qaforge-lab-dispatch-v1';workspace_project=$project;request_id=$pendingLab.id;
+                    project_id=$formProject.id;environment_id=$labEnv.id;resource_project=$resourceProject;
+                    policy_sha256=$pendingLab.policy_sha256;profile='clean'}
+                [IO.File]::WriteAllText($activeMarker,($intent | ConvertTo-Json -Compress),[Text.Encoding]::ASCII)
+                & ./scripts/Invoke-M1Worker.ps1 -Project $project -ArtifactRoot $root -WorkerImage $workerImage -LabWorkerImage $workerImage
+                $beforeRecovery = Invoke-RestMethod -Uri "$labBase/$($pendingLab.id)" -Headers $headers -TimeoutSec 10
+                Check ((Test-Path -LiteralPath $activeMarker) -and $beforeRecovery.status -ceq 'queued' -and $null -eq $beforeRecovery.session_id) "retained host intent blocks blind redispatch"
+                & ./scripts/Invoke-M1Worker.ps1 -Project $project -ArtifactRoot $root -WorkerImage $workerImage -LabWorkerImage $workerImage -RecoverInterruptedLab
+                $afterRecovery = Invoke-RestMethod -Uri "$labBase/$($pendingLab.id)" -Headers $headers -TimeoutSec 10
+                Check (-not (Test-Path -LiteralPath $activeMarker) -and $afterRecovery.status -ceq 'revoked' -and $null -eq $afterRecovery.session_id) "explicit recovery verifies absence and revokes unclaimed request without retry"
+                Docker run --rm --init --network $storage --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m -e QAFORGE_API_TOKEN -e QAFORGE_UI_TEST_URL=http://api:8000 $workerImage python -m pytest -q -p no:cacheprovider $ui -k results_from_dashboard | Tee-Object -FilePath (Join-Path $root 'lab-dashboard-results.log')
+                Check $true "actual dashboard shows the two genuine scoped reports and no report for either revoked request"
+                # Verify exact per-request resource absence independently of the
+                # workspace prefix; this catches leaked split resources even
+                # though the outer focused cleanup uses a different project.
+                . ./scripts/TargetRecovery.ps1
+                . ./scripts/TargetResourceJournal.ps1
+                foreach ($request in $launched | Where-Object status -ceq 'completed') {
+                    $resourceProject = 'qaforge-m1-focus-' + ([guid]$request.id).ToString('N').Substring(0,8)
+                    $labRunRoot = Join-Path $root "lab-$($request.id)"
+                    $planFile = Join-Path $labRunRoot 'controlled-launch-plan.json'
+                    $digest = (Get-FileHash -LiteralPath $planFile -Algorithm SHA256).Hash.ToLowerInvariant()
+                    $spec = Read-QAForgeSplitResourceJournal -Path (Join-Path $labRunRoot 'controlled-resources.json') -Project $resourceProject -SessionId ([guid]$request.id) -Digest $digest -Profile static
+                    $roles = Get-QAForgeOwnedSplitContainers -Project $resourceProject -SessionId ([guid]$request.id) -Digest $digest -Profile static
+                    $volumes = Get-QAForgeOwnedSplitStorage $spec
+                    Check (-not $roles.ids.Count -and -not $volumes.volumes.Count -and -not $volumes.network_id) "dashboard lab exact resource absence independently verified"
+                }
             } elseif ($Suite -eq 'TargetStaticRecovery') {
                 . ./scripts/TargetTopologyAcceptance.ps1
                 Invoke-QAForgeTargetTopologyAcceptance -Project $project -Root $root -WorkerImage $workerImage -Base $base -Headers $headers -ProjectId $formProject.id -ManifestRun -RecoveryRun

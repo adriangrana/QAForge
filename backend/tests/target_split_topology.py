@@ -117,7 +117,11 @@ def connector_worker(intent, binding, actual, canary, terminal=None, manifest=No
         assert manifest is not None and manifest.intent == intent and manifest.binding == binding
         reason = serve_connector(manifest, deadline=deadline,
                                  ready=lambda: print("Split restricted connector ready", flush=True))
-        assert reason == terminal
+        if terminal == "operator":
+            assert reason in ("completed", "cancelled")
+            terminal = reason
+        else:
+            assert reason == terminal
     else:
         connector = Connector(plan, deadline=deadline)
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
@@ -131,7 +135,10 @@ def connector_worker(intent, binding, actual, canary, terminal=None, manifest=No
                 with peer:
                     connector.serve(peer)
     # Counts below are assertions of this synthetic acceptance, never a service stop condition.
-    expected = 1 if terminal == "cancelled" else (manifest.max_pages if manifest is not None else 2)
+    operator_cancel = (terminal == "cancelled" and manifest is not None
+                       and profile_for(manifest.binding.policy.scope.origin) is not None)
+    expected = len(dials) if operator_cancel else (1 if terminal == "cancelled" else (manifest.max_pages if manifest is not None else 2))
+    assert not operator_cancel or 0 <= expected <= manifest.max_pages
     assert dials == [(LOGICAL_IP, 443)] * expected
     print(f"Split connector verified {expected} pinned TLS dials; kernel canary blocked", flush=True)
 
@@ -178,9 +185,15 @@ def broker(intent, binding, manifest=None, expected_terminal='completed'):
     else:
         assert manifest.intent == intent and manifest.binding == binding
         result = supervise_manifest_broker(manifest)
-    assert result is Outcome(expected_terminal), result.value
+    operator = expected_terminal == "operator"
+    if operator:
+        assert result in (Outcome.COMPLETED, Outcome.CANCELLED), result.value
+        expected_terminal = result.value
+    else:
+        assert result is Outcome(expected_terminal), result.value
     row = sessions.open_session(intent)
-    expected = 1 if expected_terminal == "cancelled" else (manifest.max_pages if manifest is not None else 2)
+    expected = row["requests_used"] if operator and expected_terminal == "cancelled" else (1 if expected_terminal == "cancelled" else (manifest.max_pages if manifest is not None else 2))
+    assert not operator or 0 <= expected <= manifest.max_pages
     assert row["requests_used"] == expected and row["close_reason"] == expected_terminal and row["closed_at"] is not None
     try:
         sessions.open_fresh_session(intent)
@@ -209,9 +222,10 @@ def main():
                 and plan.intent.max_requests == plan.max_pages == 4
                 and plan.intent.seconds == 35 and plan.start_path == "/")
         if args[0] == "lab-manifest-broker" and len(args) == 2:
-            broker(plan.intent, plan.binding, manifest=plan)
-        elif args[0] == "lab-manifest-connector" and len(args) == 5 and args[4] == "completed":
-            outcome = run_bounded(connector_worker, (plan.intent, plan.binding, args[2], args[3], "completed", plan), seconds=45)
+            broker(plan.intent, plan.binding, manifest=plan,
+                   expected_terminal="operator" if profile is not None else "completed")
+        elif args[0] == "lab-manifest-connector" and len(args) == 5 and args[4] == ("operator" if profile is not None else "completed"):
+            outcome = run_bounded(connector_worker, (plan.intent, plan.binding, args[2], args[3], args[4], plan), seconds=45)
             assert outcome is Outcome.COMPLETED, outcome.value
         else:
             raise SystemExit("Invalid lab manifest fixture role")
