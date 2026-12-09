@@ -19,6 +19,7 @@ from qaforge.target_connector import Connector, ConnectorPlan
 from qaforge.target_deadline import Outcome, run_bounded
 from qaforge.target_egress import EgressBinding
 from qaforge.target_session import SessionDenied, SessionIntent
+from qaforge.target_scope import ProposedReadScope
 from qaforge.target_runtime import PLAN_PATH, load_manifest
 from qaforge.target_lifecycle import TERMINAL_PATH, read_terminal
 from qaforge.target_roles import serve_broker, serve_connector, supervise_manifest_broker

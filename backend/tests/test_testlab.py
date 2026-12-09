@@ -47,3 +47,20 @@ def test_variants_are_strict_and_payloads_deterministic():
     for variant in ("clean", "defective"):
         assert response(variant, "/api/summary") == response(variant, "/api/summary")
         assert response(variant, "/catalog?extra=1")[0] == 404
+
+
+def test_split_topology_fixture_import_and_exact_lab_scope():
+    # The actual native fixture is imported before any Docker topology starts.
+    # Catch missing imports or invalid module-level scope declarations here.
+    from target_split_topology import LAB_SCOPE, LOGICAL_IP, SCOPE
+    from qaforge.target_scope import ProposedReadScope
+
+    assert type(LAB_SCOPE) is ProposedReadScope
+    assert LAB_SCOPE.origin == SCOPE.origin == "https://example.com"
+    assert LAB_SCOPE.paths == PATHS
+    assert LOGICAL_IP == "1.1.1.1"
+    assert SCOPE.paths == ("/", "/catalog")
+    for path in PATHS:
+        assert LAB_SCOPE.matches(LAB_SCOPE.origin + path, "GET")
+        assert not LAB_SCOPE.matches(LAB_SCOPE.origin + path, "POST")
+    assert not LAB_SCOPE.matches(LAB_SCOPE.origin + "/api/products", "GET")

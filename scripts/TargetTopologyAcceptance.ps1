@@ -131,7 +131,15 @@ function Invoke-QAForgeTargetTopologyAcceptanceCore {
         $canaryIp = Wait-QAForgeFirewallFixture -Id $canary -Network $net -ReadyMarker 'Fixture TCP and UDP listeners ready' -Log (Join-Path $Root 'split-canary-start.log')
         $holderIp = Wait-QAForgeFirewallFixture -Id $holder -Network $net -ReadyMarker 'Fixture connector namespace ready' -Log (Join-Path $Root 'split-holder-start.log')
         if (@(@($upstreamIp,$canaryIp,$holderIp) | Select-Object -Unique).Count -ne 3) { throw 'Fixture addresses not distinct' }
-        Docker exec $holder python $fixture baseline $canaryIp
+        # This fixed synthetic probe contains no credentials or target content.
+        # Retain its own traceback before any container teardown; the generic
+        # native adapter deliberately does not echo arbitrary stderr.
+        $baseline = Invoke-QAForgeBoundedDocker -Arguments @('exec',$holder,'python',$fixture,'baseline',$canaryIp)
+        ($baseline.stdout + "`n" + $baseline.stderr) | Set-Content -LiteralPath (Join-Path $Root 'split-baseline.log') -Encoding UTF8
+        if ($baseline.exit_code -ne 0) {
+            throw "Split baseline probe failed (exit $($baseline.exit_code)); see split-baseline.log"
+        }
+        Write-QAForgeDockerOutput $baseline
         $setup = @('--rm','--name',"$Project-split-firewall") + $runLabels + @('--network',"container:$holder",'--user','0:0','--cap-drop','ALL','--cap-add','NET_ADMIN','--security-opt','no-new-privileges','--pids-limit','32','--memory','128m','-e','PYTHONPATH=/app/backend')
         Docker run @setup $WorkerImage python $control apply $upstreamIp
         # The connector starts only after the policy was installed. No DB network or TLS key.
