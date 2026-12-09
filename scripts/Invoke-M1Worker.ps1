@@ -3,7 +3,9 @@
 param(
     [Parameter(Mandatory=$true)][string]$Project,
     [Parameter(Mandatory=$true)][string]$ArtifactRoot,
-    [string]$WorkerImage = 'qaforge-m0'
+    [string]$WorkerImage = 'qaforge-m0',
+    [string]$LabWorkerImage,
+    [switch]$RecoverInterruptedLab
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
@@ -56,6 +58,8 @@ try {
         return
     }
     Reconcile-ExpiredLeases
+    . (Join-Path $PSScriptRoot 'LabDispatcher.ps1')
+    if (Invoke-QAForgeLabDispatch -Project $Project -ArtifactRoot $ArtifactRoot -WorkerImage $LabWorkerImage -Recover:$RecoverInterruptedLab) { return }
 
     $raw = & docker.exe @compose exec -T api python -m qaforge.m1_jobs claim
     if ($LASTEXITCODE -ne 0) { throw "Claim failed" }

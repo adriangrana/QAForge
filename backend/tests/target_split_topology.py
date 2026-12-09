@@ -20,6 +20,7 @@ from qaforge.target_deadline import Outcome, run_bounded
 from qaforge.target_egress import EgressBinding
 from qaforge.target_session import SessionDenied, SessionIntent
 from qaforge.target_scope import ProposedReadScope
+from qaforge.lab_profile import profile_for, lab_scope
 from qaforge.target_runtime import PLAN_PATH, load_manifest
 from qaforge.target_lifecycle import TERMINAL_PATH, read_terminal
 from qaforge.target_roles import serve_broker, serve_connector, supervise_manifest_broker
@@ -168,7 +169,9 @@ def broker_worker(intent, binding, connections=4, manifest=None):
 def broker(intent, binding, manifest=None, expected_terminal='completed'):
     from qaforge import m2_target_sessions as sessions
     from qaforge.project_policy import DEFAULT_PROJECT
-    assert intent.project_id != DEFAULT_PROJECT and os.environ["QAFORGE_DB_NAME"] == "qaforge"
+    assert (intent.project_id != DEFAULT_PROJECT or
+            (manifest is not None and profile_for(manifest.binding.policy.scope.origin) is not None))
+    assert os.environ["QAFORGE_DB_NAME"] == "qaforge"
     if manifest is None:
         result = supervise_session(intent, broker_worker, (intent,binding,4,None),
                                    open_fresh=sessions.open_fresh_session, close=sessions.close)
@@ -200,7 +203,9 @@ def main():
         broker(*identities(args[1:]))
     elif len(args) in (2, 5) and args[0] in ("lab-manifest-broker", "lab-manifest-connector"):
         plan = load_manifest(PLAN_PATH, args[1])
-        assert (plan.binding.policy.scope == LAB_SCOPE and plan.binding.addresses == (LOGICAL_IP,)
+        profile = profile_for(plan.binding.policy.scope.origin)
+        expected_scope = LAB_SCOPE if profile is None else lab_scope(profile)
+        assert (plan.binding.policy.scope == expected_scope and plan.binding.addresses == (LOGICAL_IP,)
                 and plan.intent.max_requests == plan.max_pages == 4
                 and plan.intent.seconds == 35 and plan.start_path == "/")
         if args[0] == "lab-manifest-broker" and len(args) == 2:

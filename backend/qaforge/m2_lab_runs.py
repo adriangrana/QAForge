@@ -41,7 +41,7 @@ def _view(row, now):
     else:
         state = "queued" if policy["status"] == "approved" else policy["status"]
     return {key: row[key] for key in ("id", "project_id", "environment_id", "origin",
-            "policy_sha256", "created_at", "expires_at", "session_id", "report_sha256")} | {
+            "policy_sha256", "created_at", "expires_at", "session_id", "report_sha256", "deadline_at")} | {
                 "profile": profile, "status": state, "requests_used": row["requests_used"] or 0,
                 "max_requests": REQUESTS, "seconds": SECONDS, "external_execution": False}
 
@@ -128,6 +128,13 @@ def next_request():
     # never authorizes a socket. The durable manifest is claimed by the broker.
     with store.connect() as conn:
         now = targets._now(conn)
+        if conn.execute("""SELECT 1 FROM fixture_jobs WHERE status IN ('running','cancelling')
+                           OR failure_code='lease_expired' LIMIT 1""").fetchone():
+            return None
+        if conn.execute(SELECT + """ WHERE p.origin=ANY(%s) AND s.id IS NOT NULL AND
+                (s.closed_at IS NULL OR (s.close_reason='completed' AND r.session_id IS NULL AND p.revoked_at IS NULL))
+                LIMIT 1""", (list(ORIGIN_VALUES),)).fetchone():
+            return {"blocked": True}
         row = conn.execute(SELECT + """ WHERE p.origin=ANY(%s) AND p.revoked_at IS NULL
                     AND p.approved_at<=%s AND p.expires_at>%s AND s.id IS NULL
                     ORDER BY p.created_at,p.id LIMIT 1""", (list(ORIGIN_VALUES), now, now)).fetchone()

@@ -9,6 +9,7 @@ import time
 
 PATHS = ("/", "/catalog", "/orders", "/support")
 VARIANTS = ("clean", "defective")
+PILOT_HOSTS = {profile: f"northstar-{profile}.qaforge.example" for profile in VARIANTS}
 PRODUCTS = (
     {"sku": "LAB-001", "name": "Cuaderno Atlas", "price_cents": 1290, "stock": 12},
     {"sku": "LAB-002", "name": "Lampara Nova", "price_cents": 2490, "stock": 8},
@@ -102,7 +103,7 @@ class LabHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.server.pilot:
-            valid = (self.headers.get("Host") == "example.com"
+            valid = (self.headers.get("Host") == self.server.pilot_host
                      and not self.headers.get("Authorization")
                      and not self.headers.get("Cookie")
                      and self.path in PATHS)
@@ -128,9 +129,12 @@ class LabHandler(BaseHTTPRequestHandler):
 
 
 class LabServer(HTTPServer):
-    def __init__(self, address, variant, *, pilot=False):
+    def __init__(self, address, variant, *, pilot=False, pilot_host="example.com"):
+        if variant not in VARIANTS or pilot_host not in ("example.com", PILOT_HOSTS[variant]):
+            raise ValueError("Invalid fixed lab identity")
         self.variant = variant
         self.pilot = pilot
+        self.pilot_host = pilot_host
         self.observed = []
         self.sni = []
         self.context = None
@@ -159,10 +163,11 @@ def main():
     parser.add_argument("--variant", choices=VARIANTS, required=True)
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--pilot", action="store_true")
+    parser.add_argument("--pilot-host", default="example.com")
     args = parser.parse_args()
     if args.pilot and args.port != 443:
         parser.error("Isolated TLS pilot requires port 443")
-    with LabServer(("0.0.0.0", args.port), args.variant, pilot=args.pilot) as server:
+    with LabServer(("0.0.0.0", args.port), args.variant, pilot=args.pilot, pilot_host=args.pilot_host) as server:
         if not args.pilot:
             server.serve_forever()
             return
@@ -175,7 +180,7 @@ def main():
         deadline = time.monotonic() + 75
         while len(server.observed) < len(PATHS) and time.monotonic() < deadline:
             server.handle_request()
-        if server.observed != [(path, True) for path in PATHS] or server.sni != ["example.com"] * len(PATHS):
+        if server.observed != [(path, True) for path in PATHS] or server.sni != [server.pilot_host] * len(PATHS):
             raise RuntimeError("Lab pilot request sequence or TLS identity mismatch")
         print("Lab upstream verified four exact GETs and TLS SNI", flush=True)
 

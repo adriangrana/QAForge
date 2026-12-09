@@ -25,7 +25,10 @@ def initialize(path):
     print("Fixture volume initialized: uid=10001 gid=10001 mode=0700", flush=True)
 
 
-def generate_certificate(path):
+def generate_certificate(path, hostname="example.com"):
+    from qaforge.lab_profile import ORIGINS
+    if hostname not in ("example.com", *(origin[8:] for origin in ORIGINS.values())):
+        raise ValueError("Unsupported fixture certificate name")
     if os.geteuid() != UID or os.getegid() != GID:
         raise RuntimeError("Certificate generation requires fixture user 10001:10001")
     require_private(path, UID)
@@ -36,7 +39,7 @@ def generate_certificate(path):
     try:
         subprocess.run([
             "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
-            "-subj", "/CN=example.com", "-addext", "subjectAltName=DNS:example.com",
+            "-subj", "/CN=" + hostname, "-addext", "subjectAltName=DNS:" + hostname,
             "-keyout", str(key), "-out", str(cert),
         ], check=True, capture_output=True, timeout=15)
     finally:
@@ -56,8 +59,8 @@ def main():
         initialize(Path(args[1]))
     elif args == ["certificate", "/cert"]:
         generate_certificate(Path(args[1]))
-    elif args == ["certificate-and-trust"]:
-        generate_certificate(Path("/cert"))
+    elif args[:1] == ["certificate-and-trust"] and len(args) in (1, 2):
+        generate_certificate(Path("/cert"), args[1] if len(args) == 2 else "example.com")
         trust = Path("/trust")
         require_private(trust, UID)
         if any(trust.iterdir()):

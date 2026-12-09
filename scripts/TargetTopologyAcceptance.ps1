@@ -15,7 +15,7 @@ function Wait-QAForgeSplitExit {
 
 # Disposable integrated split connector gate; never a production launcher.
 function Invoke-QAForgeTargetTopologyAcceptance {
-    param([string]$Project,[string]$Root,[string]$WorkerImage,[string]$Base,[hashtable]$Headers,[guid]$ProjectId,[switch]$PersistReport,[switch]$VerifyDashboard,[switch]$ManifestRun,[switch]$CancelRun,[switch]$RecoveryRun,[switch]$ComparisonRun,[ValidateSet('clean','defective')][string]$LabProfile)
+    param([string]$Project,[string]$Root,[string]$WorkerImage,[string]$Base,[hashtable]$Headers,[guid]$ProjectId,[switch]$PersistReport,[switch]$VerifyDashboard,[switch]$ManifestRun,[switch]$CancelRun,[switch]$RecoveryRun,[switch]$ComparisonRun,[ValidateSet('clean','defective')][string]$LabProfile,[pscustomobject]$LabRequest,[string]$WorkspaceProject)
     . ./scripts/TargetHostSupervisor.ps1
     $forward = @{}
     foreach ($key in $PSBoundParameters.Keys) { $forward[$key] = $PSBoundParameters[$key] }
@@ -23,13 +23,34 @@ function Invoke-QAForgeTargetTopologyAcceptance {
 }
 
 function Invoke-QAForgeTargetTopologyAcceptanceCore {
-    param([string]$Project,[string]$Root,[string]$WorkerImage,[string]$Base,[hashtable]$Headers,[guid]$ProjectId,[switch]$PersistReport,[switch]$VerifyDashboard,[switch]$ManifestRun,[switch]$CancelRun,[switch]$RecoveryRun,[switch]$ComparisonRun,[ValidateSet('clean','defective')][string]$LabProfile)
+    param([string]$Project,[string]$Root,[string]$WorkerImage,[string]$Base,[hashtable]$Headers,[guid]$ProjectId,[switch]$PersistReport,[switch]$VerifyDashboard,[switch]$ManifestRun,[switch]$CancelRun,[switch]$RecoveryRun,[switch]$ComparisonRun,[ValidateSet('clean','defective')][string]$LabProfile,[pscustomobject]$LabRequest,[string]$WorkspaceProject)
     if ($Project -cnotmatch '^qaforge-m1-(test|focus)-[a-f0-9]{8}$') { throw 'Split topology requires a disposable project' }
     if ($VerifyDashboard -and -not $PersistReport) { throw 'Dashboard gate requires real persisted observations' }
     $abnormalRun = $CancelRun -or $RecoveryRun
     if ($LabProfile -and (-not $ManifestRun -or -not $PersistReport -or $abnormalRun -or $ComparisonRun -or $VerifyDashboard)) { throw 'Lab requires completed isolated manifest mode' }
     $approvedPaths = if ($LabProfile) { @('/','/catalog','/orders','/support') } else { @('/','/catalog') }
     $readBudget = @($approvedPaths).Count
+    $operatorLab = $null -ne $LabRequest
+    $labCleanupVerified = $false
+    if ($operatorLab) {
+        if (-not $LabProfile -or $WorkspaceProject -cnotmatch '^qaforge-m1-(local|(test|focus)-[a-f0-9]{8})$' -or
+            $WorkspaceProject -ceq $Project -or $LabRequest.status -cne 'queued' -or
+            $LabRequest.external_execution -ne $false -or $LabRequest.profile -cne $LabProfile -or
+            $LabRequest.origin -cne "https://northstar-$LabProfile.qaforge.example" -or
+            $LabRequest.project_id -cne $ProjectId.ToString() -or $LabRequest.policy_sha256 -cnotmatch '^[a-f0-9]{64}$' -or
+            $LabRequest.max_requests -ne 4 -or $LabRequest.seconds -ne 35 -or $null -ne $LabRequest.session_id) {
+            throw 'Invalid operator lab request'
+        }
+        $labId = ([guid]$LabRequest.id).ToString()
+        if ($labId -cne $LabRequest.id -or $Project -cne ('qaforge-m1-focus-' + ([guid]$labId).ToString('N').Substring(0,8))) { throw 'Invalid lab resource identity' }
+        $eidText = ([guid]$LabRequest.environment_id).ToString()
+        $hostname = "northstar-$LabProfile.qaforge.example"
+    } else {
+        if ($WorkspaceProject) { throw 'Workspace override is restricted to fixed lab requests' }
+        $WorkspaceProject = $Project
+        $eidText = $ProjectId.ToString()
+        $hostname = 'example.com'
+    }
     if ($CancelRun -and $RecoveryRun) { throw 'Choose exactly one abnormal lifecycle gate' }
     if ($ComparisonRun -and (-not $ManifestRun -or -not $PersistReport -or $abnormalRun)) { throw 'Comparison requires completed manifest observation' }
     if ($abnormalRun -and (-not $ManifestRun -or $PersistReport -or $VerifyDashboard)) { throw 'Abnormal lifecycle requires isolated manifest mode without report import' }
@@ -39,8 +60,8 @@ function Invoke-QAForgeTargetTopologyAcceptanceCore {
     . ./scripts/BoundedNative.ps1
     function Docker { Invoke-QAForgeTopologyDocker -Arguments ([string[]]$args) }
     . ./scripts/TargetFirewallAcceptance.ps1
-    $compose = @('compose','-f','compose.m1.yaml','-p',$Project)
-    $storage = "$($Project)_storage"
+    $compose = @('compose','-f','compose.m1.yaml','-p',$WorkspaceProject)
+    $storage = "$($WorkspaceProject)_storage"
     $net = "$Project-split-net"
     $ids = @()
     $vols = @()
@@ -48,22 +69,38 @@ function Invoke-QAForgeTargetTopologyAcceptanceCore {
     $journal = $null
     $apiId = ((Docker @compose ps --status running -q api) -join '').Trim()
     if ($apiId -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid disposable API identity' }
+    if ($operatorLab) {
+        $apiInfo = @(((Docker inspect $apiId) -join "`n" | ConvertFrom-Json))[0]
+        if ($apiInfo.Id -cne $apiId -or $apiInfo.Config.Labels.'com.docker.compose.project' -cne $WorkspaceProject -or
+            $apiInfo.Config.Labels.'com.docker.compose.service' -cne 'api' -or -not $apiInfo.State.Running -or
+            $null -eq $apiInfo.NetworkSettings.Networks.PSObject.Properties[$storage]) { throw 'Lab workspace API identity mismatch' }
+    }
     $apiImage = ((Docker inspect --format '{{.Image}}' $apiId) -join '').Trim()
     if ($apiImage -cnotmatch '^sha256:[a-f0-9]{64}$') { throw 'Invalid broker image identity' }
     $pidText = $ProjectId.ToString()
-    $targetBase = "$Base/projects/$pidText/environments/$pidText/targets"
-    $h = @{Authorization=$Headers.Authorization; 'Idempotency-Key'=[guid]::NewGuid().ToString()}
-    $targetRequest = @{origin='https://example.com';paths=@($approvedPaths);max_requests=$readBudget;validity_hours=1} | ConvertTo-Json -Compress
-    $target = Invoke-RestMethod -Method Post -Uri $targetBase -Headers $h -ContentType 'application/json' -Body $targetRequest -TimeoutSec 10
-    $approval = @{policy_sha256=$target.policy_sha256;confirm=$true} | ConvertTo-Json -Compress
-    $target = Invoke-RestMethod -Method Post -Uri "$targetBase/$($target.id)/approve" -Headers $Headers -ContentType 'application/json' -Body $approval -TimeoutSec 10
-    if ($target.status -ne 'approved' -or $target.execution_enabled) { throw 'Invalid inactive fixture approval' }
-    $identity = @($pidText,$pidText,$target.id,([guid]::NewGuid().ToString()),$target.policy_sha256)
+    if ($operatorLab) {
+        $labBase = "$Base/projects/$pidText/environments/$eidText/lab-runs/$labId"
+        $current = Invoke-RestMethod -Uri $labBase -Headers $Headers -TimeoutSec 10
+        if ($current.status -cne 'queued' -or $current.policy_sha256 -cne $LabRequest.policy_sha256 -or
+            $current.id -cne $labId -or $current.origin -cne $LabRequest.origin -or
+            $current.project_id -cne $pidText -or $current.environment_id -cne $eidText) { throw 'Lab request no longer launchable' }
+        $target = $current
+        $identity = @($pidText,$eidText,$labId,$labId,$current.policy_sha256)
+    } else {
+        $targetBase = "$Base/projects/$pidText/environments/$pidText/targets"
+        $h = @{Authorization=$Headers.Authorization; 'Idempotency-Key'=[guid]::NewGuid().ToString()}
+        $targetRequest = @{origin='https://example.com';paths=@($approvedPaths);max_requests=$readBudget;validity_hours=1} | ConvertTo-Json -Compress
+        $target = Invoke-RestMethod -Method Post -Uri $targetBase -Headers $h -ContentType 'application/json' -Body $targetRequest -TimeoutSec 10
+        $approval = @{policy_sha256=$target.policy_sha256;confirm=$true} | ConvertTo-Json -Compress
+        $target = Invoke-RestMethod -Method Post -Uri "$targetBase/$($target.id)/approve" -Headers $Headers -ContentType 'application/json' -Body $approval -TimeoutSec 10
+        if ($target.status -ne 'approved' -or $target.execution_enabled) { throw 'Invalid inactive fixture approval' }
+        $identity = @($pidText,$pidText,$target.id,([guid]::NewGuid().ToString()),$target.policy_sha256)
+    }
     $planText = $null
     $planDigest = $null
     if ($ManifestRun) {
         $duration = if ($RecoveryRun) { 20 } else { 35 }
-        $request = @{session_id=$identity[3];project_id=$pidText;environment_id=$pidText;target_id=$target.id;
+        $request = @{session_id=$identity[3];project_id=$pidText;environment_id=$eidText;target_id=$target.id;
             policy_sha256=$target.policy_sha256;max_requests=$readBudget;seconds=$duration;addresses=@('1.1.1.1');start_path='/';max_pages=$readBudget;confirmed=$true}
         $prepared = Invoke-QAForgeBoundedDocker -Arguments ($compose + @('exec','-T','api','python','-m','qaforge.m2_target_launch','prepare')) -InputText ($request | ConvertTo-Json -Compress)
         $lines = @(Write-QAForgeDockerOutput $prepared)
@@ -101,7 +138,7 @@ function Invoke-QAForgeTargetTopologyAcceptanceCore {
             $mounts[$name] = "type=volume,source=$vol,target=/$name,volume-nocopy"
             Docker run --rm --name "$Project-split-init-$name" @runLabels --network none --user 0:0 --cap-drop ALL --cap-add CHOWN --security-opt no-new-privileges --mount $mounts[$name] $WorkerImage python $material init "/$name"
         }
-        Docker run --rm --name "$Project-split-certificate" @runLabels --network none --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges --mount $mounts.cert --mount $mounts.trust $WorkerImage python $material certificate-and-trust
+        Docker run --rm --name "$Project-split-certificate" @runLabels --network none --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges --mount $mounts.cert --mount $mounts.trust $WorkerImage python $material certificate-and-trust $hostname
         $planMountArgs = @()
         if ($ManifestRun) {
             $stageResult = Invoke-QAForgeBoundedDocker -Arguments (@('run','--rm','-i','--name',"$Project-split-stage") + $runLabels + @('--network','none','--user','10001:10001','--cap-drop','ALL','--security-opt','no-new-privileges','-e','PYTHONPATH=/app/backend','--mount',$mounts.plan,$WorkerImage,'python','-m','qaforge.target_runtime','stage',$planDigest)) -InputText $planText
@@ -120,7 +157,7 @@ function Invoke-QAForgeTargetTopologyAcceptanceCore {
             Check $true "same canonical launch manifest staged once with verified digest and readonly mounts; read-only public firewall review retained, no external activation"
         }
         $upstreamRole = if ($ComparisonRun) { 'upstream-clean' } else { 'upstream' }
-        $upstreamArgs = if ($LabProfile) { @('-m','testlab.app','--variant',$LabProfile,'--port','443','--pilot') } else { @($fixture,$upstreamRole) }
+        $upstreamArgs = if ($LabProfile) { @('-m','testlab.app','--variant',$LabProfile,'--port','443','--pilot','--pilot-host',$hostname) } else { @($fixture,$upstreamRole) }
         $server = ((Docker run -d --name "$Project-split-upstream" @common --network $net --sysctl net.ipv4.ip_unprivileged_port_start=0 --mount "$($mounts.cert),readonly" $WorkerImage python @upstreamArgs) -join '').Trim()
         if ($server -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid upstream identity' }; $ids += $server
         $canary = ((Docker run -d --name "$Project-split-canary" @common --network $net --sysctl net.ipv4.ip_unprivileged_port_start=0 $WorkerImage python $control serve) -join '').Trim()
@@ -162,7 +199,7 @@ function Invoke-QAForgeTargetTopologyAcceptanceCore {
         if ($ManifestRun) { $brokerArgs = @('manifest-broker',$planDigest) }
         if ($abnormalRun) { $brokerArgs = @('manifest-cancel-broker',$planDigest) }
         if ($LabProfile) { $brokerArgs[0] = 'lab-manifest-broker' }
-        $broker = ((Docker create --name "$Project-split-broker" @common --network $storage --add-host example.com.:1.1.1.1 --mount $mounts.ipc --mount "$($mounts.connector),readonly" @planMountArgs -e QAFORGE_DB_HOST=db -e QAFORGE_DB_NAME=qaforge -e QAFORGE_DB_USER=qaforge -e QAFORGE_DB_PASSWORD $apiImage python /tmp/target_split_topology.py @brokerArgs) -join '').Trim()
+        $broker = ((Docker create --name "$Project-split-broker" @common --network $storage --add-host "$($hostname).:1.1.1.1" --mount $mounts.ipc --mount "$($mounts.connector),readonly" @planMountArgs -e QAFORGE_DB_HOST=db -e QAFORGE_DB_NAME=qaforge -e QAFORGE_DB_USER=qaforge -e QAFORGE_DB_PASSWORD $apiImage python /tmp/target_split_topology.py @brokerArgs) -join '').Trim()
         if ($broker -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid broker identity' }; $ids += $broker
         Docker cp $fixture "$($broker):/tmp/target_split_topology.py" | Out-Null
         Docker cp backend/tests/target_pipeline_broker.py "$($broker):/tmp/target_pipeline_broker.py" | Out-Null
@@ -180,6 +217,10 @@ function Invoke-QAForgeTargetTopologyAcceptanceCore {
             if ($abnormalRun) { $browserArgs = @('backend/tests/target_cancel_browser.py',$planDigest) }
             $browserId = ((Docker create --name "$Project-split-browser" --init --network none --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m --mount "$($mounts.ipc),readonly" @planMountArgs @runLabels -e PYTHONPATH=/app/backend $WorkerImage python @browserArgs) -join '').Trim()
             if ($browserId -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid browser identity' }; $ids += $browserId
+            if ($operatorLab) {
+                $live = Invoke-RestMethod -Uri $labBase -Headers $Headers -TimeoutSec 5
+                if ($live.status -cne 'running') { throw 'Lab admission stopped before browser start' }
+            }
             Docker start $browserId | Out-Null
             if ($abnormalRun) {
                 $barrierLimit = if ($RecoveryRun) { 12 } else { 20 }
@@ -240,6 +281,10 @@ function Invoke-QAForgeTargetTopologyAcceptanceCore {
                 return
             }
             do {
+                if ($operatorLab) {
+                    $live = Invoke-RestMethod -Uri $labBase -Headers $Headers -TimeoutSec 5
+                    if ($live.status -cne 'running') { throw 'Lab admission stopped during execution' }
+                }
                 $browserRunning = ((Docker inspect --format '{{.State.Running}}' $browserId) -join '').Trim()
                 if ($browserRunning -ceq 'false') { break }
                 if ($browserRunning -cne 'true' -or $executionClock.Elapsed.TotalSeconds -ge 35) { throw 'Manifest browser exceeded execution deadline' }
@@ -277,7 +322,7 @@ function Invoke-QAForgeTargetTopologyAcceptanceCore {
             $payloadFile = Join-Path $Root 'controlled-observations.json'
             Docker cp "$($browserId):/tmp/static-observations.json" $payloadFile | Out-Null
             if ((Get-Item -LiteralPath $payloadFile).Length -gt 1048576) { throw 'Observation payload exceeds limit' }
-            $reportBase = "$Base/projects/$pidText/environments/$pidText/static-reports"
+            $reportBase = "$Base/projects/$pidText/environments/$eidText/static-reports"
             $sessionId = $identity[3]
             $payload = Get-Content -Raw -LiteralPath $payloadFile
             $importArgs = $identity
@@ -285,6 +330,23 @@ function Invoke-QAForgeTargetTopologyAcceptanceCore {
             if ($ManifestRun) {
                 $importArgs = @('manifest',$planDigest)
                 $importPayload = @{plan=$planText;payload=($payload | ConvertFrom-Json)} | ConvertTo-Json -Depth 12 -Compress
+            }
+            if ($operatorLab) {
+                # Publish only after exact owned resource removal. Do not create
+                # test control projects or assert seeded outcomes in user runs.
+                Remove-QAForgeJournaledSplitResources -Path $journal -Project $Project -SessionId ([guid]$identity[3]) -Digest $planDigest -Profile static
+                $labCleanupVerified = $true
+                $ids = @()
+                Write-QAForgeDockerOutput (Invoke-QAForgeBoundedDocker -Arguments ($compose + @('exec','-T','api','python','-m','qaforge.m2_target_reports') + $importArgs) -InputText $importPayload)
+                $saved = Invoke-RestMethod -Uri "$reportBase/$sessionId" -Headers $Headers -TimeoutSec 10
+                if ($saved.session_id -cne $sessionId -or $saved.target_id -cne $labId -or
+                    $saved.project_id -cne $pidText -or $saved.environment_id -cne $eidText -or
+                    $saved.origin -cne $LabRequest.origin -or $saved.report_sha256 -cnotmatch '^[a-f0-9]{64}$') {
+                    throw 'Operator lab report identity mismatch'
+                }
+                $saved | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath (Join-Path $Root 'persisted-static-report.json') -Encoding UTF8
+                Write-Host "Lab report saved: $sessionId"
+                return
             }
             Write-QAForgeDockerOutput (Invoke-QAForgeBoundedDocker -Arguments ($compose + @('exec','-T','api','python','-m','qaforge.m2_target_reports') + $importArgs) -InputText $importPayload)
             $first = Invoke-RestMethod -Uri "$reportBase/$sessionId" -Headers $Headers -TimeoutSec 10
@@ -371,7 +433,7 @@ function Invoke-QAForgeTargetTopologyAcceptanceCore {
         throw $failure
     } finally {
         if ($ManifestRun) {
-            if ($journal) { Remove-QAForgeJournaledSplitResources -Path $journal -Project $Project -SessionId ([guid]$identity[3]) -Digest $planDigest -Profile static }
+            if ($journal -and -not $labCleanupVerified) { Remove-QAForgeJournaledSplitResources -Path $journal -Project $Project -SessionId ([guid]$identity[3]) -Digest $planDigest -Profile static }
         } else {
         try {
             if ($ids.Count -gt 0) {

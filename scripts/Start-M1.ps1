@@ -1,6 +1,6 @@
 # Persistent local workspace; code follows the script, data follows the original Git checkout.
 [CmdletBinding()]
-param([string]$VerifiedBackupFolder, [switch]$AllowLinkedWorktree)
+param([string]$VerifiedBackupFolder, [switch]$AllowLinkedWorktree,[switch]$RecoverInterruptedLab)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 . (Join-Path $PSScriptRoot 'LocalUpgradeSupport.ps1')
@@ -64,6 +64,9 @@ try {
         }
     }
     Invoke-QAForgeDocker build -f infra/Dockerfile.m0 -t qaforge-m0 . | Out-Host
+    Invoke-QAForgeDocker build -f infra/Dockerfile.m0 --target firewall-tests -t qaforge-lab-worker . | Out-Host
+    $labImage = ((Invoke-QAForgeDocker image inspect --format '{{.Id}}' qaforge-lab-worker) -join '').Trim()
+    if ($labImage -cnotmatch '^sha256:[a-f0-9]{64}$') { throw 'Expected immutable local lab worker image' }
     # Only after authentication and upgrade checks, align the DB container configuration.
     Invoke-QAForgeDocker @compose up -d --wait db | Out-Host
     & docker.exe @compose up -d --build --wait --no-deps api
@@ -87,7 +90,10 @@ try {
     Write-Host "Operator token: $($config.api_token)"
     Write-Host 'Keep this terminal open for automatic job dispatch. Ctrl+C stops the foreground dispatcher. PostgreSQL data is retained.'
     while ($true) {
-        & (Join-Path $PSScriptRoot 'Invoke-M1Worker.ps1') -Project $project -ArtifactRoot $root
+        & (Join-Path $PSScriptRoot 'Invoke-M1Worker.ps1') -Project $project -ArtifactRoot $root -LabWorkerImage $labImage -RecoverInterruptedLab:$RecoverInterruptedLab
+        # Explicit recovery applies only to the initial retained marker, not
+        # to any later failure in this dispatcher lifetime.
+        $RecoverInterruptedLab = $false
         Start-Sleep -Seconds 2
     }
 } finally {
