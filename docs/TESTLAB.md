@@ -6,9 +6,16 @@ A separate fictional shop, no real users, database, external services or persist
 docker compose -p qaforge-testlab -f compose.testlab.yaml up -d --build --wait
 ```
 
-- Clean: http://localhost:3101/
-- Defective: http://localhost:3102/
-- Stop: `docker compose -p qaforge-testlab -f compose.testlab.yaml down`
+Docker assigns available host ports automatically. Both services retain internal port 8080 and are published only on 127.0.0.1. Retrieve the actual addresses after startup:
+
+```bash
+docker compose -p qaforge-testlab -f compose.testlab.yaml port clean 8080
+docker compose -p qaforge-testlab -f compose.testlab.yaml port defective 8080
+```
+
+Open each returned address with the `http://` prefix. Assigned ports can change when containers are recreated; query again instead of assuming a fixed URL. Do not reuse the original 3101/3102 suggestions: those are occupied by unrelated owner applications.
+
+Stop only this standalone lab project: `docker compose -p qaforge-testlab -f compose.testlab.yaml down`.
 
 | Path | Clean | Defective |
 | --- | --- | --- |

@@ -1104,6 +1104,10 @@ Owner requested a fictional web application instead of the live personal-data ap
 
 Initial edit transaction stopped at an exact-match guard on the suite registration list; no files or refs changed in that failed attempt. Corrected registration and published 251391a. Inspected published selectors, topology arguments, and default budget limits (10 states, 100 requests, 45 seconds; lab uses 4/4/35). Reference container reports Python 3.13.5 and pytest 9.0.2, but no Docker/pwsh. Attempt to retrieve exact Git revision using git ls-remote failed before connection: Could not resolve host github.com. GitHub connector read/write succeeded; no lab tests actually executed in assistant environment. This checkpoint makes TargetLab invoke native syntax preflight automatically and retain its result, and prevents HTTPServer reverse lookup on bind by using numeric server name. One focused command, no full matrix rerun. Native acceptance pending.
 
+## 2026-12-09 — Avoid standalone Test Lab port conflicts
+
+Owner reports existing applications on the originally proposed ports 3101/3102. The supplied process table lists names/PIDs, not socket bindings; other occupied ports are unknown. Changed both optional standalone Compose publications from fixed host ports to `127.0.0.1::8080`, delegating available-port allocation to Docker rather than guessing or stopping existing services. Retrieve actual ports with `docker compose -p qaforge-testlab -f compose.testlab.yaml port clean 8080` and the corresponding defective command. The isolated TargetLab gate uses private networks and no target host-port publication; its disposable API port 18084 is unchanged and must still be free. No existing application, database, schema, tunnel or accepted runtime changed. Compose syntax/binding behavior on the Windows reference host is not executed here; optional standalone start is not a prerequisite for the pending focused gate.
+
 # Handoff template (append at each functional checkpoint)
 
 - Date, local commit, milestone and status:

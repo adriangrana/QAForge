@@ -4,7 +4,7 @@ services:
       context: .
       dockerfile: infra/Dockerfile.testlab
     command: ["--variant","clean"]
-    ports: ["127.0.0.1:3101:8080"]
+    ports: ["127.0.0.1::8080"]
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -20,7 +20,7 @@ services:
       context: .
       dockerfile: infra/Dockerfile.testlab
     command: ["--variant","defective"]
-    ports: ["127.0.0.1:3102:8080"]
+    ports: ["127.0.0.1::8080"]
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
