@@ -154,14 +154,31 @@ def test_results_from_dashboard():
             page.get_by_role("navigation", name="Main navigation").get_by_role("button", name="Reports", exact=True).click()
             page.get_by_role("navigation", name="Report type").get_by_role("button", name="Static observations", exact=True).click()
             selector = page.get_by_label("Observation report", exact=True)
-            for variant, item in completed.items():
+            # Both reports have four pages and the same paths. Counts alone
+            # do not establish that the asynchronous selection has settled.
+            # Bind assertions to the loaded session AND report digest; then
+            # require exactly one detail and all four exact status cells.
+            for variant in ("defective", "clean", "defective", "clean"):
+                item = completed[variant]
                 selector.select_option(item["session_id"])
-                report = page.get_by_test_id("static-report-detail")
+                expect(selector).to_have_value(item["session_id"])
+                details = page.get_by_test_id("static-report-detail")
+                report = details.and_(page.locator(
+                    f'[data-session-id="{item["session_id"]}"][data-report-sha256="{item["report_sha256"]}"]'))
+                expect(report).to_be_visible()
+                expect(details).to_have_count(1)
                 expect(report.get_by_test_id("static-observed-count")).to_have_text("4")
-                table = report.get_by_role("table", name="Observed pages")
+                table = report.get_by_role("table", name="Observed pages", exact=True)
+                expect(table).to_have_count(1)
                 expect(table.get_by_role("row")).to_have_count(5)
-                expect(table.get_by_role("row").filter(has_text="/catalog")).to_contain_text("200" if variant == "clean" else "404")
-                expect(table.get_by_role("row").filter(has_text="/orders")).to_contain_text("200" if variant == "clean" else "500")
+                expected_statuses = [200] * 4 if variant == "clean" else [200, 404, 500, 200]
+                for path, status in zip(("/", "/catalog", "/orders", "/support"), expected_statuses):
+                    row = table.get_by_role("row").filter(
+                        has=page.get_by_role("cell", name=path, exact=True))
+                    expect(row).to_have_count(1)
+                    expect(row.get_by_role("cell").nth(1)).to_have_text(str(status))
+                expect(details).to_have_count(1)
+                expect(details).to_have_attribute("data-session-id", item["session_id"])
             page.get_by_label("Environment", exact=True).select_option(pid)
             expect(page.get_by_test_id("static-reports-empty")).to_be_visible()
             context.close()

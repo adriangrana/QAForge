@@ -52,7 +52,8 @@ function ObservationDetail({token,base,summary}:{token:string;base:string;summar
     document.body.appendChild(anchor);anchor.click();anchor.remove();
     setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
-  return <div className="static-report-detail" data-testid="static-report-detail">
+  return <div className="static-report-detail" data-testid="static-report-detail"
+    data-session-id={detail.session_id} data-report-sha256={detail.report_sha256}>
     <div className="metrics"><div><span>Pages observed</span><strong data-testid="static-observed-count">{report.observed_count}</strong></div><div><span>Unavailable pages</span><strong>{report.unavailable_count}</strong></div><div><span>Requests consumed</span><strong>{report.requests_used}</strong></div></div>
     <section className="panel"><div className="section-head"><div><h2>Static observation report</h2><p className="mono">{detail.origin}</p></div><button onClick={download}>Download observations JSON</button></div>
       <p className="notice">Controlled fixture · Observations only. HTTP statuses are not confirmed defects. No application-wide coverage claim.</p>
