@@ -51,6 +51,8 @@ def browser_page(browser, pid, eid):
     page = context.new_page()
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("console", lambda message: errors.append(message.text)
+            if "same key" in message.text.lower() or "duplicate key" in message.text.lower() else None)
     page.goto(BASE, wait_until="domcontentloaded")
     page.get_by_label("Operator token").fill(TOKEN)
     page.get_by_role("button", name="Connect", exact=True).click()
@@ -179,8 +181,17 @@ def test_results_from_dashboard():
                     expect(row.get_by_role("cell").nth(1)).to_have_text(str(status))
                 expect(details).to_have_count(1)
                 expect(details).to_have_attribute("data-session-id", item["session_id"])
+                expect(page.get_by_test_id("static-comparison")).to_have_count(1)
             page.get_by_label("Environment", exact=True).select_option(pid)
             expect(page.get_by_test_id("static-reports-empty")).to_be_visible()
+            expect(details).to_have_count(0)
+            expect(page.get_by_test_id("static-comparison")).to_have_count(0)
+            page.get_by_label("Environment", exact=True).select_option(eid)
+            expect(selector).to_be_visible()
+            selector.select_option(completed["defective"]["session_id"])
+            expect(details).to_have_count(1)
+            expect(details).to_have_attribute("data-session-id", completed["defective"]["session_id"])
+            expect(page.get_by_test_id("static-comparison")).to_have_count(1)
             context.close()
             assert not errors, errors
             assert not external, external

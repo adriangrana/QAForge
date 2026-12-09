@@ -151,7 +151,9 @@ export function StaticReports({token,projectId,environmentId}:Props){
     <section className="panel report-toolbar"><div><h2>Static observations</h2><p className="muted">Recent persisted observations (up to 50). Controlled fixtures only; external execution remains disabled.</p>
       {error?<p role="alert" className="error">{error}</p>:items===null?<p role="status">Loading static reports…</p>:items.length===0?<p className="empty" data-testid="static-reports-empty">No static observation reports in this environment.</p>:<label className="filter-label">Observation report<select aria-label="Observation report" value={summary?.session_id??""} onChange={event=>setSelected(event.target.value)}>{items.map(item=><option key={item.session_id} value={item.session_id}>{item.origin} · {timestamp(item.imported_at)} · {item.session_id.slice(0,8)}</option>)}</select></label>}
     </div><button onClick={()=>{setItems(null);setSelected("");setError("");setRevision(n=>n+1)}}>Refresh observations</button></section>
-    {summary&&!error&&<ObservationDetail key={summary.session_id+"/"+revision} token={token} base={base} summary={summary}/>}
-    {summary&&items&&!error&&<CompareObservations key={summary.session_id+"/"+revision} token={token} base={base} candidate={summary} items={items}/>}
+    {/* The detail and comparison are siblings: never give both the same
+        key. Duplicate keys can retain an obsolete detail on report switches. */}
+    {summary&&!error&&<ObservationDetail key={"detail/"+summary.session_id+"/"+revision} token={token} base={base} summary={summary}/>}
+    {summary&&items&&!error&&<CompareObservations key={"comparison/"+summary.session_id+"/"+revision} token={token} base={base} candidate={summary} items={items}/>}
   </div>;
 }
