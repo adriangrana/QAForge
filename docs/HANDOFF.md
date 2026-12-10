@@ -79,6 +79,23 @@ Open http://127.0.0.1:18080/; enter existing operator token locally (never share
 
 Earlier candidate/failure evidence is retained in PROGRESS.md.
 
+## Current M2.3 candidate — sealed kernel provisioning
+
+2026-12-10 — Resume M2.3 after owner visual acceptance of Environments/topbar. Remote development base 0d69dd35051d495ea7d2f98e3067fcea9cd7e8e8 includes integrated prior UX and Environments changes; UX branch 11af87933edf9f751838a1fe21cfc6fb075dd52f is one commit ahead, topbar not merged. Owner asked continued development; no merge or changes to UX branch in this checkpoint. New actual sealed deployment slice: trusted host Invoke-M2SealedProvisioning.ps1 consumes arbitrary canonical static launch manifest and expected digest, checks live approval through exact disposable Compose API before/after, journals intent, resolves local immutable Linux amd64 worker ID, creates network-none holder and private plan/connector/ipc volumes, stages exact manifest once. New qaforge.target_sealed_runtime installs public-address TCP443 default-deny nftables rules in the held loopback-only namespace under only NET_ADMIN, a separate helper independently reads full live ruleset; target_kernel.py validates exact family/table, base hooks, priority, policies, ordered match operands, address set, port, conntrack states, counters and terminal verdicts; unexpected objects rejected. Verifies namespace identity, no non-loopback routes, privilege/mount configuration, no unprivileged nft access, exact ownership and verified cleanup. Retains digest-bound evidence and journal; unknown native outcome leaves journal for explicit reconciliation without restart. No cert/trust overrides, DNS lookups, network attachment, destination reads, session claims, reservations, broker/connector/browser startup, schema changes, new ports or external execution. Actual deployment of a sealed boundary, not a complete public launcher. Worker ID binding is not image provenance verification. Native TargetSealed gate uses two distinct approved synthetic .example origins and single/multiple public-address sets, actual nftables inspection in no-network holder, digest and revoked-approval negatives, independent resource absence and unchanged session ledger; includes unit rule-shape negatives and existing manifest/runtime tests. Added to future aggregate Test-M2.3.ps1 (17 stages). No Docker, pwsh or nft in assistant environment; direct git ls-remote failed DNS resolution, GitHub connector available. No native results claimed; kernel JSON representation compatibility remains to be demonstrated on actual Docker Desktop. No need to rerun unrelated UX or whole matrix for this increment. Full public provisioner, independent routed egress enforcement, active cancellation and host/daemon/power-loss acceptance still open.
+
+Native gate, from clean validation checkout only:
+
+```bash
+cd ~/Documents/Repository/QAForge-durable-validation
+git fetch origin
+git status --short
+git switch --detach origin/feature/m2-durable-admission
+git rev-parse HEAD
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite TargetSealed -Port 18084
+```
+
+On an uncertain outcome, retain the exact journal; inspect with Reconcile-M2ControlledRun.ps1 -Journal <path>, use -ConfirmInterrupted only after confirming the old process has stopped and Docker is stable. No ledger recovery requested for sealed provision (never claimed). Do not touch persistent workspace or other applications. Next: use verified boundary in a real non-fixture role launcher without granting public routes prematurely.
+
 ## Next development priorities
 
 1. Use the accepted independent lab as the next safe development target. Build actual generalized provisioning and dashboard launch from the accepted reusable components; distinguish real deployment from the fixed-fixture wrapper and read-only review. Verify independent egress and crash reconciliation without enabling public execution prematurely. Actual daemon/OS/power-loss testing needs an isolated environment; no authorized staging destination has been provided.

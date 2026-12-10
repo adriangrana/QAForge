@@ -14,7 +14,7 @@ try {
     . ./scripts/ValidationEvidence.ps1
     $source = Get-QAForgeSourceIdentity
     if ($source.dirty) { throw 'M2.3 batch requires a clean working tree' }
-    $suites = @('TargetHostRecovery','TargetReadiness','GatewayBridge','TargetPipeline','TargetEgress','TargetFirewall','TargetConnector','TargetLaunch','TargetReports','TargetReportUI','TargetLifecycle','TargetLifecycleBatch','ApiJsonRecovery','ApiJsonLaunch','ApiTlsReports','TargetLab')
+    $suites = @('TargetHostRecovery','TargetReadiness','GatewayBridge','TargetPipeline','TargetEgress','TargetFirewall','TargetConnector','TargetLaunch','TargetReports','TargetReportUI','TargetLifecycle','TargetLifecycleBatch','ApiJsonRecovery','ApiJsonLaunch','ApiTlsReports','TargetLab','TargetSealed')
     $root = Join-Path $repo ('artifacts/m2-3-acceptance-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $root -ErrorAction Stop | Out-Null
     $summaryPath = Join-Path $root 'summary.json'
