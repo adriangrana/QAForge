@@ -1,9 +1,10 @@
 # QAForge — current maintainer handoff
 
-Last updated: 2026-12-07. Rolling snapshot, not historical log. At every checkpoint update this file and append evidence to [PROGRESS.md](PROGRESS.md). Follow [AGENTS.md](../AGENTS.md).
+Last updated: 2026-12-10. Rolling snapshot, not historical log. At every checkpoint update this file and append evidence to [PROGRESS.md](PROGRESS.md). Follow [AGENTS.md](../AGENTS.md).
 
 ## Current checkpoint
 
+- **UX/UI Audit Remediation (`feature/ux-audit-remediation`, branched from `feature/m2-durable-admission` @ `71343d3`):** All 8 UX/UI defects (`BUG-001`..`BUG-008`) and layout polish items from the `79bca70` E2E audit (`80/83` PASS, `0` Critical/High) are implemented and validated on frontend only (zero backend, schema, dispatcher, firewall, TLS, or dependency changes). Verified via `npm --prefix frontend run build` (PASS, `1.22s`), consolidated 5-resolution Playwright verification `python artifacts/ux-remediation/verify_ux.py` (**14/14 PASS**, `0` overflow, `0` low-contrast, sidebar `6.47:1` @ `11px`, `0` JS errors, `0` Web Storage), and disposable native Docker gate `Test-M1Focused.ps1 -Suite TargetLab -Port 18084` (**24/24 PASS** in `292.19s`, artifact `qaforge-m1-focus-7352a8ac`). Full traceability and before/after screenshots in `artifacts/ux-remediation/`. Persistent `18080` stack untouched; no merge or push performed.
 - Milestone: M2.3 controlled host lifecycle and recovery. Owner confirmed updated persistent application starts and supplied UI screenshots; remaining UX polish deferred to final phase by owner. M0 demo validated; M1 functional acceptance history (273 checks) but formal closure remains open; M2 incomplete; M3/M4 planned.
 - Development branch: feature/m2-durable-admission. Last UI runtime candidate: c701959da4744e1e3e94f350e3c1a8ad0366dc4c. Prior resource journal runtime: 72d919cbd3bf4bc89f08ec8cd83fdcc04656cf31 (exact owner-tested static recovery). New controlled supervisor and batch: c23852c and 47b8c77 plus batch hardening in the revision containing this handoff. Record actual tested HEAD from summary.json.
 - Database schema: 20 (19 fingerprinted tables). No migrations in this controlled supervisor increment.
