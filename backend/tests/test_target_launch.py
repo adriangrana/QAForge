@@ -110,3 +110,38 @@ def test_provisioning_review_binds_exact_public_firewall_and_role_isolation():
     changed = prepare(addresses=("1.1.1.1",))
     other = json.loads(provisioning_review(changed.encode(), changed.digest))
     assert other["firewall_sha256"] != review["firewall_sha256"]
+
+def test_static_broker_receipt_exact_and_minimized():
+    from dataclasses import asdict
+    from qaforge.target_broker_receipt import terminal_receipt, static_bound
+
+    plan = prepare()
+    row = {**asdict(plan.intent), "launch_manifest_sha256": plan.digest,
+           "requests_used": 2, "close_reason": "completed", "created_at": NOW,
+           "deadline_at": NOW+timedelta(seconds=10), "closed_at": NOW+timedelta(seconds=3),
+           "private_unused_field": "not exported"}
+    assert static_bound(plan, row)
+    assert terminal_receipt(plan, row) == {
+        "schema": "qaforge-static-broker-receipt-v1", "session_id": str(plan.intent.id),
+        "manifest_sha256": plan.digest, "requests_used": 2, "close_reason": "completed"}
+    assert not static_bound(replace(plan, start_path="/catalog"), row)
+
+
+@pytest.mark.parametrize("patch", [
+    {"launch_manifest_sha256": None}, {"launch_manifest_sha256": "0"*64},
+    {"id": UUID(int=99)}, {"requests_used": True}, {"requests_used": 4},
+    {"requests_used": -1}, {"close_reason": None}, {"close_reason": "unknown"},
+    {"closed_at": None}, {"closed_at": NOW-timedelta(seconds=1)},
+    {"deadline_at": NOW}, {"deadline_at": NOW+timedelta(seconds=11)}])
+def test_static_broker_receipt_denials(patch):
+    from dataclasses import asdict
+    from qaforge.target_broker_receipt import terminal_receipt
+
+    plan = prepare()
+    row = {**asdict(plan.intent), "launch_manifest_sha256": plan.digest,
+           "requests_used": 2, "close_reason": "completed", "created_at": NOW,
+           "deadline_at": NOW+timedelta(seconds=10), "closed_at": NOW+timedelta(seconds=3)}
+    with pytest.raises(ValueError):
+        terminal_receipt(plan, {**row, **patch})
+    with pytest.raises(ValueError):
+        terminal_receipt(plan, None)

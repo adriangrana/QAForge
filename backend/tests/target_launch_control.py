@@ -104,10 +104,28 @@ def main():
     denied(lambda: claim_manifest(raw, digest))
     denied(lambda: prepare(intent))
     denied(lambda: prepare(replace(fresh(), id=intent.id)))
-    assert sessions.reserve(intent, ORIGIN + "/", "GET") == 1
+    alternate = replace(plan, start_path="/catalog")
+    assert alternate.digest != plan.digest and alternate.intent == intent
+    denied(lambda: sessions.read_static_receipt(plan))
+    denied(lambda: sessions.reserve_static(alternate, ORIGIN + "/", "GET"))
+    denied(lambda: sessions.reserve_static(plan, ORIGIN + "/outside", "GET"))
+    assert sessions.reserve_static(plan, ORIGIN + "/", "GET") == 1
+    assert sessions.still_valid_static(plan, 1, ORIGIN + "/", "GET")
+    assert not sessions.still_valid_static(alternate, 1, ORIGIN + "/", "GET")
+    assert not sessions.still_valid_static(plan, True, ORIGIN + "/", "GET")
+    assert sessions.reserve_static(plan, ORIGIN + "/catalog", "GET") == 2
+    assert not sessions.still_valid_static(plan, 1, ORIGIN + "/", "GET")
+    assert sessions.still_valid_static(plan, 2, ORIGIN + "/catalog", "GET")
     sessions.close(intent, "cancelled")
     denied(lambda: claim_manifest(raw, digest))
     assert not sessions.still_valid(intent, 1, ORIGIN + "/", "GET")
+    assert not sessions.still_valid_static(plan, 2, ORIGIN + "/catalog", "GET")
+    denied(lambda: sessions.reserve_static(plan, ORIGIN + "/", "GET"))
+    denied(lambda: sessions.read_static_receipt(alternate))
+    assert sessions.read_static_receipt(plan) == {
+        "schema": "qaforge-static-broker-receipt-v1", "session_id": str(intent.id),
+        "manifest_sha256": digest, "requests_used": 2, "close_reason": "cancelled"}
+    denied(lambda: sessions.read_static_receipt(prepare(fresh())))
     # Only the claimed synthetic plan is emitted; host retains it as evidence,
     # not as a reusable launch permission.
     print(raw.decode("ascii"))

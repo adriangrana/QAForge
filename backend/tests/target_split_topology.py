@@ -23,7 +23,7 @@ from qaforge.target_scope import ProposedReadScope
 from qaforge.lab_profile import profile_for, lab_scope
 from qaforge.target_runtime import PLAN_PATH, load_manifest
 from qaforge.target_lifecycle import TERMINAL_PATH, read_terminal
-from qaforge.target_roles import serve_broker, serve_connector, supervise_manifest_broker
+from qaforge.target_roles import serve_broker, serve_connector, run_manifest_broker
 from qaforge.target_static_gateway import read_connector_static, supervise_session
 from target_pipeline_broker import ORIGIN, SCOPE, HOME, CATALOG, IPC_PATH
 
@@ -182,19 +182,24 @@ def broker(intent, binding, manifest=None, expected_terminal='completed'):
     if manifest is None:
         result = supervise_session(intent, broker_worker, (intent,binding,4,None),
                                    open_fresh=sessions.open_fresh_session, close=sessions.close)
+        row = sessions.open_session(intent)
     else:
         assert manifest.intent == intent and manifest.binding == binding
-        result = supervise_manifest_broker(manifest)
+        row = run_manifest_broker(manifest)
+        assert row["schema"] == "qaforge-static-broker-receipt-v1"
+        assert row["session_id"] == str(intent.id) and row["manifest_sha256"] == manifest.digest
+        result = Outcome(row["close_reason"])
     operator = expected_terminal == "operator"
     if operator:
         assert result in (Outcome.COMPLETED, Outcome.CANCELLED), result.value
         expected_terminal = result.value
     else:
         assert result is Outcome(expected_terminal), result.value
-    row = sessions.open_session(intent)
     expected = row["requests_used"] if operator and expected_terminal == "cancelled" else (1 if expected_terminal == "cancelled" else (manifest.max_pages if manifest is not None else 2))
     assert not operator or 0 <= expected <= manifest.max_pages
-    assert row["requests_used"] == expected and row["close_reason"] == expected_terminal and row["closed_at"] is not None
+    assert row["requests_used"] == expected and row["close_reason"] == expected_terminal
+    if manifest is None:
+        assert row["closed_at"] is not None
     try:
         sessions.open_fresh_session(intent)
     except SessionDenied:

@@ -51,8 +51,16 @@ def _manifest_broker_worker(plan):
             or any(Path(path).exists() for path in ("/trust", "/cert"))
             or "QAFORGE_API_TOKEN" in os.environ):
         raise ValueError("Broker isolation prerequisites not met")
+    def reserve(intent, url, method):
+        if intent != plan.intent:
+            raise ValueError("Static broker intent mismatch")
+        return sessions.reserve_static(plan, url, method)
+
+    def still_valid(intent, ordinal, url, method):
+        return intent == plan.intent and sessions.still_valid_static(plan, ordinal, url, method)
+
     serve_broker(plan, deadline=time.monotonic() + plan.intent.seconds,
-                 reserve=sessions.reserve, still_valid=sessions.still_valid,
+                 reserve=reserve, still_valid=still_valid,
                  ready=lambda: print("Split durable broker ready", flush=True))
 
 
@@ -83,3 +91,22 @@ def supervise_manifest_broker(plan):
     return supervise_session(plan.intent, _manifest_broker_worker, (plan,),
                              open_fresh=opener, close=sessions.close,
                              terminal_reason=lambda: read_terminal(TERMINAL_PATH))
+
+def run_manifest_broker(plan):
+    """Trusted reusable broker entrypoint for an already provisioned role.
+
+    Return only committed terminal accounting for the exact manifest. The
+    host still owns network isolation, terminal control, and verified cleanup.
+    No fixture counts, retry, public launcher or report import here.
+    """
+    from . import m2_target_sessions as sessions
+    from .target_deadline import Outcome
+    from .target_session import SessionDenied
+
+    outcome = supervise_manifest_broker(plan)
+    if outcome not in (Outcome.COMPLETED, Outcome.CANCELLED):
+        raise SessionDenied("Manifest broker did not complete or cancel")
+    receipt = sessions.read_static_receipt(plan)
+    if receipt["close_reason"] != outcome.value:
+        raise SessionDenied("Manifest broker terminal outcome mismatch")
+    return receipt

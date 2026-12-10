@@ -113,6 +113,49 @@ def reserve(intent: SessionIntent, url: str, method: str) -> int:
         return result["requests_used"]
 
 
+def reserve_static(plan, url, method):
+    """Commit a slot only for the exact claimed static launch manifest."""
+    from .target_launch import LaunchPlan
+    from .target_broker_receipt import static_bound
+    if type(plan) is not LaunchPlan:
+        raise SessionDenied("Invalid static reservation plan")
+    intent = plan.intent
+    with store.connect() as conn:
+        env, target, row = _lock(conn, intent)
+        if not static_bound(plan, row) or not can_admit(intent, target, env, row, url, method, now=_now(conn)):
+            raise SessionDenied("Static manifest request denied")
+        return conn.execute(
+            "UPDATE target_read_sessions SET requests_used=requests_used+1 WHERE id=%s RETURNING requests_used",
+            (intent.id,)).fetchone()["requests_used"]
+
+
+def still_valid_static(plan, ordinal, url, method):
+    """Release only the current committed ordinal for the exact static plan."""
+    from .target_launch import LaunchPlan
+    from .target_broker_receipt import static_bound
+    if type(plan) is not LaunchPlan or type(ordinal) is not int or not 1 <= ordinal <= plan.intent.max_requests:
+        return False
+    try:
+        with store.connect() as conn:
+            env, target, row = _lock(conn, plan.intent)
+            return (static_bound(plan, row) and ordinal == row["requests_used"]
+                    and can_admit(plan.intent, target, env, {**row, "requests_used": ordinal-1},
+                                  url, method, now=_now(conn)))
+    except SessionDenied:
+        return False
+
+
+def read_static_receipt(plan):
+    """Read an existing terminal manifest session; never creates a claim."""
+    from .target_launch import LaunchPlan
+    from .target_broker_receipt import terminal_receipt
+    if type(plan) is not LaunchPlan:
+        raise SessionDenied("Invalid static receipt plan")
+    with store.connect() as conn:
+        _, _, row = _lock(conn, plan.intent)
+        return terminal_receipt(plan, row)
+
+
 def _json_bound(plan, row):
     from .target_json_launch import JsonLaunchPlan
     return (type(plan) is JsonLaunchPlan and row is not None
