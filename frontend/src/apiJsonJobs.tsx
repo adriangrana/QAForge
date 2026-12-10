@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { errorText, HttpStatusBadge, toApiError } from "./ui";
+import { errorText, HttpStatusBadge, isDefinitiveRejection, toApiError } from "./ui";
 type Mode="clean"|"defective";
 export type ApiJsonResult={schema:string;source_kind:string;contract_sha256:string;mode:Mode;complete:boolean;all_matched:boolean;counts:Record<string,number>;items:{path:string;method:string;observed_status:number;outcome:string}[]};
 type Contract={id:string;project_id:string;environment_id:string;name:string;contract_sha256:string;operation_count:number};
@@ -63,7 +63,7 @@ export function ApiJsonJobs({token,projectId,environmentId,newKey,onOpenJob}:{to
     const controller=new AbortController();mutation.current=controller;setPending(intent);setBusy(true);setError("");
     try{
       const response=await fetch(root,{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json","Idempotency-Key":intent.key},body:JSON.stringify({mode:intent.mode,...(intent.contractId?{contract_id:intent.contractId}:{})}),cache:"no-store",signal:controller.signal});
-      if(!response.ok){if(!controller.signal.aborted&&response.status>=400&&response.status<500)setPending(null);throw await toApiError(response)}
+      if(!response.ok){const err=await toApiError(response);if(!controller.signal.aborted&&isDefinitiveRejection(err))setPending(null);throw err}
       const job:Job=await response.json();
       if(job.job_kind!=="api_json"||job.project_id!==projectId||job.environment_id!==environmentId||job.mode!==intent.mode||job.api_saved_contract_id!==(intent.contractId||null)||(intent.digest!==null&&job.api_contract_sha256!==intent.digest))throw new Error("Unexpected queued job identity");
       if(!controller.signal.aborted){setPending(null);setRevision(r=>r+1)}

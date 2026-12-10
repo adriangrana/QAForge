@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { errorText, humanizeEnum, toApiError } from "./ui";
+import { errorText, humanizeEnum, isDefinitiveRejection, toApiError } from "./ui";
 type Mode="clean"|"defective";
 type Saved={id:string;label:string;kind:string;project_id:string;environment_id:string};
 type Suite={id:string;name:string;project_id:string;environment_id:string;members:{ordinal:number;test_id:string}[]};
@@ -44,8 +44,9 @@ export function TestSuites({token,projectId,environmentId,newKey,onOpenJob}:Prop
       try{
         const response=await fetch(prefix+intent.path,{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json","Idempotency-Key":intent.key},body:intent.body,signal:controller.signal,cache:"no-store"});
         if(!response.ok){
-          if(!controller.signal.aborted&&response.status>=400&&response.status<500)setPending(null);
-          throw await toApiError(response);
+          const err=await toApiError(response);
+          if(!controller.signal.aborted&&isDefinitiveRejection(err))setPending(null);
+          throw err;
         }
         const item=await response.json();
         if(item.project_id!==projectId||item.environment_id!==environmentId||item.id!==intent.key)throw new Error("Unexpected operation identity");

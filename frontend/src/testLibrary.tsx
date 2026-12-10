@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { errorText, toApiError } from "./ui";
+import { errorText, isDefinitiveRejection, toApiError } from "./ui";
 
 type Candidate={source_run_id:string;source_ref:string;source_report_sha256:string;plan_sha256:string;kind:"navigation"|"form";label:string;expected:string;imported_at?:string};
 type Saved=Candidate & {id:string;project_id:string;environment_id:string;created_at:string};
@@ -48,7 +48,7 @@ export function TestLibrary({token,projectId,environmentId,newKey,onQueued}:Prop
     const intent=pending??{testId:item.id,mode,key:newKey()};setPending(intent);
     void act(async signal=>{
       const response=await request("/"+encodeURIComponent(item.id)+"/replay",signal,{method:"POST",headers:{"Content-Type":"application/json","Idempotency-Key":intent.key},body:JSON.stringify({mode:intent.mode})});
-      if(!response.ok){if(response.status>=400&&response.status<500&&alive.current&&!signal.aborted)setPending(null);throw await toApiError(response)}
+      if(!response.ok){const err=await toApiError(response);if(isDefinitiveRejection(err)&&alive.current&&!signal.aborted)setPending(null);throw err}
       const job=await response.json();
       if(job.project_id!==projectId||job.environment_id!==environmentId||job.source_run_id!==item.source_run_id||job.source_state_id!==item.source_ref||job.mode!==intent.mode)throw new Error("Unexpected replay identity");
       if(alive.current&&!signal.aborted){setPending(null);onQueued(job.id)}

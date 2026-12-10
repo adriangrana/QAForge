@@ -6,7 +6,60 @@ export class ApiError extends Error {
   }
 }
 
-const SAFE_DETAIL_RE = /^[A-Za-z0-9 .,:/()\-_]+$/;
+const DEFINITIVE_REJECTION_STATUSES = new Set([400, 401, 403, 404, 405, 409, 413, 415, 422]);
+
+export function isDefinitiveRejection(err: unknown): boolean {
+  return err instanceof ApiError && DEFINITIVE_REJECTION_STATUSES.has(err.status);
+}
+
+// Explicit allowlist of safe, static backend detail strings. Unknown backend
+// messages are never echoed into the UI, preventing leakage of internal paths,
+// identifiers, or secret-like values that do not contain obvious keywords.
+const KNOWN_SAFE_DETAILS: Readonly<Record<string, string>> = {
+  "Unauthorized": "Authentication failed",
+  "Run not found": "Run not found",
+  "Project not found": "Project not found",
+  "Environment not found": "Environment not found",
+  "Job not found": "Job not found",
+  "Target not found": "Target policy not found",
+  "Static report not found": "Static observation report not found",
+  "JSON report not found": "JSON evidence report not found",
+  "Evidence not available": "Evidence is not available yet",
+  "Exportable finding not found": "Exportable finding not found",
+  "Replayable navigation finding not found": "Replayable navigation finding not found",
+  "Replayable finding not found": "Replayable finding not found",
+  "Exportable form finding not found": "Exportable form finding not found",
+  "Replayable form finding not found": "Replayable form finding not found",
+  "Project required with environment": "A project must be selected with this environment",
+  "Invalid or incompatible saved test source": "Invalid or incompatible saved test source",
+  "Invalid stored JSON evidence": "Stored JSON evidence is invalid",
+  "Static reports are not comparable": "Selected static reports are not comparable",
+  "OpenAPI JSON required": "OpenAPI JSON content is required",
+  "Contract exceeds size limit": "Contract exceeds the maximum allowed size",
+  "Ineligible controlled observation evidence": "Observation evidence is not eligible for contract checking",
+  "Unsupported bounded OpenAPI JSON contract": "Unsupported OpenAPI JSON contract",
+  "Invalid target configuration": "Invalid target configuration",
+  "Explicit lab confirmation required": "Explicit lab confirmation is required",
+  "Explicit confirmation required": "Explicit confirmation is required",
+  "Unsupported synthetic JSON contract": "Unsupported synthetic JSON contract",
+  "Invalid fixed API job": "Invalid synthetic API job configuration",
+  "Environment budget insufficient for fixed lab": "Environment budget is insufficient for Northstar Test Lab",
+  "Invalid project name": "Invalid project name",
+  "Invalid environment name": "Invalid environment name",
+  "Invalid execution budget": "Invalid execution budget",
+  "Unsupported fixture scope": "Unsupported fixture scope",
+  "Invalid suite name or membership": "Invalid suite name or selected tests",
+  "Invalid operator build label": "Invalid build label",
+  "Project name already exists": "A project with this name already exists",
+  "Environment name already exists": "An environment with this name already exists",
+  "Suite name already exists": "A suite with this name already exists",
+  "Contract name already exists": "A contract with this name already exists",
+  "Idempotency key conflict": "This request key was already used with different parameters",
+  "Idempotency-Key conflict": "This request key was already used with different parameters",
+  "Baseline already exists": "An immutable baseline is already saved for this suite",
+  "Target limit reached": "Maximum number of target policies reached for this environment",
+  "Suite limit reached": "Maximum number of suites reached for this environment",
+};
 
 export async function readSafeDetail(response: Response): Promise<string | null> {
   try {
@@ -15,9 +68,9 @@ export async function readSafeDetail(response: Response): Promise<string | null>
     const body = (await response.json()) as { detail?: unknown };
     if (typeof body?.detail !== "string") return null;
     const trimmed = body.detail.trim();
-    if (!trimmed || trimmed.length > 140 || !SAFE_DETAIL_RE.test(trimmed)) return null;
-    if (/bearer|token|secret|password|authorization/i.test(trimmed)) return null;
-    return trimmed;
+    return Object.prototype.hasOwnProperty.call(KNOWN_SAFE_DETAILS, trimmed)
+      ? KNOWN_SAFE_DETAILS[trimmed]
+      : null;
   } catch {
     return null;
   }
@@ -40,6 +93,9 @@ export function formatHttpError(status: number, detail: string | null = null): s
       ? `${detail}${suffix}.`
       : `Requested resource was not found in this project or environment${suffix}.`;
   }
+  if (status === 408) {
+    return `Request timed out${suffix}. Retry to reuse the same request identity.`;
+  }
   if (status === 409) {
     return detail
       ? `${detail}${suffix}.`
@@ -51,7 +107,7 @@ export function formatHttpError(status: number, detail: string | null = null): s
       : `Validation failed${suffix}. Review the entered values and allowed scope.`;
   }
   if (status === 429) {
-    return `Request rate limit reached${suffix}. Wait briefly and try again.`;
+    return `Request rate limit reached${suffix}. Wait briefly and retry to reuse the same request identity.`;
   }
   if (status >= 500) {
     return `Local service unavailable${suffix}. Verify the QAForge API container and retry.`;

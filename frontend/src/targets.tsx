@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { ApiError, errorText, toApiError } from "./ui";
+import { errorText, isDefinitiveRejection, toApiError } from "./ui";
 
 type Target = {
   id:string; origin:string; paths:string[]; max_requests:number; validity_hours:number;
@@ -77,20 +77,21 @@ export function TargetConfiguration({token,projectId,environmentId,maxRequests,n
     lock.current=true;refreshSequence.current++;setBusy(true);setError("");
     try{await action();await refresh();}
     catch(e){
-      if(e instanceof ApiError&&e.status>=400&&e.status<500)pending.current=null;
+      if(isDefinitiveRejection(e))pending.current=null;
       if(active.current)setError(errorText(e,"Request failed. Retry."));
     }
     finally{lock.current=false;if(active.current)setBusy(false);}
   }
-  function edit(){pending.current=null;}
+  function edit(){if(pending.current===null)return;}
   const routes=paths.split("\n").map(p=>p.trim()).filter(Boolean);
   const valid=origin.startsWith("https://")&&routes.length>=1&&routes.length<=100&&
       routes.every(p=>p.startsWith("/")&&p.length<=512)&&Number.isInteger(budget)&&budget>=1&&budget<=maxRequests&&
       Number.isInteger(hours)&&hours>=1&&hours<=168;
+  const lockedPending=pending.current!==null;
   function create(e:FormEvent){
-    e.preventDefault();if(!valid||lock.current)return;
+    e.preventDefault();if((!valid&&!pending.current)||lock.current)return;
     const body=JSON.stringify({origin,paths:routes,max_requests:budget,validity_hours:hours});
-    if(!pending.current||pending.current.body!==body)pending.current={key:newKey(),body};
+    if(!pending.current)pending.current={key:newKey(),body};
     const intent=pending.current;
     void perform(async()=>{
       await request<Target>("",{method:"POST",headers:{"Content-Type":"application/json","Idempotency-Key":intent.key},body:intent.body});
@@ -110,16 +111,16 @@ export function TargetConfiguration({token,projectId,environmentId,maxRequests,n
     <p className="muted">Configuration and approval only. External execution is disabled. Fixture runs remain unchanged.</p>
     {showForm&&<form className="form-stack" onSubmit={create}>
       <label htmlFor="target-origin">Base URL (HTTPS origin)</label>
-      <input id="target-origin" placeholder="https://staging.example.com" maxLength={261} value={origin} disabled={busy} onChange={e=>{edit();setOrigin(e.target.value)}}/>
+      <input id="target-origin" placeholder="https://staging.example.com" maxLength={261} value={origin} disabled={busy||lockedPending} onChange={e=>{edit();setOrigin(e.target.value)}}/>
       <label htmlFor="target-paths">Exact GET routes (one per line)</label>
-      <textarea id="target-paths" rows={3} maxLength={51300} value={paths} disabled={busy} onChange={e=>{edit();setPaths(e.target.value)}}/>
+      <textarea id="target-paths" rows={3} maxLength={51300} value={paths} disabled={busy||lockedPending} onChange={e=>{edit();setPaths(e.target.value)}}/>
       <p className="muted">Use only authorized read-only routes. Do not enter credentials, tokens, private data, query strings or fragments.</p>
       <div className="budget-fields">
-        <label>Target request limit<input type="number" min={1} max={maxRequests} value={Number.isFinite(budget)?budget:""} disabled={busy} onChange={e=>{edit();setBudget(e.target.valueAsNumber)}}/></label>
-        <label>Approval validity (hours)<input type="number" min={1} max={168} value={Number.isFinite(hours)?hours:""} disabled={busy} onChange={e=>{edit();setHours(e.target.valueAsNumber)}}/></label>
+        <label>Target request limit<input type="number" min={1} max={maxRequests} value={Number.isFinite(budget)?budget:""} disabled={busy||lockedPending} onChange={e=>{edit();setBudget(e.target.valueAsNumber)}}/></label>
+        <label>Approval validity (hours)<input type="number" min={1} max={168} value={Number.isFinite(hours)?hours:""} disabled={busy||lockedPending} onChange={e=>{edit();setHours(e.target.valueAsNumber)}}/></label>
       </div>
-      <button className="primary" disabled={!loaded||busy||!valid||items.length>=20}>Save target draft</button>
-      <button type="button" disabled={busy||pending.current!==null} onClick={()=>{setShowForm(false);setOrigin("");setPaths("/");setError("")}}>Cancel</button>
+      <button className="primary" disabled={!loaded||busy||(!valid&&!lockedPending)||items.length>=20}>{lockedPending?"Retry target draft":"Save target draft"}</button>
+      <button type="button" disabled={busy||lockedPending} onClick={()=>{setShowForm(false);setOrigin("");setPaths("/");setError("")}}>Cancel</button>
     </form>}
     <div className="section-head"><h3>Saved target policies</h3><button disabled={busy} onClick={()=>void perform(async()=>{})}>Refresh targets</button></div>
     {!loaded&&<p className="muted">Loading target policies…</p>}

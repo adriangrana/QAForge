@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { errorText, toApiError } from "./ui";
+import { errorText, isDefinitiveRejection, toApiError } from "./ui";
 
 type Profile="clean"|"defective";
 type Run={id:string;project_id:string;environment_id:string;profile:Profile;origin:string;status:string;
@@ -38,7 +38,10 @@ export function LabRuns({token,projectId,environmentId,maxStates,maxRequests,sec
       await request<Run>("",{method:"POST",headers:{"Content-Type":"application/json","Idempotency-Key":intent.key},
         body:JSON.stringify({profile:intent.profile,confirm:true})});
       pending.current=null;if(active.current)setConfirmed(false);await refresh();
-    }catch(e){if(active.current)setError(errorText(e,"Lab launch unavailable."))}
+    }catch(e){
+      if(isDefinitiveRejection(e))pending.current=null;
+      if(active.current)setError(errorText(e,"Lab launch unavailable."));
+    }
     finally{lock.current=false;if(active.current)setBusy(false)}
   }
   async function cancel(id:string){

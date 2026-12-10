@@ -13,9 +13,43 @@ type Detail = Omit<Summary,"stop_reason"|"observed_count"|"unavailable_count"> &
   states:Observation[]; observed_links:[string,string][]; stop_reason:StopReason;
   requests_used:number; observed_count:number; unavailable_count:number; start_path:string; max_pages:number;
 }};
-type Props = {token:string; projectId:string; environmentId:string; initialSessionId?:string};
+type Props = {
+  token:string;
+  projectId:string;
+  environmentId:string;
+  initialSessionId?:string;
+  onSelectSession?:(sessionId:string)=>void;
+};
 const reasons:Record<StopReason,string>={frontier_exhausted:"Discovered frontier exhausted",page_limit:"Page limit reached",deadline:"Time limit reached"};
 const timestamp=(value:string)=>new Date(value).toLocaleString();
+
+function summaryFromDetail(detail:Detail):Summary{
+  return {
+    session_id:detail.session_id,
+    target_id:detail.target_id,
+    project_id:detail.project_id,
+    environment_id:detail.environment_id,
+    origin:detail.origin,
+    source_kind:detail.source_kind,
+    imported_at:detail.imported_at,
+    report_sha256:detail.report_sha256,
+    stop_reason:detail.report.stop_reason,
+    observed_count:detail.report.observed_count,
+    unavailable_count:detail.report.unavailable_count,
+  };
+}
+
+function validateDetail(result:Detail,projectId:string,environmentId:string,sessionId:string,expected?:Summary):void{
+  if(result.session_id!==sessionId||result.project_id!==projectId||
+     result.environment_id!==environmentId||
+     result.source_kind!=="controlled_fixture"||result.report.source_kind!=="controlled_fixture"||
+     result.report.version!=="static-observations-v1"||result.report.classification!=="observations_only"){
+    throw new Error("Unexpected report identity or format");
+  }
+  if(expected&&(result.target_id!==expected.target_id||result.origin!==expected.origin||result.report_sha256!==expected.report_sha256)){
+    throw new Error("Unexpected report identity or format");
+  }
+}
 
 async function read<T>(token:string,url:string,signal:AbortSignal):Promise<T>{
   const response=await fetch(url,{headers:{Authorization:"Bearer "+token},cache:"no-store",signal});
@@ -24,24 +58,22 @@ async function read<T>(token:string,url:string,signal:AbortSignal):Promise<T>{
 }
 function message(error:unknown){return errorText(error,"Report request failed.");}
 
-function ObservationDetail({token,base,summary}:{token:string;base:string;summary:Summary}){
-  const [detail,setDetail]=useState<Detail|null>(null),[error,setError]=useState(""),[attempt,setAttempt]=useState(0);
+function ObservationDetail({token,base,summary,preloaded}:{token:string;base:string;summary:Summary;preloaded?:Detail|null}){
+  const [detail,setDetail]=useState<Detail|null>(preloaded&&preloaded.session_id===summary.session_id?preloaded:null),[error,setError]=useState(""),[attempt,setAttempt]=useState(0);
   useEffect(()=>{
+    if(attempt===0&&preloaded&&preloaded.session_id===summary.session_id&&preloaded.report_sha256===summary.report_sha256){
+      setDetail(preloaded);setError("");
+      return;
+    }
     const controller=new AbortController();
     setDetail(null);setError("");
     read<Detail>(token,base+"/"+encodeURIComponent(summary.session_id),controller.signal).then(result=>{
       if(controller.signal.aborted)return;
-      if(result.session_id!==summary.session_id||result.project_id!==summary.project_id||
-         result.environment_id!==summary.environment_id||result.target_id!==summary.target_id||result.origin!==summary.origin||
-         result.report_sha256!==summary.report_sha256||
-         result.source_kind!=="controlled_fixture"||result.report.source_kind!=="controlled_fixture"||
-         result.report.version!=="static-observations-v1"||result.report.classification!=="observations_only"){
-        throw new Error("Unexpected report identity or format");
-      }
+      validateDetail(result,summary.project_id,summary.environment_id,summary.session_id,summary);
       setDetail(result);
     }).catch(error=>{if(!controller.signal.aborted)setError(message(error));});
     return()=>controller.abort();
-  },[token,base,summary.session_id,summary.project_id,summary.environment_id,summary.target_id,summary.origin,summary.report_sha256,attempt]);
+  },[token,base,summary.session_id,summary.project_id,summary.environment_id,summary.target_id,summary.origin,summary.report_sha256,attempt,preloaded]);
   if(error)return <section className="panel"><p role="alert" className="error">{error}</p><button onClick={()=>setAttempt(n=>n+1)}>Retry observation report</button></section>;
   if(!detail)return <section className="panel" role="status">Loading observations…</section>;
   const report=detail.report;
@@ -130,15 +162,16 @@ function CompareObservations({token,base,candidate,items}:{token:string;base:str
   </section>;
 }
 
-export function StaticReports({token,projectId,environmentId,initialSessionId}:Props){
+export function StaticReports({token,projectId,environmentId,initialSessionId,onSelectSession}:Props){
   const [items,setItems]=useState<Summary[]|null>(null),[selected,setSelected]=useState(initialSessionId??""),[error,setError]=useState(""),[revision,setRevision]=useState(0);
+  const [directDetail,setDirectDetail]=useState<Detail|null>(null),[directLoading,setDirectLoading]=useState(false),[directError,setDirectError]=useState("");
   const base="/api/v1/projects/"+encodeURIComponent(projectId)+"/environments/"+encodeURIComponent(environmentId)+"/static-reports";
   useEffect(()=>{
     if(initialSessionId)setSelected(initialSessionId);
   },[initialSessionId]);
   useEffect(()=>{
     const controller=new AbortController();
-    setItems(null);setSelected(initialSessionId??"");setError("");
+    setItems(null);setError("");setDirectDetail(null);setDirectError("");setDirectLoading(false);
     if(environmentId==="all")return()=>controller.abort();
     read<{items:Summary[]}>(token,base+"?limit=50",controller.signal).then(result=>{
       if(controller.signal.aborted)return;
@@ -149,15 +182,47 @@ export function StaticReports({token,projectId,environmentId,initialSessionId}:P
     }).catch(error=>{if(!controller.signal.aborted)setError(message(error));});
     return()=>controller.abort();
   },[token,base,projectId,environmentId,revision]);
+
+  const inList=items?.find(item=>item.session_id===selected)??null;
+  const needsDirect=items!==null&&selected!==""&&inList===null;
+
+  useEffect(()=>{
+    if(!needsDirect){
+      setDirectDetail(null);setDirectError("");setDirectLoading(false);
+      return;
+    }
+    const controller=new AbortController();
+    setDirectDetail(null);setDirectError("");setDirectLoading(true);
+    read<Detail>(token,base+"/"+encodeURIComponent(selected),controller.signal).then(result=>{
+      if(controller.signal.aborted)return;
+      validateDetail(result,projectId,environmentId,selected);
+      setDirectDetail(result);setDirectLoading(false);
+    }).catch(err=>{
+      if(!controller.signal.aborted){
+        setDirectError(message(err));setDirectLoading(false);
+      }
+    });
+    return()=>controller.abort();
+  },[token,base,projectId,environmentId,selected,needsDirect,revision]);
+
   if(environmentId==="all")return <section className="panel empty"><h2>Select a specific environment</h2><p>Static observation reports are scoped to one environment.</p></section>;
-  const summary=items?.find(item=>item.session_id===selected)??items?.[0];
+  const directSummary=directDetail&&directDetail.session_id===selected?summaryFromDetail(directDetail):null;
+  // Never substitute another report when a specific session was explicitly requested.
+  const summary=selected?(inList??directSummary):(items?.[0]??null);
+  const allOptions=directSummary&&items?[directSummary,...items]:(items??[]);
+  function chooseSession(nextId:string){
+    setSelected(nextId);
+    onSelectSession?.(nextId);
+  }
   return <div className="static-reports" data-testid="static-reports">
     <section className="panel report-toolbar"><div><h2>Static observations</h2><p className="muted">Recent persisted observations (up to 50). Controlled fixtures only; external execution remains disabled.</p>
-      {error?<p role="alert" className="error">{error}</p>:items===null?<p role="status">Loading static reports…</p>:items.length===0?<p className="empty" data-testid="static-reports-empty">No static observation reports in this environment.</p>:<label className="filter-label">Observation report<select aria-label="Observation report" value={summary?.session_id??""} onChange={event=>setSelected(event.target.value)}>{items.map(item=><option key={item.session_id} value={item.session_id}>{item.origin} · {timestamp(item.imported_at)} · {item.session_id.slice(0,8)}</option>)}</select></label>}
-    </div><button onClick={()=>{setItems(null);setSelected("");setError("");setRevision(n=>n+1)}}>Refresh observations</button></section>
+      {error?<p role="alert" className="error">{error}</p>:items===null?<p role="status">Loading static reports…</p>:allOptions.length===0&&!selected?<p className="empty" data-testid="static-reports-empty">No static observation reports in this environment.</p>:allOptions.length>0&&<label className="filter-label">Observation report<select aria-label="Observation report" value={summary?.session_id??""} onChange={event=>chooseSession(event.target.value)}>{!summary&&selected&&<option value="">Requested session unavailable</option>}{allOptions.map(item=><option key={item.session_id} value={item.session_id}>{item.origin} · {timestamp(item.imported_at)} · {item.session_id.slice(0,8)}</option>)}</select></label>}
+    </div><button onClick={()=>{setItems(null);setDirectDetail(null);setDirectError("");setError("");setRevision(n=>n+1)}}>Refresh observations</button></section>
+    {directLoading&&!error&&<section className="panel" role="status">Loading requested observation report…</section>}
+    {directError&&!error&&<section className="panel" data-testid="static-report-missing"><p role="alert" className="error">Requested static observation report could not be loaded for this environment. {directError}</p>{items&&items.length>0&&<button type="button" onClick={()=>chooseSession(items[0].session_id)}>View latest report in this environment</button>}</section>}
     {/* The detail and comparison are siblings: never give both the same
         key. Duplicate keys can retain an obsolete detail on report switches. */}
-    {summary&&!error&&<ObservationDetail key={"detail/"+summary.session_id+"/"+revision} token={token} base={base} summary={summary}/>}
-    {summary&&items&&!error&&<CompareObservations key={"comparison/"+summary.session_id+"/"+revision} token={token} base={base} candidate={summary} items={items}/>}
+    {summary&&!error&&!directError&&<ObservationDetail key={"detail/"+summary.session_id+"/"+revision} token={token} base={base} summary={summary} preloaded={directDetail}/>}
+    {summary&&items&&!error&&!directError&&<CompareObservations key={"comparison/"+summary.session_id+"/"+revision} token={token} base={base} candidate={summary} items={allOptions}/>}
   </div>;
 }

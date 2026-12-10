@@ -13,7 +13,7 @@ import { TestSuites } from "./testSuites";
 import { Regressions } from "./regressions";
 import { ApiTesting } from "./apiTesting";
 import { ApiJsonOutcome, type ApiJsonResult } from "./apiJsonJobs";
-import { ApiError, errorText, humanizeEnum, plural, toApiError } from "./ui";
+import { errorText, humanizeEnum, isDefinitiveRejection, plural, toApiError } from "./ui";
 
 type Status = "queued"|"running"|"cancelling"|"completed"|"cancelled"|"failed";
 type Mode = "clean"|"defective";
@@ -180,7 +180,7 @@ function ReplayFinding({token,id,stateId,onQueued,formCase=false}:{token:string;
     try{
       const job=await api<Job>(token,"/runs/"+id+(formCase?"/forms/":"/findings/")+encodeURIComponent(stateId)+"/replay",{method:"POST",headers:{"Content-Type":"application/json","Idempotency-Key":intent.key},body:JSON.stringify({mode:intent.mode})});
       pending.current=null;onQueued(job.id);
-    }catch(e){if(e instanceof ApiError&&e.status>=400&&e.status<500)pending.current=null;setError(errorText(e))}
+    }catch(e){if(isDefinitiveRejection(e))pending.current=null;setError(errorText(e))}
     finally{setBusy(false)}
   }
   return <div className="controls"><label>Replay fixture <select aria-label={formCase?"Replay form fixture":"Replay fixture"} value={mode} disabled={busy||pending.current!==null} onChange={e=>setMode(e.target.value as Mode)}><option value="defective">Defective</option><option value="clean">Clean</option></select></label><button disabled={busy} onClick={replay}>{pending.current?"Retry replay":formCase?"Replay form finding":"Replay finding"}</button>{error&&<p role="alert" className="error">{error}</p>}</div>
@@ -254,10 +254,10 @@ function ReportWorkspace({token,runs,loaded,initialId,onOpen}:{token:string;runs
     </>
   </div>
 }
-function ReportsSection({token,projectId,environmentId,runs,loaded,initialId,tab,onTabChange,initialSessionId,onOpen}:{token:string;projectId:string;environmentId:string;runs:Run[];loaded:boolean;initialId:string|undefined;tab:"fixture"|"static";onTabChange:(tab:"fixture"|"static")=>void;initialSessionId?:string;onOpen:(id:string)=>void}){
+function ReportsSection({token,projectId,environmentId,runs,loaded,initialId,tab,onTabChange,initialSessionId,onSelectSession,onOpen}:{token:string;projectId:string;environmentId:string;runs:Run[];loaded:boolean;initialId:string|undefined;tab:"fixture"|"static";onTabChange:(tab:"fixture"|"static")=>void;initialSessionId?:string;onSelectSession:(sessionId:string)=>void;onOpen:(id:string)=>void}){
   const scopeKey=projectId+"/"+environmentId;
   return <><nav className="detail-tabs" aria-label="Report type"><button aria-pressed={tab==="fixture"} onClick={()=>onTabChange("fixture")}>Fixture reports</button><button aria-pressed={tab==="static"} onClick={()=>onTabChange("static")}>Static observations</button></nav>
-    {tab==="fixture"?<ReportWorkspace key={scopeKey} token={token} runs={runs} loaded={loaded} initialId={initialId} onOpen={onOpen}/>:<StaticReports key={scopeKey} token={token} projectId={projectId} environmentId={environmentId} initialSessionId={initialSessionId}/>}</>;
+    {tab==="fixture"?<ReportWorkspace key={scopeKey} token={token} runs={runs} loaded={loaded} initialId={initialId} onOpen={onOpen}/>:<StaticReports key={scopeKey} token={token} projectId={projectId} environmentId={environmentId} initialSessionId={initialSessionId} onSelectSession={onSelectSession}/>}</>;
 }
 function RobotActivity({token,id,status,onInspectResults}:{token:string;id:string;status:string|null;onInspectResults?:()=>void}) {
   const [items,setItems]=useState<ActivityEvent[]>([]),[error,setError]=useState(""),[loaded,setLoaded]=useState(false);
@@ -317,6 +317,7 @@ function Dashboard({token,logout}:{token:string;logout:()=>void}){
   const [projects,setProjects]=useState<Project[]>([]),[projectId,setProjectId]=useState(initialNav.current.projectId),[projectName,setProjectName]=useState(""),[newScope,setNewScope]=useState("http-demo-v1"),[creating,setCreating]=useState(false),[projectError,setProjectError]=useState("");
   const projectPending=useRef<{key:string;name:string;budget:Budget;scope:string}|null>(null);
   const [environments,setEnvironments]=useState<Environment[]>([]),[environmentId,setEnvironmentId]=useState(initialNav.current.environmentId);
+  const [scopeValidated,setScopeValidated]=useState(false);
   const [envName,setEnvName]=useState(""),[envScope,setEnvScope]=useState("inherit"),[envBudget,setEnvBudget]=useState<Budget>({...budgetDefaults}),[envError,setEnvError]=useState("");
   const envPending=useRef<{key:string;projectId:string;name:string;scope:string;budget:Budget}|null>(null);
   const currentContext=useRef(projectId+"/"+environmentId);
@@ -328,6 +329,7 @@ function Dashboard({token,logout}:{token:string;logout:()=>void}){
   function switchProject(p:Project){
     if(p.id===projectId)return;
     currentContext.current=p.id+"/"+p.id;
+    setScopeValidated(false);
     setProjectId(p.id);setEnvironmentId(p.id);setEnvironments([]);setBudget(defaults(p));
     setEnvBudget(defaults(p));setEnvName("");setEnvScope("inherit");setEnvError("");setShowEnvForm(false);resetHistory();
   }
@@ -348,8 +350,9 @@ function Dashboard({token,logout}:{token:string;logout:()=>void}){
     setMenuOpen(false);
   }
   useEffect(()=>{
+    if(!scopeValidated)return;
     writeNavHash({page,projectId,environmentId,reportTab,staticSessionId});
-  },[page,projectId,environmentId,reportTab,staticSessionId]);
+  },[scopeValidated,page,projectId,environmentId,reportTab,staticSessionId]);
   useEffect(()=>{
     if(!menuOpen)return;
     closeMenuRef.current?.focus();
@@ -368,31 +371,35 @@ function Dashboard({token,logout}:{token:string;logout:()=>void}){
   useEffect(()=>{
     const c=new AbortController();let timer:ReturnType<typeof setTimeout>;
     async function poll(){try{
-      const filter="?project_id="+encodeURIComponent(projectId)+(environmentId==="all"?"":"&environment_id="+encodeURIComponent(environmentId));
-      const [j,r,p,e]=await Promise.all([api<Items<Job>>(token,"/jobs"+filter,{signal:c.signal}),api<Items<Run>>(token,"/runs"+filter,{signal:c.signal}),api<Items<Project>>(token,"/projects",{signal:c.signal}),api<Items<Environment>>(token,"/projects/"+encodeURIComponent(projectId)+"/environments",{signal:c.signal})]);
+      // Validate project first, then environment ownership, before querying scoped
+      // jobs/runs so an invalid environment on the default project always recovers.
+      const p=await api<Items<Project>>(token,"/projects",{signal:c.signal});
       if(c.signal.aborted||currentContext.current!==projectId+"/"+environmentId)return;
       const validProj=p.items.find(x=>x.id===projectId);
       if(!validProj&&p.items.length){
         const fallback=p.items.find(x=>x.id===defaultProjectId)??p.items[0];
         currentContext.current=fallback.id+"/"+fallback.id;
+        setScopeValidated(false);
         setProjects(p.items);setProjectId(fallback.id);setEnvironmentId(fallback.id);setEnvironments([]);setBudget(defaults(fallback));resetHistory();
         return;
       }
-      if(environmentId!=="all"&&e.items.length&&!e.items.some(x=>x.id===environmentId)){
+      const e=await api<Items<Environment>>(token,"/projects/"+encodeURIComponent(projectId)+"/environments",{signal:c.signal});
+      if(c.signal.aborted||currentContext.current!==projectId+"/"+environmentId)return;
+      const validEnv=environmentId==="all"||e.items.some(x=>x.id===environmentId&&x.project_id===projectId);
+      if(!validEnv&&e.items.length){
         const fallbackEnv=e.items.find(x=>x.is_default)??e.items[0];
         currentContext.current=projectId+"/"+fallbackEnv.id;
+        setScopeValidated(false);
         setProjects(p.items);setEnvironments(e.items);setEnvironmentId(fallbackEnv.id);setBudget(defaults(fallbackEnv));resetHistory();
         return;
       }
-      setJobs(j.items);setRuns(r.items);setProjects(p.items);setEnvironments(e.items);setError("");setLoaded(true);
+      const filter="?project_id="+encodeURIComponent(projectId)+(environmentId==="all"?"":"&environment_id="+encodeURIComponent(environmentId));
+      const [j,r]=await Promise.all([api<Items<Job>>(token,"/jobs"+filter,{signal:c.signal}),api<Items<Run>>(token,"/runs"+filter,{signal:c.signal})]);
+      if(c.signal.aborted||currentContext.current!==projectId+"/"+environmentId)return;
+      setJobs(j.items);setRuns(r.items);setProjects(p.items);setEnvironments(e.items);setError("");setLoaded(true);setScopeValidated(true);
       setSelected(prev=>prev??(j.items[0]?{id:j.items[0].id,kind:"job"}:r.items[0]?{id:r.items[0].id,kind:"run"}:null));
     }catch(e){
       if(c.signal.aborted)return;
-      if(e instanceof ApiError&&e.status===404&&projectId!==defaultProjectId){
-        currentContext.current=defaultProjectId+"/"+defaultProjectId;
-        setProjectId(defaultProjectId);setEnvironmentId(defaultProjectId);setEnvironments([]);resetHistory();
-        return;
-      }
       setError(errorText(e));
     }
     if(!c.signal.aborted)timer=setTimeout(poll,1500)}
@@ -402,11 +409,11 @@ function Dashboard({token,logout}:{token:string;logout:()=>void}){
     if(creating||busy||pending.current||envPending.current)return;
     if(!projectPending.current)projectPending.current={key:newKey(),name:projectName.trim(),budget:{...projectBudget},scope:newScope};
     const intent=projectPending.current;setCreating(true);setProjectError("");
-    try{const p=await api<Project>(token,"/projects",{method:"POST",headers:{"Content-Type":"application/json","Idempotency-Key":intent.key},body:JSON.stringify({name:intent.name,scope_version:intent.scope,...intent.budget})});projectPending.current=null;setProjectName("");setProjects(prev=>[...prev.filter(x=>x.id!==p.id),p]);switchProject(p);setShowProjectForm(false);setPage("projects");setVersion(n=>n+1)}catch(e){if(e instanceof ApiError&&e.status>=400&&e.status<500)projectPending.current=null;setProjectError(errorText(e))}finally{setCreating(false)}
+    try{const p=await api<Project>(token,"/projects",{method:"POST",headers:{"Content-Type":"application/json","Idempotency-Key":intent.key},body:JSON.stringify({name:intent.name,scope_version:intent.scope,...intent.budget})});projectPending.current=null;setProjectName("");setProjects(prev=>[...prev.filter(x=>x.id!==p.id),p]);switchProject(p);setShowProjectForm(false);setPage("projects");setVersion(n=>n+1)}catch(e){if(isDefinitiveRejection(e))projectPending.current=null;setProjectError(errorText(e))}finally{setCreating(false)}
   }
   const validEnvBudget=Object.entries(envBudget).every(([key,v])=>Number.isInteger(v)&&v>=1&&v<=budgetDefaults[key as keyof Budget]);
   async function createEnvironment(){
-    if(creating||busy||!project||pending.current||projectPending.current)return;
+    if(creating||busy||!project||!scopeValidated||pending.current||projectPending.current)return;
     if(!envPending.current){
       if(!envName.trim()||!validEnvBudget)return;
       envPending.current={key:newKey(),projectId,name:envName.trim(),scope:envScope,budget:{...envBudget}};
@@ -415,15 +422,15 @@ function Dashboard({token,logout}:{token:string;logout:()=>void}){
     try{
       const e=await api<Environment>(token,"/projects/"+encodeURIComponent(intent.projectId)+"/environments",{method:"POST",headers:{"Content-Type":"application/json","Idempotency-Key":intent.key},body:JSON.stringify({name:intent.name,scope_version:intent.scope==="inherit"?null:intent.scope,...intent.budget})});
       envPending.current=null;setEnvName("");setEnvironments(prev=>[...prev.filter(x=>x.id!==e.id),e]);switchEnvironment(e.id,e);setShowEnvForm(false);setVersion(n=>n+1);
-    }catch(e){if(e instanceof ApiError&&e.status>=400&&e.status<500)envPending.current=null;setEnvError(errorText(e))}finally{setCreating(false)}
+    }catch(e){if(isDefinitiveRejection(e))envPending.current=null;setEnvError(errorText(e))}finally{setCreating(false)}
   }
   function selectQueued(id:string){if(currentContext.current!==projectId+"/"+environmentId)return;setSelected({id,kind:"job"});setPage("runs");setVersion(n=>n+1)}
   async function start(){
-    if(busy||creating||!project||!environment||envPending.current||projectPending.current||(!validBudget&&!pending.current))return;
+    if(busy||creating||!project||!environment||!scopeValidated||envPending.current||projectPending.current||(!validBudget&&!pending.current))return;
     if(!pending.current)pending.current={key:newKey(),mode,budget:{...budget},projectId,environmentId};
     const intent=pending.current;setBusy(true);setActionError("");
     try{const j=await api<Job>(token,"/jobs",{method:"POST",headers:{"Content-Type":"application/json","Idempotency-Key":intent.key},body:JSON.stringify({mode:intent.mode,project_id:intent.projectId,environment_id:intent.environmentId,...intent.budget})});pending.current=null;selectQueued(j.id)}
-    catch(e){if(e instanceof ApiError&&e.status>=400&&e.status<500)pending.current=null;setActionError(errorText(e))}finally{setBusy(false)}
+    catch(e){if(isDefinitiveRejection(e))pending.current=null;setActionError(errorText(e))}finally{setBusy(false)}
   }
   const filtered=jobs.filter(j=>(statusFilter==="all"||j.status===statusFilter)&&[j.id,j.mode,j.status,j.job_kind==="api_json"?"JSON contract":j.source_run_id?"replay":"exploration"].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
   // A report with a job in the current history window is opened through that job.
@@ -448,8 +455,9 @@ function Dashboard({token,logout}:{token:string;logout:()=>void}){
     {menuOpen&&<div className="sidebar-backdrop" aria-hidden="true" onClick={()=>{setMenuOpen(false);menuToggleRef.current?.focus()}}/>}
     <aside id="main-sidebar" className={"sidebar"+(menuOpen?" open":"")}><div className="sidebar-head"><div className="brand"><span className="brand-mark" aria-hidden="true">Q</span><div>QAForge<small>QA WORKSPACE</small></div></div><button ref={closeMenuRef} type="button" className="sidebar-close" aria-label="Close navigation menu" onClick={()=>{setMenuOpen(false);menuToggleRef.current?.focus()}}>✕</button></div><nav aria-label="Main navigation">{navGroups.map(group=><div className="nav-group" key={group.label}><p className="nav-caption">{group.label}</p>{group.pages.map(p=><button key={p} className={p==="environments"?"nav-child":undefined} aria-current={page===p?"page":undefined} onClick={()=>navigate(p)}><NavIcon name={p}/>{titles[p]}</button>)}</div>)}</nav><div className="sidebar-foot"><span className="connection-dot" aria-hidden="true"/><div><strong>Local environment</strong><small>Controlled fixture only</small></div></div></aside>
     <div className="app-main"><header className="topbar"><div className="topbar-start"><button ref={menuToggleRef} type="button" className="menu-toggle" aria-expanded={menuOpen} aria-controls="main-sidebar" aria-label={menuOpen?"Close navigation menu":"Open navigation menu"} onClick={()=>setMenuOpen(v=>!v)}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span>Menu</span></button><div className="scope-switches"><div className="project-switch"><label htmlFor="project">Project</label><select id="project" value={projectId} disabled={busy||creating||pending.current!==null||projectPending.current!==null||envPending.current!==null} onChange={e=>{const p=projects.find(x=>x.id===e.target.value);if(p)switchProject(p)}}>{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></div><div className="project-switch"><label htmlFor="environment">Environment</label><select id="environment" value={environmentId} disabled={!project||!environments.length||busy||creating||pending.current!==null||projectPending.current!==null||envPending.current!==null} onChange={e=>switchEnvironment(e.target.value)}>{!environments.length&&<option value={environmentId}>Loading…</option>}{environments.map(e=><option key={e.id} value={e.id}>{e.name}</option>)}<option value="all">All environments</option></select></div></div></div><div className="controls"><span className="local-label">Isolated demo</span><button onClick={logout}>Disconnect</button></div></header>
-    <main className="shell"><div className="breadcrumb">Workspace <span>/</span> {project?.name??"Loading project"} <span>/</span> {environmentId==="all"?"All environments":environment?.name??"Loading environment"} <span>/</span> {titles[page]}</div><div className="hero"><div><h1>{titles[page]}</h1><p className="muted">{descriptions[page]}</p></div>{page==="projects"?<button className="primary" disabled={configurationLocked||showProjectForm} onClick={()=>{setProjectName("");setNewScope("http-demo-v1");setProjectBudget(defaults(undefined));setProjectError("");setShowProjectForm(true)}}>+ New project</button>:page==="environments"?<button className="primary" disabled={!project||configurationLocked||showEnvForm} onClick={()=>{setEnvName("");setEnvScope("inherit");setEnvBudget(defaults(project));setEnvError("");setShowEnvForm(true)}}>+ New environment</button>:page!=="new"&&<button className="primary" disabled={!environment} onClick={()=>navigate("new")}>+ New run</button>}</div>
+    <main className="shell"><div className="breadcrumb">Workspace <span>/</span> {project?.name??"Loading project"} <span>/</span> {environmentId==="all"?"All environments":environment?.name??"Loading environment"} <span>/</span> {titles[page]}</div><div className="hero"><div><h1>{titles[page]}</h1><p className="muted">{descriptions[page]}</p></div>{page==="projects"?<button className="primary" disabled={!scopeValidated||configurationLocked||showProjectForm} onClick={()=>{setProjectName("");setNewScope("http-demo-v1");setProjectBudget(defaults(undefined));setProjectError("");setShowProjectForm(true)}}>+ New project</button>:page==="environments"?<button className="primary" disabled={!scopeValidated||!project||configurationLocked||showEnvForm} onClick={()=>{setEnvName("");setEnvScope("inherit");setEnvBudget(defaults(project));setEnvError("");setShowEnvForm(true)}}>+ New environment</button>:page!=="new"&&<button className="primary" disabled={!scopeValidated||!environment} onClick={()=>navigate("new")}>+ New run</button>}</div>
     {error&&<p role="alert" className="error">{error} · Retrying</p>}
+    {!scopeValidated?<section className="panel" role="status">Validating workspace scope…</section>:<>
     {page==="overview"&&<><div className="metrics"><div><span>Recent jobs</span><strong>{loaded?jobs.length:"—"}</strong></div><div><span>Active in recent history</span><strong>{loaded?active:"—"}</strong></div><div><span>Saved reports</span><strong>{loaded?runs.length:"—"}</strong></div></div><div className="overview-grid"><section className="panel"><div className="section-head"><div><h2>Recent executions</h2><p className="muted">Counts reflect the API's recent history window, not lifetime totals.</p></div><button onClick={()=>navigate("runs")}>View test runs</button></div>{jobs.slice(0,5).map(j=><button className="run-item" key={j.id} onClick={()=>{setSelected({id:j.id,kind:"job"});navigate("runs")}}><span><b>{j.mode} {j.job_kind==="api_json"?"JSON contract":j.source_run_id?"replay":"exploration"}</b><small>{date(j.created_at)}</small></span><Badge status={j.status}/></button>)}{loaded&&!jobs.length&&<p className="empty">No jobs yet.</p>}</section><div className="overview-side"><section className="panel"><div className="section-head"><div><h2>{environment?"Environment policy":"Project policy"}</h2><p className="muted">Active authorized scope for this workspace.</p></div><button onClick={()=>navigate("settings")}>View policy</button></div>{renderCompactScope(effective)}{effective&&<p className="muted">{plural(effective.max_actions,"action")} · {plural(effective.max_states,"state")} · {plural(effective.max_requests,"request")} · {effective.seconds}s</p>}</section><section className="panel"><h2>Quick actions</h2><p className="muted">Jump directly to active testing and reporting workspaces.</p><div className="controls"><button onClick={()=>navigate("environments")}>Environments &amp; Northstar Lab</button><button onClick={()=>navigate("reports")}>Reports</button><button onClick={()=>navigate("suites")}>Test suites</button><button onClick={()=>navigate("api-testing")}>API testing</button></div></section></div></div></>}
     {page==="projects"&&<div className="config-grid">
       <section className="panel"><h2>Projects</h2><p className="muted">Select an application to manage its configuration.</p>{projects.map(p=><button key={p.id} data-project-id={p.id} className={"run-item "+(projectId===p.id?"selected":"")} disabled={configurationLocked} onClick={()=>switchProject(p)}><span><b>{p.name}</b><small>{p.scope.version} · {plural(p.max_requests,"request")} · {p.seconds}s</small></span></button>)}</section>
@@ -468,11 +476,12 @@ function Dashboard({token,logout}:{token:string;logout:()=>void}){
     {page==="regressions"&&<Regressions key={projectId+"/"+environmentId} token={token} projectId={projectId} environmentId={environmentId} onOpenJob={selectQueued}/>}
     {page==="suites"&&<TestSuites key={projectId+"/"+environmentId} token={token} projectId={projectId} environmentId={environmentId} newKey={newKey} onOpenJob={selectQueued}/>}
     {page==="library"&&<TestLibrary key={projectId+"/"+environmentId} token={token} projectId={projectId} environmentId={environmentId} newKey={newKey} onQueued={selectQueued}/>}
-    {page==="reports"&&<ReportsSection token={token} projectId={projectId} environmentId={environmentId} runs={runs} loaded={loaded} initialId={selected?.id} tab={reportTab} onTabChange={t=>{setReportTab(t);if(t==="fixture")setStaticSessionId("")}} initialSessionId={staticSessionId} onOpen={openReportRun}/>}
+    {page==="reports"&&<ReportsSection token={token} projectId={projectId} environmentId={environmentId} runs={runs} loaded={loaded} initialId={selected?.id} tab={reportTab} onTabChange={t=>{setReportTab(t);if(t==="fixture")setStaticSessionId("")}} initialSessionId={staticSessionId} onSelectSession={setStaticSessionId} onOpen={openReportRun}/>}
     {page==="settings"&&<div className="config-grid"><section className="panel"><h2>{environment?"Environment policy":"Project policy"}</h2>{scope}<h3>Saved default limits</h3>{effective&&<dl className="settings-limits"><div><dt>Browser actions</dt><dd>{effective.max_actions}</dd></div><div><dt>States</dt><dd>{effective.max_states}</dd></div><div><dt>Requests</dt><dd>{effective.max_requests}</dd></div><div><dt>Duration (seconds)</dt><dd>{effective.seconds}</dd></div></dl>}<p className="muted">Saved scope and defaults are immutable. Configure a separate execution budget for the next run.</p><button disabled={!environment||busy||creating||pending.current!==null||projectPending.current!==null||envPending.current!==null} onClick={()=>{setBudget(defaults(environment));navigate("new")}}>Configure next run</button></section><section className="panel"><h2>Local workspace</h2><dl className="settings-limits"><div><dt>Connection</dt><dd>Local operator session</dd></div><div><dt>Targets</dt><dd>Isolated fixture only</dd></div><div><dt>Credential storage</dt><dd>Memory only</dd></div></dl><p className="muted">Backups and dispatcher maintenance are trusted host operations, not browser actions. Disconnect to clear the current session.</p><button onClick={logout}>Disconnect session</button></section></div>}
     {page==="new"&&<div className="config-grid"><section className="panel"><h2>Execution settings</h2>{!environment&&<p role="status">Select a specific environment before starting a run.</p>}<div className="form-stack"><label htmlFor="mode">Fixture mode</label><select id="mode" value={mode} disabled={busy||pending.current!==null} onChange={e=>setMode(e.target.value as Mode)}><option value="defective">Defective</option><option value="clean">Clean</option></select><p className="muted">Defective seeds known faults; Clean is the negative control.</p><h3>Execution limits</h3>{budgetFields}{!validBudget&&<p className="error">Enter whole numbers within the allowed limits.</p>}{actionError&&<p role="alert" className="error">{actionError}</p>}<div className="controls"><button onClick={()=>navigate("runs")}>Back to runs</button><button className="primary" onClick={start} disabled={busy||creating||!environment||envPending.current!==null||projectPending.current!==null||(!validBudget&&!pending.current)}>{busy?"Submitting...":pending.current?"Retry job":"Start job"}</button></div></div></section><section className="panel"><div className="section-head"><div><h2>Authorized scope</h2><p className="muted">Execution is restricted to this isolated fixture policy.</p></div><button onClick={()=>navigate("settings")}>Full policy</button></div>{renderCompactScope(effective)}</section></div>}
     {page==="runs"&&<div className="workspace"><aside className="history"><section className="panel"><div className="section-head"><h2>Jobs</h2><small>{jobs.length}</small></div><label className="filter-label">Search jobs<input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="ID, mode or status"/></label><label className="filter-label">Status<select aria-label="Status" value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}><option value="all">All statuses</option>{["queued","running","cancelling","completed","cancelled","failed"].map(s=><option key={s}>{s}</option>)}{reportOnly.length>0&&<option value="report-only">Report only</option>}</select></label><div className="history-list" data-testid="job-history">{!loaded?<p role="status">Loading...</p>:!jobs.length&&!reportOnly.length?<p className="empty">No jobs yet.</p>:!filtered.length&&!filteredReports.length&&<p className="empty">No matching jobs.</p>}{filtered.map(j=><button className={"run-item "+(selected?.id===j.id&&selected.kind==="job"?"selected":"")} data-job-id={j.id} key={j.id} onClick={()=>setSelected({id:j.id,kind:"job"})}><span><b>{j.mode} {j.job_kind==="api_json"?"JSON contract":j.source_run_id?"replay":"exploration"}</b><small>{short(j.id)} · {date(j.created_at)}{environmentId==="all"&&" · "+(environments.find(e=>e.id===j.environment_id)?.name??"Environment")}</small></span><Badge status={j.status}/></button>)}{filteredReports.map(r=><button className={"run-item "+(selected?.id===r.id&&selected.kind==="run"?"selected":"")} data-report-id={r.id} key={r.id} onClick={()=>{setSelected({id:r.id,kind:"run"});setReportView("findings")}}><span><b>{r.defective?"Defective":"Clean"} report</b><small>{short(r.id)} · {r.state_count} states · {r.finding_count+r.form_finding_count} findings{environmentId==="all"&&" · "+(environments.find(e=>e.id===r.environment_id)?.name??"Environment")}</small></span><Badge status="report only"/></button>)}</div>{loaded&&reportOnly.length>0&&<small className="muted">Report-only entries have no matching job in recent history.</small>}</section></aside>
     <div className="detail">{selected?selected.kind==="job"?<JobDetail key={selected.id} token={token} id={selected.id} refresh={()=>setVersion(n=>n+1)} onQueued={selectQueued}/>:<><section className="panel"><h2>Report details</h2><p className="muted">No matching job in the recent history window.</p><p className="mono muted">{selected.id}</p></section><nav className="detail-tabs" aria-label="Report details"><button aria-pressed={reportView==="findings"} onClick={()=>setReportView("findings")}>Findings &amp; tests</button><button aria-pressed={reportView==="graph"} onClick={()=>setReportView("graph")}>State explorer</button></nav><Results key={selected.id} token={token} id={selected.id} onQueued={selectQueued} view={reportView}/></>:<section className="panel empty"><h2>No execution selected</h2><p>Choose an existing job or create a new run.</p><button className="primary" disabled={!environment} onClick={()=>setPage("new")}>Create a run</button></section>}</div></div>}
+    </>}
     </main></div></div>
 }
 function App(){const [token,setToken]=useState("");return token?<Dashboard token={token} logout={()=>setToken("")}/>:<Login connect={setToken}/>}
