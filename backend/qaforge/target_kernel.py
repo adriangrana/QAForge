@@ -121,7 +121,16 @@ def verify_ruleset(raw, addresses):
     Dynamic counter values and kernel-assigned handles are deliberately excluded
     from the digest. The raw kernel snapshot hash is separately retained.
     """
-    approved = validate_ipv4_answers(addresses)
+    digest, _ = _verify_policy(raw, validate_ipv4_answers(addresses))
+    return digest
+
+
+def _verify_policy(raw, approved):
+    """Internal semantic parser; caller must validate the address policy first.
+
+    Public entrypoint always applies public-address validation. Only the
+    disposable fixture uses this private parser with its own address policy.
+    """
     chains = set()
     tables = 0
     rules = {chain: [] for chain in CHAINS}
@@ -158,4 +167,9 @@ def verify_ruleset(raw, addresses):
                  "chains": list(CHAINS), "priority": 0, "policy": "drop",
                  "addresses": list(approved), "port": 443,
                  "output_states": ["established", "new"], "input_states": ["established"]}
-    return sha256(json.dumps(signature, sort_keys=True, separators=(",", ":")).encode("ascii")).hexdigest()
+    digest = sha256(json.dumps(signature, sort_keys=True, separators=(",", ":")).encode("ascii")).hexdigest()
+    counters = {
+        "accepted": rules["output"][0][3]["counter"]["packets"],
+        "denied": rules["output"][1][0]["counter"]["packets"],
+    }
+    return digest, counters

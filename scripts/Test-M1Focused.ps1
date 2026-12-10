@@ -76,7 +76,7 @@ try {
                 'UIProbe' { $testArgs += @('backend/tests/test_ui_probe.py','backend/tests/ui_probe_acceptance.py') }
                 'GatewayBridge' { $testArgs += @('backend/tests/test_target_bridge.py','backend/tests/target_bridge_acceptance.py') }
                 'TargetEgress' { $testArgs += @('backend/tests/test_target_egress.py','backend/tests/test_target_bound_gateway.py') }
-                'TargetFirewall' { $testArgs += 'backend/tests/test_target_firewall.py' }
+                'TargetFirewall' { $testArgs += @('backend/tests/test_target_firewall.py','backend/tests/test_target_kernel.py') }
                 'TargetConnector' { $testArgs += @('backend/tests/test_target_connector.py','backend/tests/test_target_connector_gateway.py','backend/tests/test_target_session_read.py','backend/tests/test_target_bound_gateway.py') }
                 'ApiJsonContracts' { $testArgs += 'backend/tests/test_api_json_contract.py' }
                 'ApiScalarAssertions' { $testArgs += @('backend/tests/test_api_scalar_rules.py','backend/tests/test_api_json_contract.py','backend/tests/test_api_json_job.py','backend/tests/test_api_json_saved.py') }

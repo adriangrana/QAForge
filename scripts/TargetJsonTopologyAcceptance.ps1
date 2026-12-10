@@ -74,6 +74,7 @@ function Invoke-QAForgeTargetJsonTopologyAcceptanceCore {
         Docker exec $holder python backend/tests/target_split_topology.py baseline $canaryIp
         $setup = @('--rm','--name',"$Project-json-firewall") + $ownership + @('--network',"container:$holder",'--user','0:0','--cap-drop','ALL','--cap-add','NET_ADMIN','--security-opt','no-new-privileges','--pids-limit','32','--memory','128m','-e','PYTHONPATH=/app/backend')
         Docker run @setup $WorkerImage python $control apply $upstreamIp
+        $kernelBefore = Get-QAForgeRoutedFirewallSnapshot -Setup $setup -WorkerImage $WorkerImage -Allowed $upstreamIp -Holder $holder -Path (Join-Path $Root 'json-firewall-before.json')
         $connector = ((Docker run -d --name "$Project-json-connector" @common @ownership --network "container:$holder" --mount $mounts.connector --mount "$($mounts.trust),readonly" --mount $planMount $WorkerImage python $fixture connector $digest $upstreamIp $canaryIp) -join '').Trim()
         if ($connector -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid JSON connector identity' }; $ids += $connector
         $ready = $false
@@ -104,7 +105,8 @@ function Invoke-QAForgeTargetJsonTopologyAcceptanceCore {
             Docker logs $broker | Set-Content -LiteralPath (Join-Path $Root "json-broker-recovery.log") -Encoding UTF8
             Write-QAForgeDockerOutput (Invoke-QAForgeBoundedDocker -Arguments @('exec','-i',$apiId,'python','/home/qaforge/target_json_topology.py','recovery-control',$digest,'before') -InputText $planText)
             Check $true "abrupt JSON broker loss retains one committed attempt; premature recovery denied"
-            Docker run @setup $WorkerImage python $control inspect | Tee-Object -FilePath (Join-Path $Root 'json-firewall-counters.log')
+            $kernelAfter = Get-QAForgeRoutedFirewallSnapshot -Setup $setup -WorkerImage $WorkerImage -Allowed $upstreamIp -Holder $holder -Path (Join-Path $Root 'json-firewall-after.json')
+            Assert-QAForgeRoutedFirewallTraffic -Before $kernelBefore -After $kernelAfter -Log (Join-Path $Root 'json-firewall-counters.log')
             $wrongDigest = if ($digest -ceq ('0' * 64)) { '1' * 64 } else { '0' * 64 }
             $refused = $false
             try { Remove-QAForgeOwnedSplitContainers -Project $Project -SessionId $sessionId -Digest $wrongDigest -Profile json }
@@ -142,7 +144,8 @@ function Invoke-QAForgeTargetJsonTopologyAcceptanceCore {
         Wait-QAForgeSplitExit -Id $server -Clock $clock -Limit 40
         Docker logs $connector | Tee-Object -FilePath (Join-Path $Root 'json-connector.log')
         Docker logs $server | Tee-Object -FilePath (Join-Path $Root 'json-upstream.log')
-        Docker run @setup $WorkerImage python $control inspect | Tee-Object -FilePath (Join-Path $Root 'json-firewall-counters.log')
+        $kernelAfter = Get-QAForgeRoutedFirewallSnapshot -Setup $setup -WorkerImage $WorkerImage -Allowed $upstreamIp -Holder $holder -Path (Join-Path $Root 'json-firewall-after.json')
+        Assert-QAForgeRoutedFirewallTraffic -Before $kernelBefore -After $kernelAfter -Log (Join-Path $Root 'json-firewall-counters.log')
         Check $true "actual isolated JSON TLS GETs and independent kernel firewall enforced"
         $reportPath = Join-Path $Root 'controlled-json-observations.json'
         Docker cp "$($broker):/tmp/json-observations.json" $reportPath | Out-Null

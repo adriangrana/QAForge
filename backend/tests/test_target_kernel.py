@@ -105,3 +105,53 @@ def test_empty_ruleset_and_invalid_input():
             require_empty_ruleset(invalid)
     with pytest.raises(ValueError):
         verify_ruleset(raw(ruleset(("127.0.0.1",))), ("127.0.0.1",))
+
+def test_routed_fixture_snapshot_exact_counters():
+    from base64 import b64decode
+    from hashlib import sha256
+    from target_firewall_control import fixture_snapshot
+
+    address = "172.20.0.2"
+    data = ruleset((address,))
+    before = fixture_snapshot(raw(data), address, "net:[42]")
+    assert (before["accepted"], before["denied"]) == (0, 0)
+    out = [e["rule"] for e in data["nftables"]
+           if e.get("rule", {}).get("chain") == "output"]
+    out[0]["expr"][3]["counter"] = {"packets": 8, "bytes": 480}
+    out[1]["expr"][0]["counter"] = {"packets": 3, "bytes": 180}
+    after = fixture_snapshot(raw(data), address, "net:[42]")
+    assert (after["accepted"], after["denied"]) == (8, 3)
+    assert before["policy_sha256"] == after["policy_sha256"]
+    assert before["snapshot_sha256"] != after["snapshot_sha256"]
+    assert b64decode(after["snapshot_base64"]) == raw(data)
+    assert sha256(raw(data)).hexdigest() == after["snapshot_sha256"]
+    # The fixture path never becomes a public policy exception.
+    with pytest.raises(ValueError):
+        verify_ruleset(raw(data), (address,))
+
+
+@pytest.mark.parametrize("kind", ["wrong_ip", "extra_table", "wrong_input",
+                                  "wrong_forward", "wrong_namespace", "public_ip"])
+def test_routed_fixture_snapshot_denials(kind):
+    from target_firewall_control import fixture_snapshot
+    address = "172.20.0.2"
+    namespace = "net:[42]"
+    data = ruleset((address,))
+    if kind == "wrong_ip":
+        address = "172.20.0.3"
+    elif kind == "extra_table":
+        data["nftables"].append({"table": {"family": "inet", "name": "unexpected"}})
+    elif kind == "wrong_input":
+        next(e["rule"] for e in data["nftables"]
+             if e.get("rule", {}).get("chain") == "input")["expr"][2]["match"]["right"] = "new"
+    elif kind == "wrong_forward":
+        next(e["chain"] for e in data["nftables"]
+             if e.get("chain", {}).get("name") == "forward")["policy"] = "accept"
+    elif kind == "wrong_namespace":
+        namespace = "host"
+    elif kind == "public_ip":
+        address = "1.1.1.1"
+        data = ruleset((address,))
+    with pytest.raises(ValueError):
+        fixture_snapshot(raw(data), address, namespace)
+

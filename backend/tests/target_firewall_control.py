@@ -3,8 +3,12 @@
 Never use this fixture as a live installer. Fixture addresses are private and
 come from the unique internal network created by the trusted host test script.
 """
+from base64 import b64encode
+from hashlib import sha256
 from ipaddress import IPv4Address
 import json
+import os
+import re
 import selectors
 import socket
 import subprocess
@@ -12,6 +16,7 @@ import sys
 import time
 
 from qaforge.target_firewall import TABLE, _render
+from qaforge.target_kernel import _verify_policy, require_empty_ruleset
 
 
 def fixture_address(value):
@@ -125,39 +130,43 @@ def after(allowed, denied):
 def assert_setup_capability():
     info = capabilities()
     # Only CAP_NET_ADMIN in the disposable shared namespace.
-    assert int(info["CapEff"], 16) == 1 << 12
-    assert int(info["CapBnd"], 16) == 1 << 12
+    assert os.geteuid() == os.getegid() == 0
+    assert all(int(info[key], 16) == 1 << 12 for key in ("CapEff", "CapPrm", "CapBnd"))
+    assert int(info["CapAmb"], 16) == 0
     assert info["NoNewPrivs"] == "1"
     assert {name for _, name in socket.if_nameindex()} == {"lo", "eth0"}
 
 
 def apply(allowed):
     assert_setup_capability()
-    previous = subprocess.run(["nft", "list", "table", "inet", TABLE],
-                              capture_output=True, timeout=5)
-    assert previous.returncode != 0, "Fixture firewall already exists"
+    require_empty_ruleset(_snapshot())
     subprocess.run(["nft", "-f", "-"], input=_render((allowed,)), text=True,
                    check=True, timeout=5)
     print("Dedicated namespace firewall installed", flush=True)
 
 
-def inspect():
+def _snapshot():
+    return subprocess.run(["nft", "-j", "list", "ruleset"],
+                          capture_output=True, check=True, timeout=5).stdout
+
+
+def fixture_snapshot(raw, allowed, namespace):
+    """Verify all kernel objects against the host-selected private fixture IP."""
+    allowed = fixture_address(allowed)
+    if type(namespace) is not str or not re.fullmatch(r"net:\[\d+\]", namespace):
+        raise ValueError("Invalid fixture namespace")
+    digest, counters = _verify_policy(raw, (allowed,))
+    return {"schema": "qaforge-fixture-kernel-snapshot-v1",
+            "namespace": namespace, "allowed": allowed,
+            "policy_sha256": digest, "snapshot_sha256": sha256(raw).hexdigest(),
+            "snapshot_base64": b64encode(raw).decode("ascii"),
+            **counters}
+
+
+def inspect(allowed):
     assert_setup_capability()
-    result = subprocess.run(["nft", "-j", "list", "table", "inet", TABLE],
-                            capture_output=True, text=True, check=True, timeout=5)
-    items = json.loads(result.stdout)["nftables"]
-    chains = {item["chain"]["name"]: item["chain"]["policy"] for item in items if "chain" in item}
-    assert chains == {"output": "drop", "input": "drop", "forward": "drop"}
-    rules = [item["rule"] for item in items if "rule" in item and item["rule"]["chain"] == "output"]
-    assert len(rules) == 2
-    counters = {}
-    for rule in rules:
-        expressions = rule["expr"]
-        action = "accept" if any("accept" in expr for expr in expressions) else "drop"
-        assert any(action in expr for expr in expressions)
-        counters[action] = next(expr["counter"]["packets"] for expr in expressions if "counter" in expr)
-    assert counters["accept"] > 0 and counters["drop"] >= 3, counters
-    print(f"Kernel counters: accepted={counters['accept']}, denied={counters['drop']}", flush=True)
+    report = fixture_snapshot(_snapshot(), allowed, os.readlink("/proc/self/ns/net"))
+    print(json.dumps(report, sort_keys=True, separators=(",", ":")), flush=True)
 
 
 def main():
@@ -174,8 +183,8 @@ def main():
         (before if args[0] == "before" else after)(allowed, denied)
     elif len(args) == 2 and args[0] == "apply":
         apply(fixture_address(args[1]))
-    elif args == ["inspect"]:
-        inspect()
+    elif len(args) == 2 and args[0] == "inspect":
+        inspect(fixture_address(args[1]))
     else:
         raise SystemExit("Invalid disposable firewall control operation")
 

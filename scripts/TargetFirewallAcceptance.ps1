@@ -34,6 +34,45 @@ function Wait-QAForgeFirewallFixture {
     Write-Host $logText
     throw "Disposable firewall fixture failed readiness ($ReadyMarker)"
 }
+# Capture the full ruleset in a separate, mount-free NET_ADMIN process.
+# The expected private IP comes only from the inspected disposable endpoint.
+function Get-QAForgeRoutedFirewallSnapshot {
+    param([string[]]$Setup,[string]$WorkerImage,[string]$Allowed,[string]$Holder,[string]$Path)
+    $expectedNamespace = ((Docker exec $Holder readlink /proc/self/ns/net) -join '').Trim()
+    if ($expectedNamespace -cnotmatch '^net:\[\d+\]$') { throw 'Invalid fixture namespace identity' }
+    $lines = @(Docker run @Setup $WorkerImage python backend/tests/target_firewall_control.py inspect $Allowed)
+    if ($lines.Count -ne 1) { throw 'Expected one fixture kernel snapshot record' }
+    $record = $lines[0] | ConvertFrom-Json
+    if ($record.schema -cne 'qaforge-fixture-kernel-snapshot-v1' -or
+        $record.namespace -cne $expectedNamespace -or $record.allowed -cne $Allowed -or
+        $record.policy_sha256 -cnotmatch '^[a-f0-9]{64}$' -or $record.snapshot_sha256 -cnotmatch '^[a-f0-9]{64}$' -or
+        $null -eq $record.accepted -or $null -eq $record.denied -or
+        $record.accepted -lt 0 -or $record.denied -lt 0) { throw 'Invalid fixture kernel snapshot identity' }
+    $raw = [Convert]::FromBase64String([string]$record.snapshot_base64)
+    if ($raw.Length -lt 1 -or $raw.Length -gt 65536) { throw 'Invalid fixture kernel snapshot size' }
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { $digest = [BitConverter]::ToString($sha.ComputeHash($raw)).Replace('-','').ToLowerInvariant() }
+    finally { $sha.Dispose() }
+    if ($digest -cne $record.snapshot_sha256) { throw 'Fixture kernel snapshot digest mismatch' }
+    [IO.File]::WriteAllBytes($Path,$raw)
+    $record.PSObject.Properties.Remove('snapshot_base64')
+    $record | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath "$Path.evidence.json" -Encoding UTF8
+    return $record
+}
+
+function Assert-QAForgeRoutedFirewallTraffic {
+    param($Before,$After,[string]$Log)
+    if ($Before.namespace -cne $After.namespace -or $Before.allowed -cne $After.allowed -or
+        $Before.policy_sha256 -cne $After.policy_sha256 -or
+        $After.accepted -le $Before.accepted -or ($After.denied - $Before.denied) -lt 3) {
+        throw 'Fixture kernel policy or packet counter delta mismatch'
+    }
+    $line = "Kernel counters: accepted=$($After.accepted), denied=$($After.denied)"
+    $line | Set-Content -LiteralPath $Log -Encoding UTF8
+    Write-Host $line
+    Write-Host "Verified same complete policy before and after traffic: $($After.policy_sha256)"
+}
+
 function Invoke-QAForgeTargetFirewallAcceptance {
     param([string]$Project,[string]$Root,[string]$WorkerImage)
     if ($Project -cnotmatch '^qaforge-m1-(test|focus)-[a-f0-9]{8}$') { throw 'Firewall acceptance requires a disposable project' }
@@ -65,8 +104,11 @@ function Invoke-QAForgeTargetFirewallAcceptance {
         # disposable client's network namespace. The client never has it.
         $setup = @('--rm','--network',"container:$clientId",'--user','0:0','--cap-drop','ALL','--cap-add','NET_ADMIN','--security-opt','no-new-privileges','--pids-limit','32','--memory','128m','-e','PYTHONPATH=/app/backend')
         Docker run @setup $WorkerImage python $control apply $allowed | Tee-Object -FilePath (Join-Path $Root 'firewall-install.log')
+        $kernelBefore = Get-QAForgeRoutedFirewallSnapshot -Setup $setup -WorkerImage $WorkerImage -Allowed $allowed -Holder $clientId -Path (Join-Path $Root 'firewall-before.json')
+        Check $true "complete kernel ruleset independently verified before fixture traffic"
         Docker exec $clientId python $control after $allowed $denied | Tee-Object -FilePath (Join-Path $Root 'firewall-probe.log')
-        Docker run @setup $WorkerImage python $control inspect | Tee-Object -FilePath (Join-Path $Root 'firewall-counters.log')
+        $kernelAfter = Get-QAForgeRoutedFirewallSnapshot -Setup $setup -WorkerImage $WorkerImage -Allowed $allowed -Holder $clientId -Path (Join-Path $Root 'firewall-after.json')
+        Assert-QAForgeRoutedFirewallTraffic -Before $kernelBefore -After $kernelAfter -Log (Join-Path $Root 'firewall-counters.log')
         Check $true "kernel namespace firewall admits only reviewed IPv4 TCP/443; positive baseline, denied direct sockets and packet counters verified"
     } catch {
         # Preserve evidence without masking the original exception.

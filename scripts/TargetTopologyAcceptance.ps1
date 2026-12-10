@@ -179,6 +179,7 @@ function Invoke-QAForgeTargetTopologyAcceptanceCore {
         Write-QAForgeDockerOutput $baseline
         $setup = @('--rm','--name',"$Project-split-firewall") + $runLabels + @('--network',"container:$holder",'--user','0:0','--cap-drop','ALL','--cap-add','NET_ADMIN','--security-opt','no-new-privileges','--pids-limit','32','--memory','128m','-e','PYTHONPATH=/app/backend')
         Docker run @setup $WorkerImage python $control apply $upstreamIp
+        $kernelBefore = Get-QAForgeRoutedFirewallSnapshot -Setup $setup -WorkerImage $WorkerImage -Allowed $upstreamIp -Holder $holder -Path (Join-Path $Root 'split-firewall-before.json')
         # The connector starts only after the policy was installed. No DB network or TLS key.
         $connectorArgs = @('connector') + $identity + @($upstreamIp,$canaryIp)
         $terminalReason = if ($operatorLab) { 'operator' } elseif ($abnormalRun) { 'cancelled' } else { 'completed' }
@@ -257,7 +258,8 @@ function Invoke-QAForgeTargetTopologyAcceptanceCore {
                     } finally { $ErrorActionPreference = 'Stop' }
                     if ($earlyRecovery -ne 2) { throw 'Expected explicit premature recovery denial (exit 2)' }
                     Check $true "abrupt broker loss leaves spent attempt durable; premature recovery denied"
-                    Docker run @setup $WorkerImage python $control inspect | Tee-Object -FilePath (Join-Path $Root 'recovery-firewall-counters.log')
+                    $kernelAfter = Get-QAForgeRoutedFirewallSnapshot -Setup $setup -WorkerImage $WorkerImage -Allowed $upstreamIp -Holder $holder -Path (Join-Path $Root 'recovery-firewall-after.json')
+                    Assert-QAForgeRoutedFirewallTraffic -Before $kernelBefore -After $kernelAfter -Log (Join-Path $Root 'recovery-firewall-counters.log')
                     $storageSpec = Read-QAForgeSplitResourceJournal -Path $journal -Project $Project -SessionId ([guid]$identity[3]) -Digest $planDigest -Profile static
                     $storageBefore = Get-QAForgeOwnedSplitStorage $storageSpec
                     if (-not $storageBefore.network_id -or $storageBefore.volumes.Count -ne 5) { throw 'Static owned storage not fully registered' }
@@ -288,7 +290,8 @@ function Invoke-QAForgeTargetTopologyAcceptanceCore {
                 Check $true "trusted cancellation closed broker and connector and removed exact live Chromium container"
                 Write-QAForgeDockerOutput (Invoke-QAForgeBoundedDocker -Arguments ($compose + @('exec','-T','api','python','-') + $identity) -InputText (Get-Content -Raw -LiteralPath 'backend/tests/target_cancel_control.py'))
                 Check $true "cancelled durable session rejects new reads, relaunch, success close and report import"
-                Docker run @setup $WorkerImage python $control inspect | Tee-Object -FilePath (Join-Path $Root 'cancel-firewall-counters.log')
+                $kernelAfter = Get-QAForgeRoutedFirewallSnapshot -Setup $setup -WorkerImage $WorkerImage -Allowed $upstreamIp -Holder $holder -Path (Join-Path $Root 'cancel-firewall-after.json')
+                Assert-QAForgeRoutedFirewallTraffic -Before $kernelBefore -After $kernelAfter -Log (Join-Path $Root 'cancel-firewall-counters.log')
                 Check $true "independent kernel egress remained enforced during live cancellation"
                 return
             }
@@ -334,7 +337,8 @@ function Invoke-QAForgeTargetTopologyAcceptanceCore {
             Docker logs $item.id | Tee-Object -FilePath (Join-Path $Root "split-$($item.name).log")
             if ($code -cne '0') { throw "Split $($item.name) did not complete successfully" }
         }
-        Docker run @setup $WorkerImage python $control inspect | Tee-Object -FilePath (Join-Path $Root 'split-firewall-counters.log')
+        $kernelAfter = Get-QAForgeRoutedFirewallSnapshot -Setup $setup -WorkerImage $WorkerImage -Allowed $upstreamIp -Holder $holder -Path (Join-Path $Root 'split-firewall-after.json')
+        Assert-QAForgeRoutedFirewallTraffic -Before $kernelBefore -After $kernelAfter -Log (Join-Path $Root 'split-firewall-counters.log')
         Check $true "split Chromium, durable DB broker and independent kernel-filtered TLS connector completed $readBudget approved reads"
         if ($PersistReport) {
             $payloadFile = Join-Path $Root 'controlled-observations.json'
