@@ -8,6 +8,8 @@ QAForge is a local-first autonomous QA platform that explores web applications, 
 
 **Continuing development?** Start with [current handoff](docs/HANDOFF.md), [chronological progress](docs/PROGRESS.md) and [repository working instructions](AGENTS.md).
 
+> **UX/UI remediation branch (`feature/ux-audit-remediation`, 2026-12-10):** Resolves `BUG-001`..`BUG-008` and independent review edge cases `REV-001`..`REV-005` (idempotency preservation on ambiguous/transient errors, two-step project/environment hash recovery, direct static-report identity fetch without silent substitution, allowlist-only backend error detail sanitization, and versioned disposable Playwright acceptance). Consolidated reproducible gate from a clean checkout: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite UxRemediation -Port 18084` (**25/25 PASS**, `5/5` UX/review Playwright tests, `224.46s`, artifact `qaforge-m1-focus-f32a5206`; focused disposable gate only, not full M2.3 acceptance).
+
 ## Quick start
 
 Reference environment: Windows, Git Bash or PowerShell, Docker Desktop with Linux containers and Docker Compose supporting `up --wait`. Port 18080 must be available. Internet access is needed during dependency/image builds, not for autonomous browser execution.
