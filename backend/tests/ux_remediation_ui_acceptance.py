@@ -426,9 +426,18 @@ def test_ux_remediation_5_resolutions_and_bug_fixes():
                     nav(p, pg)
                     if pg == "Environments":
                         expect(p.get_by_test_id("lab-runs")).to_be_visible()
+                        expect(p.get_by_test_id("target-config")).to_be_visible()
                         if w == 1440:
                             box = p.locator("[data-testid='lab-runs'] label.target-confirm-touch").bounding_box()
                             assert box is not None and box["height"] >= 44 and box["width"] >= 44, box
+                            tbox = p.get_by_test_id("target-config").bounding_box()
+                            lbox = p.get_by_test_id("lab-runs").bounding_box()
+                            assert tbox and lbox and tbox["y"] < lbox["y"], (tbox, lbox)
+                            assert abs(tbox["width"] - lbox["width"]) < 4 and tbox["width"] > 900, (tbox, lbox)
+                            assert p.locator(".env-limits-bar .limit-chip").count() == 4
+                            ver_box = p.locator(".lab-version-field").bounding_box()
+                            btn_box = p.locator(".lab-launch-btn").bounding_box()
+                            assert ver_box and btn_box and abs((ver_box["y"] + ver_box["height"]) - (btn_box["y"] + btn_box["height"])) < 12, (ver_box, btn_box)
                     elif pg == "Reports":
                         p.get_by_role("navigation", name="Report type").get_by_role("button", name="Static observations", exact=True).click()
                         expect(p.get_by_test_id("static-report-detail")).to_be_visible()

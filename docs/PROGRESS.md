@@ -1165,6 +1165,18 @@ Owner native Windows Git Bash/PowerShell 5.1 and Docker Desktop Linux TargetLab 
   - `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite UxRemediation -Port 18084`: **PASS — 25/25 checks in 224.46s** (artifact `qaforge-m1-focus-f32a5206`): 43 tracked PowerShell files syntax preflight, schema 9–20 fingerprint parser, Docker frontend/API build, 5 `test_testlab.py` tests (`0.67s`), 2 independent TLS Northstar variants, 2 dashboard-dispatched Northstar runs (`4/4` requests, digests verified, `32/3` & `33/3` kernel counters), queued cancellation + retained marker recovery, `lab_dashboard_ui_acceptance.py` (`1 passed` in `1.97s` queue + `1 passed` in `2.37s` results), `ux_remediation_ui_acceptance.py` (**5/5 passed in 12.85s**), exact resource absence and full disposable Compose teardown.
 - Limitations: Focused disposable gate only (not full 16-stage `Test-M2.3.ps1` or `Test-M1.ps1`); Chromium on Windows only (no Firefox/WebKit/physical mobile); persistent `18080` stack left untouched.
 
+## 2026-12-10 — Environments screen visual layout refinement (`feature/m2-durable-admission`)
+
+- Refined layout exclusively on the **Environments** view (`frontend/src/main.tsx`, `frontend/src/labRuns.tsx`, `frontend/src/style.css`, plus layout assertions in `backend/tests/ux_remediation_ui_acceptance.py`):
+  - Compacted environment list and selected-environment policy summary into a balanced top row (`.env-top-grid`) with 4 compact limit chips (`.env-limits-bar` / `.limit-chip`: Actions, States, Requests, Duration) and eliminated excess vertical whitespace.
+  - Reordered full-width sections so **External target configuration** appears directly above **Northstar Test Lab**, both spanning 100% of available workspace width.
+  - Distributed Northstar launch controls horizontally in a single bar (`.lab-launch-bar`: Lab version + authorization checkbox + Launch button) on desktop/tablet while stacking cleanly on narrow mobile viewports, with **Lab execution history** integrated inside the same panel.
+- Zero changes to functional logic, API contracts, security policies, database schema or other screens.
+- Validation:
+  - `npm --prefix frontend run build`: **PASS** (`tsc --noEmit && vite build`, 40 modules, `679ms`).
+  - Before/after Chromium screenshots captured across `1920×1080`, `1440×900`, `1366×768`, `1024×768`, `390×844` in `artifacts/ux-remediation/environments-polish/` (`0` horizontal overflow; equal full-width Target & Lab panels verified at every resolution).
+  - `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite UxRemediation -Port 18084`: **PASS — 25/25 checks in 232.89s** (artifact `qaforge-m1-focus-42e88399`, including `5/5` Playwright tests in `ux_remediation_ui_acceptance.py` in `12.82s` with explicit Environments layout assertions).
+
 # Handoff template (append at each functional checkpoint)
 
 - Date, local commit, milestone and status:

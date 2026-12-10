@@ -50,23 +50,25 @@ export function LabRuns({token,projectId,environmentId,maxStates,maxRequests,sec
     catch(e){if(active.current)setError(errorText(e,"Cancellation unavailable."))}
     finally{lock.current=false;if(active.current)setBusy(false)}
   }
-  return <section className="panel" data-testid="lab-runs">
-    <div className="section-head"><h2>Northstar Test Lab</h2><span className="badge">Controlled · Read only</span></div>
-    <p className="muted">Launch an independent fictional application inside a private Docker network. No external URL, customer data or published target port. Four GET requests, four pages, 35 seconds of supervised browser execution.</p>
-    {!eligible&&<p role="status">This environment needs at least four states, four requests and 35 seconds.</p>}
-    <div className="form-stack">
-      <label>Lab version<select value={profile} disabled={busy||pending.current!==null} onChange={e=>setProfile(e.target.value as Profile)}><option value="defective">Defective</option><option value="clean">Clean</option></select></label>
-      <label className="target-confirm target-confirm-touch"><input type="checkbox" checked={confirmed} disabled={busy||pending.current!==null} onChange={e=>setConfirmed(e.target.checked)}/><span>Authorize this isolated read-only lab run.</span></label>
-      <button className="primary" disabled={!loaded||!eligible||busy||!confirmed} onClick={()=>void run()}>{busy?"Submitting…":pending.current?"Retry lab launch":"Launch lab exploration"}</button>
+  return <section className="panel lab-panel" data-testid="lab-runs">
+    <div className="section-head"><div><h2>Northstar Test Lab</h2><p className="muted lab-lead">Launch an independent fictional application inside a private Docker network. No external URL, customer data or published target port. Four GET requests, four pages, 35 seconds of supervised browser execution.</p></div><span className="badge">Controlled · Read only</span></div>
+    {!eligible&&<p role="status" className="notice">This environment needs at least four states, four requests and 35 seconds.</p>}
+    <div className="lab-launch-bar">
+      <label className="lab-version-field">Lab version<select value={profile} disabled={busy||pending.current!==null} onChange={e=>setProfile(e.target.value as Profile)}><option value="defective">Defective</option><option value="clean">Clean</option></select></label>
+      <label className="target-confirm target-confirm-touch lab-confirm-field"><input type="checkbox" checked={confirmed} disabled={busy||pending.current!==null} onChange={e=>setConfirmed(e.target.checked)}/><span>Authorize this isolated read-only lab run.</span></label>
+      <button className="primary lab-launch-btn" disabled={!loaded||!eligible||busy||!confirmed} onClick={()=>void run()}>{busy?"Submitting…":pending.current?"Retry lab launch":"Launch lab exploration"}</button>
     </div>
     {error&&<p role="alert" className="error">{error}</p>}
-    {!loaded?<p>Loading lab runs…</p>:!items.length?<p className="muted">No lab runs in this environment.</p>:<div className="table-scroll"><table aria-label="Lab runs"><thead><tr><th>Version</th><th>Status</th><th>Requests</th><th>Report</th></tr></thead><tbody>
-      {items.map(r=><tr key={r.id} data-lab-id={r.id}><td className="cap-cell">{r.profile}</td><td><span className={"badge "+r.status}>{r.status}</span></td><td>{r.requests_used}/{r.max_requests}</td><td>
-        {r.status==="completed"&&r.report_sha256&&r.session_id?(onOpenReport?<button type="button" onClick={()=>onOpenReport(r.session_id!)}>Open report</button>:<span>Saved in Reports → Static observations</span>):
-          ["queued","running","finalizing"].includes(r.status)?<button type="button" disabled={busy} onClick={()=>void cancel(r.id)}>Cancel lab run</button>:
-          r.status==="revoking"||r.status==="interrupted"||r.status==="revoked"?<span>Admission stopped; host cleanup may be required.</span>:<span>No completed report</span>}
-      </td></tr>)}
-    </tbody></table></div>}
-    <p className="muted">Queued runs wait for the local host dispatcher. Revocation denies further admission; it does not undo a GET already sent. External execution remains disabled.</p>
+    <div className="lab-history-block">
+      <div className="section-head"><h3>Lab execution history</h3>{loaded&&<span className="badge">{items.length}</span>}</div>
+      {!loaded?<p className="muted">Loading lab runs…</p>:!items.length?<p className="muted">No lab runs in this environment.</p>:<div className="table-scroll"><table aria-label="Lab runs"><thead><tr><th>Version</th><th>Status</th><th>Requests</th><th>Report</th></tr></thead><tbody>
+        {items.map(r=><tr key={r.id} data-lab-id={r.id}><td className="cap-cell">{r.profile}</td><td><span className={"badge "+r.status}>{r.status}</span></td><td>{r.requests_used}/{r.max_requests}</td><td>
+          {r.status==="completed"&&r.report_sha256&&r.session_id?(onOpenReport?<button type="button" onClick={()=>onOpenReport(r.session_id!)}>Open report</button>:<span>Saved in Reports → Static observations</span>):
+            ["queued","running","finalizing"].includes(r.status)?<button type="button" disabled={busy} onClick={()=>void cancel(r.id)}>Cancel lab run</button>:
+            r.status==="revoking"||r.status==="interrupted"||r.status==="revoked"?<span>Admission stopped; host cleanup may be required.</span>:<span>No completed report</span>}
+        </td></tr>)}
+      </tbody></table></div>}
+    </div>
+    <p className="muted lab-footnote">Queued runs wait for the local host dispatcher. Revocation denies further admission; it does not undo a GET already sent. External execution remains disabled.</p>
   </section>;
 }
