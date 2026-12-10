@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { errorText, HttpStatusBadge, toApiError } from "./ui";
 type Mode="clean"|"defective";
 export type ApiJsonResult={schema:string;source_kind:string;contract_sha256:string;mode:Mode;complete:boolean;all_matched:boolean;counts:Record<string,number>;items:{path:string;method:string;observed_status:number;outcome:string}[]};
 type Contract={id:string;project_id:string;environment_id:string;name:string;contract_sha256:string;operation_count:number};
@@ -7,7 +8,7 @@ export function ApiJsonOutcome({result,digest}:{result:ApiJsonResult;digest:stri
   return <section className="panel" data-testid="api-json-result"><h3>JSON contract results</h3>
     <p>{result.all_matched?"All contract assertions matched.":"Completed with contract mismatches."} Synthetic fixture only.</p>
     <div className="metrics"><div><span>Matched</span><strong data-testid="json-matched">{result.counts.matched??0}</strong></div><div><span>Mismatches</span><strong data-testid="json-mismatches">{result.items.length-(result.counts.matched??0)}</strong></div></div>
-    <div className="table-scroll"><table aria-label="JSON contract results"><thead><tr><th>Path</th><th>HTTP</th><th>Assertion</th></tr></thead><tbody>{result.items.map(i=><tr key={i.path}><td className="mono">{i.method} {i.path}</td><td>{i.observed_status}</td><td>{i.outcome}</td></tr>)}</tbody></table></div>
+    <div className="table-scroll"><table aria-label="JSON contract results"><thead><tr><th>Path</th><th>HTTP</th><th>Assertion</th></tr></thead><tbody>{result.items.map(i=><tr key={i.path}><td className="mono">{i.method} {i.path}</td><td><HttpStatusBadge status={i.observed_status}/></td><td>{i.outcome}</td></tr>)}</tbody></table></div>
     <p className="muted">Contract SHA-256: <span className="mono">{result.contract_sha256.slice(0,16)}…</span>{digest&&<> · Result SHA-256: <span className="mono">{digest.slice(0,16)}…</span></>}</p>
   </section>;
 }
@@ -24,17 +25,17 @@ export function ApiJsonJobs({token,projectId,environmentId,newKey,onOpenJob}:{to
   useEffect(()=>{
     const controller=new AbortController();
     fetch(root,{headers:{Authorization:"Bearer "+token},cache:"no-store",signal:controller.signal})
-      .then(async r=>{if(!r.ok)throw new Error("JSON jobs: HTTP "+r.status);return r.json()})
+      .then(async r=>{if(!r.ok)throw await toApiError(r);return r.json()})
       .then(d=>{if(controller.signal.aborted)return;if(d.project_id!==projectId||d.environment_id!==environmentId||!Array.isArray(d.items)||d.items.some((j:Job)=>j.project_id!==projectId||j.environment_id!==environmentId||j.job_kind!=="api_json"))throw new Error("Unexpected API job scope");setJobs(d.items);setLoaded(true)})
-      .catch(e=>{if(!controller.signal.aborted)setError(String(e.message??e))});
+      .catch(e=>{if(!controller.signal.aborted)setError(errorText(e,"API jobs unavailable."))});
     return()=>controller.abort();
   },[root,token,projectId,environmentId,revision]);
   useEffect(()=>{
     const controller=new AbortController();
     fetch(contractRoot,{headers:{Authorization:"Bearer "+token},cache:"no-store",signal:controller.signal})
-      .then(async r=>{if(!r.ok)throw new Error("Saved contracts: HTTP "+r.status);return r.json()})
+      .then(async r=>{if(!r.ok)throw await toApiError(r);return r.json()})
       .then(d=>{if(controller.signal.aborted)return;if(d.project_id!==projectId||d.environment_id!==environmentId||!Array.isArray(d.items)||d.items.some((i:Contract)=>i.project_id!==projectId||i.environment_id!==environmentId))throw new Error("Unexpected contract scope");setContracts(d.items);setContractsLoaded(true)})
-      .catch(e=>{if(!controller.signal.aborted)setError(String(e.message??e))});
+      .catch(e=>{if(!controller.signal.aborted)setError(errorText(e,"Saved contracts unavailable."))});
     return()=>controller.abort();
   },[contractRoot,token,projectId,environmentId,revision]);
   function example(){
@@ -47,11 +48,11 @@ export function ApiJsonJobs({token,projectId,environmentId,newKey,onOpenJob}:{to
     const controller=new AbortController();mutation.current=controller;setBusy(true);setError("");
     try{
       const response=await fetch(contractRoot+"?name="+encodeURIComponent(name),{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:raw,cache:"no-store",signal:controller.signal});
-      if(!response.ok)throw new Error("Save contract: HTTP "+response.status);
+      if(!response.ok)throw await toApiError(response);
       const item:Contract=await response.json();
       if(item.project_id!==projectId||item.environment_id!==environmentId||item.name!==name||!/^[a-f0-9]{64}$/.test(item.contract_sha256))throw new Error("Unexpected saved contract identity");
       if(!controller.signal.aborted){setContracts(prev=>[item,...prev.filter(i=>i.id!==item.id)]);setContractId(item.id);setName("");setRaw("");setCreating(false);setRevision(r=>r+1)}
-    }catch(e){if(!controller.signal.aborted)setError(e instanceof Error?e.message:"Save failed")}
+    }catch(e){if(!controller.signal.aborted)setError(errorText(e,"Save failed."))}
     finally{if(mutation.current===controller){mutation.current=null;if(!controller.signal.aborted)setBusy(false)}}
   }
   async function launch(){
@@ -62,11 +63,11 @@ export function ApiJsonJobs({token,projectId,environmentId,newKey,onOpenJob}:{to
     const controller=new AbortController();mutation.current=controller;setPending(intent);setBusy(true);setError("");
     try{
       const response=await fetch(root,{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json","Idempotency-Key":intent.key},body:JSON.stringify({mode:intent.mode,...(intent.contractId?{contract_id:intent.contractId}:{})}),cache:"no-store",signal:controller.signal});
-      if(!response.ok){if(!controller.signal.aborted&&response.status>=400&&response.status<500)setPending(null);throw new Error("Queue API job: HTTP "+response.status)}
+      if(!response.ok){if(!controller.signal.aborted&&response.status>=400&&response.status<500)setPending(null);throw await toApiError(response)}
       const job:Job=await response.json();
       if(job.job_kind!=="api_json"||job.project_id!==projectId||job.environment_id!==environmentId||job.mode!==intent.mode||job.api_saved_contract_id!==(intent.contractId||null)||(intent.digest!==null&&job.api_contract_sha256!==intent.digest))throw new Error("Unexpected queued job identity");
       if(!controller.signal.aborted){setPending(null);setRevision(r=>r+1)}
-    }catch(e){if(!controller.signal.aborted)setError(e instanceof Error?e.message:"API job unavailable")}
+    }catch(e){if(!controller.signal.aborted)setError(errorText(e,"API job unavailable."))}
     finally{if(mutation.current===controller){mutation.current=null;if(!controller.signal.aborted)setBusy(false)}}
   }
   const contractName=(j:Job)=>j.api_saved_contract_id?(contracts.find(i=>i.id===j.api_saved_contract_id)?.name??"Saved contract"):"Built-in fixture-json-v1";

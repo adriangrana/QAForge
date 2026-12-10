@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { errorText, HttpStatusBadge, toApiError } from "./ui";
 
 type StopReason = "frontier_exhausted"|"page_limit"|"deadline";
 type Summary = {
@@ -12,16 +13,16 @@ type Detail = Omit<Summary,"stop_reason"|"observed_count"|"unavailable_count"> &
   states:Observation[]; observed_links:[string,string][]; stop_reason:StopReason;
   requests_used:number; observed_count:number; unavailable_count:number; start_path:string; max_pages:number;
 }};
-type Props = {token:string; projectId:string; environmentId:string};
+type Props = {token:string; projectId:string; environmentId:string; initialSessionId?:string};
 const reasons:Record<StopReason,string>={frontier_exhausted:"Discovered frontier exhausted",page_limit:"Page limit reached",deadline:"Time limit reached"};
 const timestamp=(value:string)=>new Date(value).toLocaleString();
 
 async function read<T>(token:string,url:string,signal:AbortSignal):Promise<T>{
   const response=await fetch(url,{headers:{Authorization:"Bearer "+token},cache:"no-store",signal});
-  if(!response.ok)throw new Error("Report request failed: HTTP "+response.status);
+  if(!response.ok)throw await toApiError(response);
   return response.json() as Promise<T>;
 }
-function message(error:unknown){return error instanceof Error?error.message:"Report request failed.";}
+function message(error:unknown){return errorText(error,"Report request failed.");}
 
 function ObservationDetail({token,base,summary}:{token:string;base:string;summary:Summary}){
   const [detail,setDetail]=useState<Detail|null>(null),[error,setError]=useState(""),[attempt,setAttempt]=useState(0);
@@ -59,7 +60,7 @@ function ObservationDetail({token,base,summary}:{token:string;base:string;summar
       <p className="notice">Controlled fixture · Observations only. HTTP statuses are not confirmed defects. No application-wide coverage claim.</p>
       <dl className="settings-limits"><div><dt>Stop reason</dt><dd>{reasons[report.stop_reason]}</dd></div><div><dt>Start route</dt><dd className="mono">{report.start_path}</dd></div><div><dt>Page limit</dt><dd>{report.max_pages}</dd></div><div><dt>Saved</dt><dd>{timestamp(detail.imported_at)}</dd></div></dl>
       <div className="table-scroll"><table aria-label="Observed pages"><thead><tr><th>Path</th><th>HTTP status</th><th>Observation</th><th>Link scan</th></tr></thead><tbody>
-      {report.states.map(state=><tr key={state.path}><td className="mono">{state.path}</td><td>{state.http_status??"—"}</td><td>{state.outcome==="observed"?"Observed":"Unavailable"}</td><td>{state.outcome==="unavailable"?"Not observed":state.links_truncated?"Truncated":"Within scan limit"}</td></tr>)}
+      {report.states.map(state=><tr key={state.path}><td className="mono">{state.path}</td><td><HttpStatusBadge status={state.http_status} observationOnly/></td><td>{state.outcome==="observed"?"Observed":"Unavailable"}</td><td>{state.outcome==="unavailable"?"Not observed":state.links_truncated?"Truncated":"Within scan limit"}</td></tr>)}
       {!report.states.length&&<tr><td colSpan={4}>No page observations recorded.</td></tr>}
       </tbody></table></div>
     </section>
@@ -82,7 +83,7 @@ type Comparison = {
     links_comparable:boolean;baseline_only_links:string[];candidate_only_links:string[]}[];
 };
 const comparisonLabels={same_status:"Same HTTP status",status_changed:"HTTP status changed",not_comparable:"Not comparable"};
-const observedStatus=(value:Observation|null)=>value===null?"Not observed":value.outcome==="unavailable"?"Unavailable":String(value.http_status);
+const renderObservedStatus=(value:Observation|null)=>value===null?<HttpStatusBadge status={null} fallback="Not observed" observationOnly/>:value.outcome==="unavailable"?<span className="http-badge http-none">Unavailable</span>:<HttpStatusBadge status={value.http_status} observationOnly/>;
 
 function CompareObservations({token,base,candidate,items}:{token:string;base:string;candidate:Summary;items:Summary[]}){
   const [baselineId,setBaselineId]=useState(""),[result,setResult]=useState<Comparison|null>(null),[error,setError]=useState("");
@@ -118,7 +119,7 @@ function CompareObservations({token,base,candidate,items}:{token:string;base:str
       <div className="metrics"><div><span>HTTP status changes</span><strong data-testid="static-status-changes">{current.status_changes}</strong></div><div><span>Incomparable pages</span><strong>{current.incomparable_pages}</strong></div><div><span>Observed link differences</span><strong>{current.link_changes}</strong></div></div>
       <p className="muted">A missing page or truncated link scan is not evidence that a defect or link disappeared.</p>
       <div className="table-scroll"><table aria-label="Observation comparison"><thead><tr><th>Path</th><th>Baseline</th><th>Candidate</th><th>Comparison</th><th>Observed link differences</th></tr></thead><tbody>
-        {current.pages.map(page=><tr key={page.path}><td className="mono">{page.path}</td><td>{observedStatus(page.baseline)}</td><td>{observedStatus(page.candidate)}</td><td>{comparisonLabels[page.status_comparison]}</td><td>{!page.links_comparable?"Not comparable":<>
+        {current.pages.map(page=><tr key={page.path}><td className="mono">{page.path}</td><td>{renderObservedStatus(page.baseline)}</td><td>{renderObservedStatus(page.candidate)}</td><td>{comparisonLabels[page.status_comparison]}</td><td>{!page.links_comparable?"Not comparable":<>
           {page.baseline_only_links.map(link=><div key={"before:"+link}>Baseline only: <span className="mono">{link}</span></div>)}
           {page.candidate_only_links.map(link=><div key={"after:"+link}>Candidate only: <span className="mono">{link}</span></div>)}
           {!page.baseline_only_links.length&&!page.candidate_only_links.length?"No observed difference":null}
@@ -129,12 +130,15 @@ function CompareObservations({token,base,candidate,items}:{token:string;base:str
   </section>;
 }
 
-export function StaticReports({token,projectId,environmentId}:Props){
-  const [items,setItems]=useState<Summary[]|null>(null),[selected,setSelected]=useState(""),[error,setError]=useState(""),[revision,setRevision]=useState(0);
+export function StaticReports({token,projectId,environmentId,initialSessionId}:Props){
+  const [items,setItems]=useState<Summary[]|null>(null),[selected,setSelected]=useState(initialSessionId??""),[error,setError]=useState(""),[revision,setRevision]=useState(0);
   const base="/api/v1/projects/"+encodeURIComponent(projectId)+"/environments/"+encodeURIComponent(environmentId)+"/static-reports";
   useEffect(()=>{
+    if(initialSessionId)setSelected(initialSessionId);
+  },[initialSessionId]);
+  useEffect(()=>{
     const controller=new AbortController();
-    setItems(null);setSelected("");setError("");
+    setItems(null);setSelected(initialSessionId??"");setError("");
     if(environmentId==="all")return()=>controller.abort();
     read<{items:Summary[]}>(token,base+"?limit=50",controller.signal).then(result=>{
       if(controller.signal.aborted)return;

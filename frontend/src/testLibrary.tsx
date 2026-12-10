@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { errorText, toApiError } from "./ui";
 
 type Candidate={source_run_id:string;source_ref:string;source_report_sha256:string;plan_sha256:string;kind:"navigation"|"form";label:string;expected:string;imported_at?:string};
 type Saved=Candidate & {id:string;project_id:string;environment_id:string;created_at:string};
@@ -20,16 +21,16 @@ export function TestLibrary({token,projectId,environmentId,newKey,onQueued}:Prop
     const controller=new AbortController();setData(null);setError("");
     if(environmentId==="all")return()=>controller.abort();
     fetch(base,{headers:{Authorization:"Bearer "+token},cache:"no-store",signal:controller.signal})
-      .then(async r=>{if(!r.ok)throw new Error("Library request failed: HTTP "+r.status);return r.json() as Promise<Library>})
+      .then(async r=>{if(!r.ok)throw await toApiError(r);return r.json() as Promise<Library>})
       .then(d=>{if(controller.signal.aborted)return;if(d.project_id!==projectId||d.environment_id!==environmentId||
           d.items.some(t=>t.project_id!==projectId||t.environment_id!==environmentId))throw new Error("Unexpected library scope");setData(d)})
-      .catch(e=>{if(!controller.signal.aborted)setError(String(e.message??e))});
+      .catch(e=>{if(!controller.signal.aborted)setError(errorText(e,"Test library unavailable."))});
     return()=>controller.abort();
   },[base,token,environmentId,projectId,revision]);
   async function act(action:(signal:AbortSignal)=>Promise<void>){
     if(lock.current)return;
     const controller=new AbortController();mutation.current=controller;lock.current=true;setBusy(true);setError("");
-    try{await action(controller.signal)}catch(e){if(alive.current&&!controller.signal.aborted)setError(e instanceof Error?e.message:"Library operation failed")}
+    try{await action(controller.signal)}catch(e){if(alive.current&&!controller.signal.aborted)setError(errorText(e,"Library operation failed."))}
     finally{if(mutation.current===controller){mutation.current=null;lock.current=false;if(alive.current)setBusy(false)}}
   }
   async function request(path:string,signal:AbortSignal,options:RequestInit={}){
@@ -38,7 +39,7 @@ export function TestLibrary({token,projectId,environmentId,newKey,onQueued}:Prop
   }
   function save(candidate:Candidate){void act(async signal=>{
     const response=await request("/sources/"+encodeURIComponent(candidate.source_run_id)+"/"+encodeURIComponent(candidate.source_ref),signal,{method:"PUT"});
-    if(!response.ok)throw new Error("Save failed: HTTP "+response.status);
+    if(!response.ok)throw await toApiError(response);
     const item:Saved=await response.json();
     if(item.project_id!==projectId||item.environment_id!==environmentId||sourceKey(item)!==sourceKey(candidate)||item.plan_sha256!==candidate.plan_sha256||item.source_report_sha256!==candidate.source_report_sha256)throw new Error("Unexpected saved test identity");
     if(alive.current&&!signal.aborted)setRevision(r=>r+1);
@@ -47,7 +48,7 @@ export function TestLibrary({token,projectId,environmentId,newKey,onQueued}:Prop
     const intent=pending??{testId:item.id,mode,key:newKey()};setPending(intent);
     void act(async signal=>{
       const response=await request("/"+encodeURIComponent(item.id)+"/replay",signal,{method:"POST",headers:{"Content-Type":"application/json","Idempotency-Key":intent.key},body:JSON.stringify({mode:intent.mode})});
-      if(!response.ok){if(response.status>=400&&response.status<500&&alive.current&&!signal.aborted)setPending(null);throw new Error("Replay failed: HTTP "+response.status)}
+      if(!response.ok){if(response.status>=400&&response.status<500&&alive.current&&!signal.aborted)setPending(null);throw await toApiError(response)}
       const job=await response.json();
       if(job.project_id!==projectId||job.environment_id!==environmentId||job.source_run_id!==item.source_run_id||job.source_state_id!==item.source_ref||job.mode!==intent.mode)throw new Error("Unexpected replay identity");
       if(alive.current&&!signal.aborted){setPending(null);onQueued(job.id)}
@@ -55,7 +56,7 @@ export function TestLibrary({token,projectId,environmentId,newKey,onQueued}:Prop
   }
   function download(item:Saved){void act(async signal=>{
     const response=await request("/"+encodeURIComponent(item.id)+"/regression",signal);
-    if(!response.ok)throw new Error("Export failed: HTTP "+response.status);
+    if(!response.ok)throw await toApiError(response);
     const blob=await response.blob();if(!alive.current||signal.aborted)return;
     const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="qaforge-test-"+item.id+".spec.ts";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
   })}

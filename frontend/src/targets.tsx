@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { ApiError, errorText, toApiError } from "./ui";
 
 type Target = {
   id:string; origin:string; paths:string[]; max_requests:number; validity_hours:number;
@@ -23,12 +24,12 @@ function OpenApiPreview({token,base,target}:{token:string;base:string;target:Tar
     try{
       const response=await fetch(base+"/"+encodeURIComponent(target.id)+"/openapi-preview",{method:"POST",
         headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:raw,cache:"no-store",signal:controller.signal});
-      if(!response.ok)throw new Error("Contract preview failed: HTTP "+response.status);
+      if(!response.ok)throw await toApiError(response);
       const data:ContractPreview=await response.json();
       if(data.schema!=="openapi-get-preview-v1"||data.target_id!==target.id||data.policy_sha256!==target.policy_sha256||
          data.origin!==target.origin||data.execution_enabled!==false||data.persisted!==false)throw new Error("Unexpected preview identity");
       if(!controller.signal.aborted)setResult(data);
-    }catch(err){if(!controller.signal.aborted)setError(err instanceof Error?err.message:"Contract preview unavailable");}
+    }catch(err){if(!controller.signal.aborted)setError(errorText(err,"Contract preview unavailable."))}
     finally{if(pending.current===controller){pending.current=null;if(!controller.signal.aborted)setBusy(false);}}
   }
   return <form className="form-stack" onSubmit={submit} data-testid="openapi-preview">
@@ -57,7 +58,7 @@ export function TargetConfiguration({token,projectId,environmentId,maxRequests,n
   async function request<T>(suffix:string,options:RequestInit={}):Promise<T>{
     const headers=new Headers(options.headers);headers.set("Authorization","Bearer "+token);
     const response=await fetch(base+suffix,{...options,headers,cache:"no-store"});
-    if(!response.ok)throw new Error("Request failed: HTTP "+response.status);
+    if(!response.ok)throw await toApiError(response);
     return response.json() as Promise<T>;
   }
   async function refresh(){
@@ -75,7 +76,10 @@ export function TargetConfiguration({token,projectId,environmentId,maxRequests,n
     if(lock.current)return;
     lock.current=true;refreshSequence.current++;setBusy(true);setError("");
     try{await action();await refresh();}
-    catch(e){if(active.current)setError(e instanceof Error?e.message:"Request failed. Retry.");}
+    catch(e){
+      if(e instanceof ApiError&&e.status>=400&&e.status<500)pending.current=null;
+      if(active.current)setError(errorText(e,"Request failed. Retry."));
+    }
     finally{lock.current=false;if(active.current)setBusy(false);}
   }
   function edit(){pending.current=null;}

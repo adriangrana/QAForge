@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiJsonJobs } from "./apiJsonJobs";
 import { TlsJsonReports } from "./tlsJsonReports";
+import { errorText, HttpStatusBadge, toApiError } from "./ui";
 type Summary={session_id:string;target_id:string;project_id:string;environment_id:string;origin:string;source_kind:string;report_sha256:string;imported_at:string};
 type Result={schema:string;classification:string;source_kind:string;execution_enabled:boolean;persisted:boolean;project_id:string;environment_id:string;session_id:string;target_id:string;origin:string;report_sha256:string;contract_sha256:string;launch_manifest_sha256:string;counts:Record<string,number>;items:{path:string;method:string;declared_statuses:number[];observed_status:number|null;outcome:string;evidence_state:string}[];skipped:Record<string,number>;all_eligible_observed:boolean};
 const names:Record<string,string>={declared:"Declared status",undeclared:"Undeclared status",unverified:"Not verified"};
@@ -14,9 +15,9 @@ export function ApiTesting({token,projectId,environmentId,newKey,onOpenJob}:{tok
     const controller=new AbortController();setLoaded(false);setReports([]);setSelected("");setResult(null);setError("");
     if(environmentId==="all")return()=>controller.abort();
     fetch(root+"?limit=50",{headers:{Authorization:"Bearer "+token},cache:"no-store",signal:controller.signal})
-      .then(async r=>{if(!r.ok)throw new Error("Observation list: HTTP "+r.status);return r.json()})
+      .then(async r=>{if(!r.ok)throw await toApiError(r);return r.json()})
       .then(d=>{if(controller.signal.aborted)return;if(!Array.isArray(d.items)||d.items.some((s:Summary)=>s.project_id!==projectId||s.environment_id!==environmentId||s.source_kind!=="controlled_fixture"))throw new Error("Unexpected observation scope");setReports(d.items);setLoaded(true)})
-      .catch(e=>{if(!controller.signal.aborted)setError(String(e.message??e))});
+      .catch(e=>{if(!controller.signal.aborted)setError(errorText(e,"Observation list unavailable."))});
     return()=>controller.abort();
   },[root,token,environmentId,projectId,revision]);
   const report=reports.find(r=>r.session_id===selected);
@@ -26,11 +27,11 @@ export function ApiTesting({token,projectId,environmentId,newKey,onOpenJob}:{tok
     const controller=new AbortController();pending.current=controller;setBusy(true);setResult(null);setError("");
     try{
       const response=await fetch(root+"/"+encodeURIComponent(report.session_id)+"/status-contract",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:raw,cache:"no-store",signal:controller.signal});
-      if(!response.ok)throw new Error("Status contract: HTTP "+response.status);
+      if(!response.ok)throw await toApiError(response);
       const data:Result=await response.json();
       if(data.project_id!==projectId||data.environment_id!==environmentId||data.session_id!==report.session_id||data.target_id!==report.target_id||data.origin!==report.origin||data.report_sha256!==report.report_sha256||data.schema!=="openapi-observed-status-v1"||data.classification!=="status_assertions_only"||data.source_kind!=="controlled_fixture"||data.execution_enabled!==false||data.persisted!==false)throw new Error("Unexpected assertion identity");
       if(!controller.signal.aborted)setResult(data);
-    }catch(e){if(!controller.signal.aborted)setError(e instanceof Error?e.message:"Status contract unavailable")}
+    }catch(e){if(!controller.signal.aborted)setError(errorText(e,"Status contract unavailable."))}
     finally{if(pending.current===controller){pending.current=null;if(!controller.signal.aborted)setBusy(false)}}
   }
   if(environmentId==="all")return <section className="panel empty"><h2>Select a specific environment</h2><p>API evidence is environment scoped.</p></section>;
@@ -43,7 +44,7 @@ export function ApiTesting({token,projectId,environmentId,newKey,onOpenJob}:{tok
     <p>{result.items.length} eligible GET operations · {Object.values(result.skipped).reduce((a,b)=>a+b,0)} skipped entries</p>
     <p>{result.all_eligible_observed?"Every eligible operation has a saved status.":"Some or all eligible operations lack evidence."} No full API conformance claim.</p>
     <div className="metrics"><div><span>Declared</span><strong data-testid="contract-declared">{result.counts.declared}</strong></div><div><span>Undeclared</span><strong data-testid="contract-undeclared">{result.counts.undeclared}</strong></div><div><span>Not verified</span><strong data-testid="contract-unverified">{result.counts.unverified}</strong></div></div>
-    <div className="table-scroll"><table aria-label="HTTP status assertions"><thead><tr><th>Path</th><th>Declared statuses</th><th>Observed</th><th>Assertion</th></tr></thead><tbody>{result.items.map(item=><tr key={item.path}><td className="mono">{item.method} {item.path}</td><td>{item.declared_statuses.join(", ")}</td><td>{item.observed_status??"—"}</td><td>{names[item.outcome]}</td></tr>)}</tbody></table></div>
+    <div className="table-scroll"><table aria-label="HTTP status assertions"><thead><tr><th>Path</th><th>Declared statuses</th><th>Observed</th><th>Assertion</th></tr></thead><tbody>{result.items.map(item=><tr key={item.path}><td className="mono">{item.method} {item.path}</td><td>{item.declared_statuses.join(", ")}</td><td><HttpStatusBadge status={item.observed_status} observationOnly/></td><td>{names[item.outcome]}</td></tr>)}</tbody></table></div>
     <p className="muted">Evidence SHA-256: <span className="mono">{result.report_sha256.slice(0,16)}…</span> · Contract SHA-256: <span className="mono">{result.contract_sha256.slice(0,16)}…</span></p>
   </section>}</div>;
 }

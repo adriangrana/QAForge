@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { errorText, humanizeEnum, toApiError } from "./ui";
 type Mode="clean"|"defective";
 type Saved={id:string;label:string;kind:string;project_id:string;environment_id:string};
 type Suite={id:string;name:string;project_id:string;environment_id:string;members:{ordinal:number;test_id:string}[]};
@@ -21,7 +22,7 @@ export function TestSuites({token,projectId,environmentId,newKey,onOpenJob}:Prop
     if(environmentId==="all")return()=>controller.abort();
     async function read<T>(suffix:string):Promise<T>{
       const response=await fetch(prefix+suffix,{headers:{Authorization:"Bearer "+token},cache:"no-store",signal:controller.signal});
-      if(!response.ok)throw new Error("Suite workspace: HTTP "+response.status);
+      if(!response.ok)throw await toApiError(response);
       return response.json();
     }
     Promise.all([read<Workspace>("/test-suites"),read<{items:Saved[];project_id:string;environment_id:string}>("/test-library")])
@@ -31,7 +32,7 @@ export function TestSuites({token,projectId,environmentId,newKey,onOpenJob}:Prop
            library.project_id!==projectId||library.environment_id!==environmentId||
            [...workspace.suites,...workspace.runs,...library.items].some(item=>item.project_id!==projectId||item.environment_id!==environmentId))throw new Error("Unexpected suite scope");
         setData(workspace);setTests(library.items);
-      }).catch(e=>{if(!controller.signal.aborted)setError(e instanceof Error?e.message:"Workspace unavailable")});
+      }).catch(e=>{if(!controller.signal.aborted)setError(errorText(e,"Workspace unavailable."))});
     return()=>controller.abort();
   },[prefix,token,environmentId,projectId,revision]);
   function submit(path:string,body:string){
@@ -44,12 +45,12 @@ export function TestSuites({token,projectId,environmentId,newKey,onOpenJob}:Prop
         const response=await fetch(prefix+intent.path,{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json","Idempotency-Key":intent.key},body:intent.body,signal:controller.signal,cache:"no-store"});
         if(!response.ok){
           if(!controller.signal.aborted&&response.status>=400&&response.status<500)setPending(null);
-          throw new Error("Suite operation failed: HTTP "+response.status);
+          throw await toApiError(response);
         }
         const item=await response.json();
         if(item.project_id!==projectId||item.environment_id!==environmentId||item.id!==intent.key)throw new Error("Unexpected operation identity");
         if(!controller.signal.aborted){setPending(null);if(intent.path==="/test-suites"){setName("");setIds([]);setCreating(false)}setRevision(r=>r+1)}
-      }catch(e){if(!controller.signal.aborted)setError(e instanceof Error?e.message:"Suite operation failed")}
+      }catch(e){if(!controller.signal.aborted)setError(errorText(e,"Suite operation failed."))}
       finally{if(mutation.current===controller){mutation.current=null;lock.current=false;if(!controller.signal.aborted)setBusy(false)}}
     })();
   }
@@ -74,8 +75,8 @@ export function TestSuites({token,projectId,environmentId,newKey,onOpenJob}:Prop
     </section>
     <section className="panel"><h2>Suite execution history</h2><p className="muted">Latest {data?.run_window??20} groups. Refresh to see dispatcher progress. Not observed is not proof of a general fix. Failed, cancelled or inconclusive members make a group incomplete.</p>
       {data?.run_window_truncated&&<p className="muted">Older executions are outside this history window.</p>}
-      {data?.runs.map(run=><article className="finding" key={run.id} data-suite-run={run.id}><h3>{run.suite_name} · {run.mode} · {run.build_ref??"Unlabelled"}</h3><p data-testid="suite-outcome">{run.status} · {run.outcome??"pending"}</p><p>{run.counts.not_observed} not observed · {run.counts.reproduced} reproduced · {run.counts.failed+run.counts.cancelled+run.counts.inconclusive} incomplete / {run.total}</p><div className="table-scroll"><table aria-label="Suite member results"><thead><tr><th>Test</th><th>Status</th><th>Observation</th><th>Job</th></tr></thead><tbody>
-        {run.items.map(item=><tr key={item.job_id}><td>{label(item.test_id)}</td><td>{item.status}</td><td>{item.replay_result?.outcome??item.failure_code??"—"}</td><td><button onClick={()=>onOpenJob(item.job_id)}>Open job</button></td></tr>)}
+      {data?.runs.map(run=><article className="finding" key={run.id} data-suite-run={run.id}><h3>{run.suite_name} · {humanizeEnum(run.mode)} · {run.build_ref??"Unlabelled"}</h3><p data-testid="suite-outcome">{run.status} · {humanizeEnum(run.outcome,"Pending")}</p><p>{run.counts.not_observed} not observed · {run.counts.reproduced} reproduced · {run.counts.failed+run.counts.cancelled+run.counts.inconclusive} incomplete / {run.total}</p><div className="table-scroll"><table aria-label="Suite member results"><thead><tr><th>Test</th><th>Status</th><th>Observation</th><th>Job</th></tr></thead><tbody>
+        {run.items.map(item=><tr key={item.job_id}><td>{label(item.test_id)}</td><td><span className={"badge "+item.status}>{item.status}</span></td><td>{humanizeEnum(item.replay_result?.outcome??item.failure_code)}</td><td><button onClick={()=>onOpenJob(item.job_id)}>Open job</button></td></tr>)}
       </tbody></table></div></article>)}
       {data&&!data.runs.length&&<p className="muted">No suite executions.</p>}
     </section>
