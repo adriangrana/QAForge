@@ -4,6 +4,7 @@ Only loopback namespaces are accepted. No external connector/broker/browser is
 started, no DNS lookup, socket connection or approval claim occurs. The sole
 privileged process installs or reads nftables in the exact held namespace.
 """
+from base64 import b64encode
 from hashlib import sha256
 import json
 import os
@@ -74,7 +75,9 @@ def _nft(*args, raw=None):
 
 
 def _kernel_snapshot():
-    return _nft("-j", "-n", "list", "ruleset")
+    # JSON emits numeric ports and priorities by default. Avoid full
+    # numeric mode changing symbolic conntrack states into bitmasks.
+    return _nft("-j", "list", "ruleset")
 
 
 def install(digest, namespace):
@@ -93,11 +96,21 @@ def inspect(digest, namespace):
     sealed_namespace(uid=0, capability=NET_ADMIN, expected=namespace)
     plan = load_manifest(PLAN_PATH, digest)
     snapshot = _kernel_snapshot()
-    semantic = verify_ruleset(snapshot, plan.binding.addresses)
+    try:
+        semantic = verify_ruleset(snapshot, plan.binding.addresses)
+    except (ValueError, TypeError, KeyError, RecursionError):
+        # Private host artifact only. No raw target response, credentials or
+        # public traffic; retain the exact bounded kernel bytes on failure.
+        print(json.dumps({"schema": "qaforge-sealed-kernel-rejection-v1",
+                          "manifest_sha256": plan.digest, "namespace": namespace,
+                          "kernel_snapshot_base64": b64encode(snapshot).decode("ascii")},
+                         sort_keys=True, separators=(",", ":")))
+        raise ValueError("Kernel policy verification denied") from None
     return {"schema": "qaforge-sealed-kernel-evidence-v1", "session_id": str(plan.intent.id),
             "manifest_sha256": plan.digest, "namespace": namespace, "addresses": list(plan.binding.addresses),
             "firewall_sha256": sha256(render_public_firewall(plan.binding.addresses).encode("ascii")).hexdigest(),
             "kernel_snapshot_sha256": sha256(snapshot).hexdigest(), "kernel_policy_sha256": semantic,
+            "kernel_snapshot_base64": b64encode(snapshot).decode("ascii"),
             "kernel_verified": True, "network_sealed": True, "external_execution": False}
 
 

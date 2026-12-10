@@ -108,11 +108,17 @@ try {
             # One ephemeral NET_ADMIN process installs. A different process
             # reads the complete live ruleset; both verify the exact namespace.
             $setup = @('run','--rm','--name',"$Project-split-firewall") + $common + @('--network',"container:$holder",'--user','0:0','--cap-add','NET_ADMIN','--mount',"$($mounts.plan),readonly",$imageId,'python','-m','qaforge.target_sealed_runtime')
-            $installed = Read-SealedJson (Invoke-QAForgeBoundedDocker -Arguments ($setup + @('install',$Digest,$namespace)) -TimeoutSeconds 30)
+            $installResult = Invoke-QAForgeBoundedDocker -Arguments ($setup + @('install',$Digest,$namespace)) -TimeoutSeconds 30
+            $installResult | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath (Join-Path $root 'sealed-install-private.json') -Encoding UTF8
+            if ($installResult.exit_code -ne 0) { throw 'Sealed kernel installation failed; see private install artifact' }
+            $installed = Read-SealedJson $installResult
             if ($installed.manifest_sha256 -cne $Digest -or $installed.namespace -cne $namespace -or
                 $installed.firewall_sha256 -cne $review.firewall_sha256 -or $installed.installed -ne $true -or
                 $installed.kernel_verified -ne $false -or $installed.external_execution -ne $false) { throw 'Installation evidence mismatch' }
-            $evidence = Read-SealedJson (Invoke-QAForgeBoundedDocker -Arguments ($setup + @('inspect',$Digest,$namespace)) -TimeoutSeconds 30)
+            $inspectResult = Invoke-QAForgeBoundedDocker -Arguments ($setup + @('inspect',$Digest,$namespace)) -TimeoutSeconds 30
+            $inspectResult | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath (Join-Path $root 'sealed-inspect-private.json') -Encoding UTF8
+            if ($inspectResult.exit_code -ne 0) { throw 'Independent kernel inspection failed; see private inspect artifact' }
+            $evidence = Read-SealedJson $inspectResult
             if ($evidence.schema -cne 'qaforge-sealed-kernel-evidence-v1' -or $evidence.session_id -cne $spec.session -or
                 $evidence.manifest_sha256 -cne $Digest -or $evidence.namespace -cne $namespace -or
                 $evidence.firewall_sha256 -cne $review.firewall_sha256 -or
@@ -121,6 +127,14 @@ try {
                 $evidence.kernel_verified -ne $true -or $evidence.network_sealed -ne $true -or $evidence.external_execution -ne $false) {
                 throw 'Independent kernel evidence mismatch'
             }
+            $snapshot = [Convert]::FromBase64String([string]$evidence.kernel_snapshot_base64)
+            if ($snapshot.Length -lt 1 -or $snapshot.Length -gt 65536) { throw 'Invalid bounded kernel snapshot' }
+            $sha = [Security.Cryptography.SHA256]::Create()
+            try { $snapshotDigest = [BitConverter]::ToString($sha.ComputeHash($snapshot)).Replace('-','').ToLowerInvariant() }
+            finally { $sha.Dispose() }
+            if ($snapshotDigest -cne $evidence.kernel_snapshot_sha256) { throw 'Kernel snapshot digest mismatch' }
+            [IO.File]::WriteAllBytes((Join-Path $root 'sealed-kernel-ruleset.json'),$snapshot)
+            $evidence.PSObject.Properties.Remove('kernel_snapshot_base64')
             Docker exec $holder python -m qaforge.target_sealed_runtime unprivileged $namespace | Out-Host
             Assert-Holder
             $roles = Get-QAForgeOwnedSplitContainers -Project $Project -SessionId $sessionId -Digest $Digest -Profile static

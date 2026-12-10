@@ -43,7 +43,7 @@ def _objects(raw):
         if type(obj) is not dict:
             _deny()
         if kind == "metainfo":
-            if metadata or obj.get("json_schema_version") != 1:
+            if metadata or type(obj.get("json_schema_version")) is not int or obj["json_schema_version"] != 1:
                 _deny()
             metadata = True
             continue
@@ -72,12 +72,12 @@ def _members(value):
     _deny()
 
 
-def _match(expr, left):
+def _match(expr, left, operators=("==", "in")):
     if type(expr) is not dict or set(expr) != {"match"}:
         _deny()
     m = expr["match"]
     if (type(m) is not dict or set(m) != {"op", "left", "right"}
-            or m["left"] != left or m["op"] not in ("==", "in")):
+            or m["left"] != left or m["op"] not in operators):
         _deny()
     return m["right"]
 
@@ -98,7 +98,7 @@ def _allow(expr, chain, addresses):
     ips = _members(_match(expr[0], {"payload": {"protocol": "ip", "field": address_field}}))
     if ips != addresses:
         _deny()
-    port = _match(expr[1], {"payload": {"protocol": "tcp", "field": port_field}})
+    port = _match(expr[1], {"payload": {"protocol": "tcp", "field": port_field}}, ("==",))
     if type(port) is not int or port != 443:
         _deny()
     states = _members(_match(expr[2], {"ct": {"key": "state"}}))

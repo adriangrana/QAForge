@@ -58,7 +58,7 @@ def test_exact_rules_and_stable_digest():
 
 @pytest.mark.parametrize("kind", ["extra_table", "extra_rule", "extra_chain", "extra_set",
     "wrong_family", "wrong_hook", "wrong_priority", "accept_policy", "wrong_ip",
-    "wrong_port", "wrong_protocol", "negated", "extra_state", "wrong_input_state",
+    "wrong_port", "wrong_protocol", "port_operator", "negated", "extra_state", "wrong_input_state",
     "early_accept", "missing_counter", "wrong_verdict", "wrong_order", "missing_forward",
     "malformed_counter", "unknown_expression", "wrong_table"])
 def test_kernel_ruleset_denials(kind):
@@ -78,6 +78,7 @@ def test_kernel_ruleset_denials(kind):
     elif kind == "wrong_ip": out["expr"][0]["match"]["right"] = {"set": ["1.1.1.1", "9.9.9.9"]}
     elif kind == "wrong_port": out["expr"][1]["match"]["right"] = 8443
     elif kind == "wrong_protocol": out["expr"][1]["match"]["left"]["payload"]["protocol"] = "udp"
+    elif kind == "port_operator": out["expr"][1]["match"]["op"] = "in"
     elif kind == "negated": out["expr"][0]["match"]["op"] = "!="
     elif kind == "extra_state": out["expr"][2]["match"]["right"]["set"].append("related")
     elif kind == "wrong_input_state": inp["expr"][2]["match"]["right"] = "new"
