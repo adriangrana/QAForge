@@ -46,6 +46,7 @@ function Get-QAForgeRoutedFirewallSnapshot {
     if ($record.schema -cne 'qaforge-fixture-kernel-snapshot-v1' -or
         $record.namespace -cne $expectedNamespace -or $record.allowed -cne $Allowed -or
         $record.policy_sha256 -cnotmatch '^[a-f0-9]{64}$' -or $record.snapshot_sha256 -cnotmatch '^[a-f0-9]{64}$' -or
+        $record.docker_nat_sha256 -cnotmatch '^[a-f0-9]{64}$' -or
         $null -eq $record.accepted -or $null -eq $record.denied -or
         $record.accepted -lt 0 -or $record.denied -lt 0) { throw 'Invalid fixture kernel snapshot identity' }
     $raw = [Convert]::FromBase64String([string]$record.snapshot_base64)
@@ -64,6 +65,7 @@ function Assert-QAForgeRoutedFirewallTraffic {
     param($Before,$After,[string]$Log)
     if ($Before.namespace -cne $After.namespace -or $Before.allowed -cne $After.allowed -or
         $Before.policy_sha256 -cne $After.policy_sha256 -or
+        $Before.docker_nat_sha256 -cne $After.docker_nat_sha256 -or
         $After.accepted -le $Before.accepted -or ($After.denied - $Before.denied) -lt 3) {
         throw 'Fixture kernel policy or packet counter delta mismatch'
     }
@@ -71,6 +73,7 @@ function Assert-QAForgeRoutedFirewallTraffic {
     $line | Set-Content -LiteralPath $Log -Encoding UTF8
     Write-Host $line
     Write-Host "Verified same complete policy before and after traffic: $($After.policy_sha256)"
+    Write-Host "Docker DNS NAT shape unchanged: $($After.docker_nat_sha256)"
 }
 
 function Invoke-QAForgeTargetFirewallAcceptance {

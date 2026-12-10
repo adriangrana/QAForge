@@ -16,7 +16,8 @@ import sys
 import time
 
 from qaforge.target_firewall import TABLE, _render
-from qaforge.target_kernel import _verify_policy, require_empty_ruleset
+from qaforge.target_kernel import _objects, _verify_policy, require_empty_ruleset
+from target_fixture_nat import split_fixture_ruleset
 
 
 def fixture_address(value):
@@ -139,9 +140,12 @@ def assert_setup_capability():
 
 def apply(allowed):
     assert_setup_capability()
-    require_empty_ruleset(_snapshot())
+    baseline = fixture_baseline(_snapshot())
     subprocess.run(["nft", "-f", "-"], input=_render((allowed,)), text=True,
                    check=True, timeout=5)
+    installed = fixture_snapshot(_snapshot(), allowed, os.readlink("/proc/self/ns/net"))
+    if installed["docker_nat_sha256"] != baseline:
+        raise ValueError("Docker DNS NAT changed during fixture install")
     print("Dedicated namespace firewall installed", flush=True)
 
 
@@ -150,15 +154,30 @@ def _snapshot():
                           capture_output=True, check=True, timeout=5).stdout
 
 
+def _fixture_partition(raw):
+    remaining, nat_digest = split_fixture_ruleset(_objects(raw))
+    policy = json.dumps({"nftables": [{kind: obj} for kind, obj in remaining]},
+                        separators=(",", ":")).encode("ascii")
+    return policy, nat_digest
+
+
+def fixture_baseline(raw):
+    policy, nat_digest = _fixture_partition(raw)
+    require_empty_ruleset(policy)
+    return nat_digest
+
+
 def fixture_snapshot(raw, allowed, namespace):
     """Verify all kernel objects against the host-selected private fixture IP."""
     allowed = fixture_address(allowed)
     if type(namespace) is not str or not re.fullmatch(r"net:\[\d+\]", namespace):
         raise ValueError("Invalid fixture namespace")
-    digest, counters = _verify_policy(raw, (allowed,))
+    policy, nat_digest = _fixture_partition(raw)
+    digest, counters = _verify_policy(policy, (allowed,))
     return {"schema": "qaforge-fixture-kernel-snapshot-v1",
             "namespace": namespace, "allowed": allowed,
-            "policy_sha256": digest, "snapshot_sha256": sha256(raw).hexdigest(),
+            "policy_sha256": digest, "docker_nat_sha256": nat_digest,
+            "snapshot_sha256": sha256(raw).hexdigest(),
             "snapshot_base64": b64encode(raw).decode("ascii"),
             **counters}
 
