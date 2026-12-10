@@ -1177,6 +1177,19 @@ Owner native Windows Git Bash/PowerShell 5.1 and Docker Desktop Linux TargetLab 
   - Before/after Chromium screenshots captured across `1920×1080`, `1440×900`, `1366×768`, `1024×768`, `390×844` in `artifacts/ux-remediation/environments-polish/` (`0` horizontal overflow; equal full-width Target & Lab panels verified at every resolution).
   - `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite UxRemediation -Port 18084`: **PASS — 25/25 checks in 232.89s** (artifact `qaforge-m1-focus-42e88399`, including `5/5` Playwright tests in `ux_remediation_ui_acceptance.py` in `12.82s` with explicit Environments layout assertions).
 
+## 2026-12-10 — Integral Topbar redesign on `feature/ux-audit-remediation` (from `0d69dd3`)
+
+- Redesigned exclusively the global **Topbar** (`frontend/src/topbar.tsx`, `frontend/src/main.tsx`, `frontend/src/style.css`, plus `test_topbar_redesign_controls_and_accessibility` and 6-resolution matrix in `backend/tests/ux_remediation_ui_acceptance.py`):
+  - **Desktop:** Replaced native project/environment selects visually with custom accessible pickers (`role="listbox"`, icons, differentiated uppercase labels, active checkmarks, project search input inside the dropdown, `Escape` + arrow/Home/End keyboard navigation and focus restoration, `≥ 44px` touch targets). Preserved visually hidden `tabIndex={-1}` native selects so all existing automated acceptance suites remain compatible.
+  - **Real API connection indicator:** Displays live `connecting` / `connected` / `retrying` pill derived directly from existing dashboard polling state (no simulated states), alongside the `Isolated demo` badge and a new **Operator** menu (`Settings` + `Disconnect`, memory-only token preserved).
+  - **Responsive (`768×1024` tablet & `<768px` mobile):** Tablet wraps cleanly into two balanced rows; mobile `<768px` renders hamburger menu + QAForge brand + API status + operator menu on the primary sticky row, with a collapsible second scope bar (`Scope` / `Hide scope`, collapsing topbar height from `250px` to `104px` on `390×844`).
+- Zero changes to other screens, backend, database, security policies or dependencies.
+- Validation:
+  - `npm --prefix frontend run build`: **PASS** (`tsc --noEmit && vite build`, 41 modules, `648ms`).
+  - Before/after Chromium screenshots across `1920×1080`, `1440×900`, `1366×768`, `1024×768`, `768×1024`, `390×844` (plus project/env/operator popovers and mobile collapsed scope) saved in `artifacts/ux-remediation/topbar-redesign/` (`0` horizontal overflow).
+  - `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite UxRemediation -Port 18084`: **PASS — 25/25 checks in 231.83s** (artifact `qaforge-m1-focus-783f0193`, including **6/6** Playwright tests in `ux_remediation_ui_acceptance.py` in `19.36s`, verifying custom pickers, project search, keyboard/Escape focus restore, live 503→retrying→connected status, operator menu Settings/Disconnect, mobile scope collapse, and 0 overflow / 0 low-contrast across all 6 resolutions).
+- Limitations: Focused disposable gate only (not full 16-stage `Test-M2.3.ps1` or `Test-M1.ps1`); Chromium on Windows only; no automatic merge performed.
+
 # Handoff template (append at each functional checkpoint)
 
 - Date, local commit, milestone and status:

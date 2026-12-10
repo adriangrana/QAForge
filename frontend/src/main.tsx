@@ -13,6 +13,7 @@ import { TestSuites } from "./testSuites";
 import { Regressions } from "./regressions";
 import { ApiTesting } from "./apiTesting";
 import { ApiJsonOutcome, type ApiJsonResult } from "./apiJsonJobs";
+import { Topbar } from "./topbar";
 import { errorText, humanizeEnum, isDefinitiveRejection, plural, toApiError } from "./ui";
 
 type Status = "queued"|"running"|"cancelling"|"completed"|"cancelled"|"failed";
@@ -317,7 +318,7 @@ function Dashboard({token,logout}:{token:string;logout:()=>void}){
   const [projects,setProjects]=useState<Project[]>([]),[projectId,setProjectId]=useState(initialNav.current.projectId),[projectName,setProjectName]=useState(""),[newScope,setNewScope]=useState("http-demo-v1"),[creating,setCreating]=useState(false),[projectError,setProjectError]=useState("");
   const projectPending=useRef<{key:string;name:string;budget:Budget;scope:string}|null>(null);
   const [environments,setEnvironments]=useState<Environment[]>([]),[environmentId,setEnvironmentId]=useState(initialNav.current.environmentId);
-  const [scopeValidated,setScopeValidated]=useState(false);
+  const [scopeValidated,setScopeValidated]=useState(false),[apiConnected,setApiConnected]=useState(false);
   const [envName,setEnvName]=useState(""),[envScope,setEnvScope]=useState("inherit"),[envBudget,setEnvBudget]=useState<Budget>({...budgetDefaults}),[envError,setEnvError]=useState("");
   const envPending=useRef<{key:string;projectId:string;name:string;scope:string;budget:Budget}|null>(null);
   const currentContext=useRef(projectId+"/"+environmentId);
@@ -396,7 +397,7 @@ function Dashboard({token,logout}:{token:string;logout:()=>void}){
       const filter="?project_id="+encodeURIComponent(projectId)+(environmentId==="all"?"":"&environment_id="+encodeURIComponent(environmentId));
       const [j,r]=await Promise.all([api<Items<Job>>(token,"/jobs"+filter,{signal:c.signal}),api<Items<Run>>(token,"/runs"+filter,{signal:c.signal})]);
       if(c.signal.aborted||currentContext.current!==projectId+"/"+environmentId)return;
-      setJobs(j.items);setRuns(r.items);setProjects(p.items);setEnvironments(e.items);setError("");setLoaded(true);setScopeValidated(true);
+      setJobs(j.items);setRuns(r.items);setProjects(p.items);setEnvironments(e.items);setError("");setLoaded(true);setScopeValidated(true);setApiConnected(true);
       setSelected(prev=>prev??(j.items[0]?{id:j.items[0].id,kind:"job"}:r.items[0]?{id:r.items[0].id,kind:"run"}:null));
     }catch(e){
       if(c.signal.aborted)return;
@@ -450,11 +451,30 @@ function Dashboard({token,logout}:{token:string;logout:()=>void}){
   const renderCompactScope=(policy:Project|undefined)=><div data-testid="project-scope" className="scope-compact">{policy?<><div className="scope-compact-row"><span className="badge">{policy.scope.version}</span><span className="mono">{policy.scope.origin}</span><span className="muted">{policy.scope.methods.join(", ")} · {plural(policy.scope.routes.length,"route")}</span></div>{policy.scope.write_routes.length>0&&<p className="mono">Authorized stateless POST: {policy.scope.write_routes.join(" · ")}</p>}<p className="muted">External targets disabled. {environmentId==="all"?"Select a specific environment to run.":"Isolated fixture only."}</p></>:<p className="muted">Loading project policy…</p>}</div>;
   const scope=renderScope(effective);
   const configurationLocked=busy||creating||pending.current!==null||projectPending.current!==null||envPending.current!==null;
+  const connectionState=error?"retrying":apiConnected?"connected":"connecting";
   const validProjectBudget=Object.entries(projectBudget).every(([key,v])=>Number.isInteger(v)&&v>=1&&v<=budgetDefaults[key as keyof Budget]);
   return <div className="app-layout">
     {menuOpen&&<div className="sidebar-backdrop" aria-hidden="true" onClick={()=>{setMenuOpen(false);menuToggleRef.current?.focus()}}/>}
     <aside id="main-sidebar" className={"sidebar"+(menuOpen?" open":"")}><div className="sidebar-head"><div className="brand"><span className="brand-mark" aria-hidden="true">Q</span><div>QAForge<small>QA WORKSPACE</small></div></div><button ref={closeMenuRef} type="button" className="sidebar-close" aria-label="Close navigation menu" onClick={()=>{setMenuOpen(false);menuToggleRef.current?.focus()}}>✕</button></div><nav aria-label="Main navigation">{navGroups.map(group=><div className="nav-group" key={group.label}><p className="nav-caption">{group.label}</p>{group.pages.map(p=><button key={p} className={p==="environments"?"nav-child":undefined} aria-current={page===p?"page":undefined} onClick={()=>navigate(p)}><NavIcon name={p}/>{titles[p]}</button>)}</div>)}</nav><div className="sidebar-foot"><span className="connection-dot" aria-hidden="true"/><div><strong>Local environment</strong><small>Controlled fixture only</small></div></div></aside>
-    <div className="app-main"><header className="topbar"><div className="topbar-start"><button ref={menuToggleRef} type="button" className="menu-toggle" aria-expanded={menuOpen} aria-controls="main-sidebar" aria-label={menuOpen?"Close navigation menu":"Open navigation menu"} onClick={()=>setMenuOpen(v=>!v)}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span>Menu</span></button><div className="scope-switches"><div className="project-switch"><label htmlFor="project">Project</label><select id="project" value={projectId} disabled={busy||creating||pending.current!==null||projectPending.current!==null||envPending.current!==null} onChange={e=>{const p=projects.find(x=>x.id===e.target.value);if(p)switchProject(p)}}>{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></div><div className="project-switch"><label htmlFor="environment">Environment</label><select id="environment" value={environmentId} disabled={!project||!environments.length||busy||creating||pending.current!==null||projectPending.current!==null||envPending.current!==null} onChange={e=>switchEnvironment(e.target.value)}>{!environments.length&&<option value={environmentId}>Loading…</option>}{environments.map(e=><option key={e.id} value={e.id}>{e.name}</option>)}<option value="all">All environments</option></select></div></div></div><div className="controls"><span className="local-label">Isolated demo</span><button onClick={logout}>Disconnect</button></div></header>
+    <div className="app-main">
+      <Topbar
+        projects={projects.map(p=>({id:p.id,name:p.name,meta:`${p.scope.version} · ${plural(p.max_requests,"request")} · ${p.seconds}s`}))}
+        projectId={projectId}
+        activeProjectName={project?.name??"Loading…"}
+        environments={environments.map(e=>({id:e.id,name:e.name,isDefault:e.is_default,meta:`${e.scope.version} · ${plural(e.max_requests,"request")} · ${e.seconds}s`}))}
+        environmentId={environmentId}
+        activeEnvironmentName={environmentId==="all"?"All environments":environment?.name??"Loading…"}
+        locked={configurationLocked}
+        hasProject={Boolean(project)}
+        connectionState={connectionState}
+        menuOpen={menuOpen}
+        menuToggleRef={menuToggleRef}
+        onToggleMenu={()=>setMenuOpen(v=>!v)}
+        onSelectProject={id=>{const p=projects.find(x=>x.id===id);if(p)switchProject(p)}}
+        onSelectEnvironment={id=>switchEnvironment(id)}
+        onOpenSettings={()=>navigate("settings")}
+        onLogout={logout}
+      />
     <main className="shell"><div className="breadcrumb">Workspace <span>/</span> {project?.name??"Loading project"} <span>/</span> {environmentId==="all"?"All environments":environment?.name??"Loading environment"} <span>/</span> {titles[page]}</div><div className="hero"><div><h1>{titles[page]}</h1><p className="muted">{descriptions[page]}</p></div>{page==="projects"?<button className="primary" disabled={!scopeValidated||configurationLocked||showProjectForm} onClick={()=>{setProjectName("");setNewScope("http-demo-v1");setProjectBudget(defaults(undefined));setProjectError("");setShowProjectForm(true)}}>+ New project</button>:page==="environments"?<button className="primary" disabled={!scopeValidated||!project||configurationLocked||showEnvForm} onClick={()=>{setEnvName("");setEnvScope("inherit");setEnvBudget(defaults(project));setEnvError("");setShowEnvForm(true)}}>+ New environment</button>:page!=="new"&&<button className="primary" disabled={!scopeValidated||!environment} onClick={()=>navigate("new")}>+ New run</button>}</div>
     {error&&<p role="alert" className="error">{error} · Retrying</p>}
     {!scopeValidated?<section className="panel" role="status">Validating workspace scope…</section>:<>

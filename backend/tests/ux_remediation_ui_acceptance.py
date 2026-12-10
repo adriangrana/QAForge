@@ -1,6 +1,7 @@
 """Disposable Playwright acceptance suite for UX/UI remediation (BUG-001..BUG-008 & REV-001..REV-005)."""
 import json
 import os
+import re
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from uuid import uuid4
@@ -170,7 +171,7 @@ def test_rev001_idempotency_preserves_key_on_ambiguous_errors():
             retry_btn = page.get_by_role("button", name="Retry project", exact=True)
             expect(retry_btn).to_be_visible()
             retry_btn.click()
-            expect(page.get_by_role("button", name=project_name)).to_be_visible(timeout=10000)
+            expect(page.locator("main").get_by_role("button", name=project_name)).to_be_visible(timeout=10000)
             assert len(seen_project_keys) == 2
             assert seen_project_keys[0] and seen_project_keys[0] == seen_project_keys[1]
             matching = [p for p in api("/projects")["items"] if p["name"] == project_name]
@@ -389,19 +390,23 @@ def test_rev004_error_sanitization_allowlist():
 
 def test_ux_remediation_5_resolutions_and_bug_fixes():
     pid, eid = lab_scope()
-    resolutions = [(1920, 1080), (1440, 900), (1366, 768), (1024, 768), (390, 844)]
+    resolutions = [(1920, 1080), (1440, 900), (1366, 768), (1024, 768), (768, 1024), (390, 844)]
     pages_to_check = ["Overview", "Environments", "Test runs", "Reports", "API testing", "Settings"]
 
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True, chromium_sandbox=True)
         try:
-            # 1. Mobile drawer (BUG-001) at 390x844
+            # 1. Mobile drawer (BUG-001) + collapsible topbar scope bar at 390x844
             mctx, mp, external, errors = new_page(browser, 390, 844)
             login(mp)
             nav(mp, "Overview")
             expect(mp.locator("h1")).to_be_visible()
-            h1_box = mp.locator("h1").bounding_box()
-            assert h1_box is not None and h1_box["y"] < 260, h1_box
+            h1_expanded = mp.locator("h1").bounding_box()
+            assert h1_expanded is not None and h1_expanded["y"] < 380, h1_expanded
+            mp.get_by_test_id("scope-bar-toggle").click()
+            expect(mp.get_by_test_id("topbar-scope-panel")).to_have_count(0)
+            h1_collapsed = mp.locator("h1").bounding_box()
+            assert h1_collapsed is not None and h1_collapsed["y"] < 230, h1_collapsed
             assert mp.locator("#main-sidebar.open").count() == 0
             mp.locator("button.menu-toggle").click()
             expect(mp.locator("#main-sidebar.open")).to_have_count(1)
@@ -415,7 +420,7 @@ def test_ux_remediation_5_resolutions_and_bug_fixes():
             assert not errors, errors
             assert not external, external
 
-            # 2. All 5 resolutions: 0 overflow, 0 low-contrast, sidebar >= 4.5:1 @ >= 11px, touch target >= 44px, HTTP badges
+            # 2. All 6 resolutions: 0 overflow, 0 low-contrast, sidebar >= 4.5:1 @ >= 11px, touch target >= 44px, HTTP badges
             for w, h in resolutions:
                 ctx, p, external, errors = new_page(browser, w, h)
                 login(p)
@@ -455,5 +460,92 @@ def test_ux_remediation_5_resolutions_and_bug_fixes():
                 ctx.close()
                 assert not errors, errors
                 assert not external, external
+        finally:
+            browser.close()
+
+
+def test_topbar_redesign_controls_and_accessibility():
+    pid, eid = lab_scope()
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=True, chromium_sandbox=True)
+        try:
+            ctx, page, external, errors = new_page(browser, 1440, 900)
+            login(page)
+
+            # 1. Sticky topbar, isolation indicator, real API connected state, and >=44px touch targets.
+            expect(page.get_by_test_id("isolation-badge")).to_be_visible()
+            status_pill = page.get_by_test_id("api-connection-status")
+            expect(status_pill).to_have_attribute("data-state", "connected")
+            assert page.evaluate("getComputedStyle(document.querySelector('header.topbar')).position") == "sticky"
+            for testid in ("project-picker-trigger", "environment-picker-trigger", "operator-menu-trigger"):
+                box = page.get_by_test_id(testid).bounding_box()
+                assert box is not None and box["height"] >= 44 and box["width"] >= 44, (testid, box)
+
+            # 2. Custom Project picker with search, keyboard navigation, and Escape focus restore.
+            proj_trigger = page.get_by_test_id("project-picker-trigger")
+            proj_trigger.click()
+            expect(page.get_by_test_id("project-picker-menu")).to_be_visible()
+            search = page.get_by_label("Search projects", exact=True)
+            expect(search).to_be_focused()
+            search.fill("Focused backup")
+            proj_menu = page.get_by_test_id("project-picker-menu")
+            expect(proj_menu.get_by_role("option")).to_have_count(1)
+            proj_menu.get_by_role("option", name="Focused backup fixture").click()
+            expect(page.get_by_test_id("active-project-label")).to_have_text("Focused backup fixture")
+            expect(page).to_have_url(re.compile(rf"project={re.escape(pid)}"))
+
+            # Escape closes project picker and returns focus to trigger.
+            proj_trigger.click()
+            expect(proj_menu).to_be_visible()
+            page.keyboard.press("Escape")
+            expect(proj_menu).to_have_count(0)
+            expect(proj_trigger).to_be_focused()
+
+            # 3. Custom Environment picker selects Northstar Audit and All environments.
+            env_trigger = page.get_by_test_id("environment-picker-trigger")
+            expect(page.locator(f'#environment option[value="{eid}"]')).to_be_attached()
+            env_trigger.click()
+            env_menu = page.get_by_test_id("environment-picker-menu")
+            expect(env_menu).to_be_visible()
+            env_menu.get_by_role("option", name=LAB_ENV_NAME).click()
+            expect(page.get_by_test_id("active-environment-label")).to_have_text(LAB_ENV_NAME)
+            expect(page).to_have_url(re.compile(rf"env={re.escape(eid)}"))
+
+            env_trigger.click()
+            expect(env_menu.locator('[aria-selected="true"]')).to_contain_text(LAB_ENV_NAME)
+            page.keyboard.press("Escape")
+            expect(env_menu).to_have_count(0)
+            expect(env_trigger).to_be_focused()
+
+            # 4. Real API connection indicator reflects actual poll failure (503 -> retrying -> connected).
+            def fail_projects(route):
+                route.fulfill(status=503, content_type="application/json", body='{"detail":"unavailable"}')
+
+            page.route(BASE + "/api/v1/projects", fail_projects)
+            expect(status_pill).to_have_attribute("data-state", "retrying", timeout=10000)
+            page.unroute(BASE + "/api/v1/projects", fail_projects)
+            expect(status_pill).to_have_attribute("data-state", "connected", timeout=10000)
+
+            # 5. Operator menu: Settings navigation, Escape close, and Disconnect clears memory-only token.
+            op_trigger = page.get_by_test_id("operator-menu-trigger")
+            op_trigger.click()
+            op_menu = page.get_by_test_id("operator-menu")
+            expect(op_menu).to_be_visible()
+            page.keyboard.press("Escape")
+            expect(op_menu).to_have_count(0)
+            expect(op_trigger).to_be_focused()
+
+            op_trigger.click()
+            op_menu.get_by_role("menuitem", name="Settings", exact=True).click()
+            expect(page.get_by_role("heading", name="Settings", exact=True)).to_be_visible()
+
+            op_trigger.click()
+            op_menu.get_by_role("menuitem", name="Disconnect", exact=True).click()
+            expect(page.get_by_label("Operator token")).to_be_visible()
+            assert not page.evaluate("localStorage.length || sessionStorage.length")
+
+            ctx.close()
+            assert not errors, errors
+            assert not external, external
         finally:
             browser.close()
