@@ -127,12 +127,15 @@ Controlled routed egress increment: reuse the exact complete ruleset parser in t
 Run from the clean validation worktree at the exact next revision, in Git Bash:
 
 ```bash
-for suite in TargetFirewall TargetLifecycle ApiJsonLaunch; do
-  powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite "$suite" -Port 18084 || break
-done
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-PowerShellSyntax.ps1 &&
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite TargetFirewall -Port 18084 &&
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite TargetLifecycle -Port 18084 &&
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Test-M1Focused.ps1 -Suite ApiJsonLaunch -Port 18084
 ```
 
 No need to rerun TargetSealed independently at this checkpoint; include it in the later consolidated matrix. Preserve original persistent checkout and private artifacts.
+
+Assistant pure Python verification at exact runtime commit `8b389c648edfd56a0dd2d765d9ee1bedb208ad1f`: reconstructed six exact blobs; `git hash-object` matched target_kernel.py cd50c368179f2a079abedaaa8e02cf8479c95566, target_firewall.py e1d94f606e85160c5b6c415ea4519662dad2d678, target_scope.py 15d50794381059066db3410b359445e0979d960c, target_firewall_control.py b65c2f1764796e8d0f46c7afc155c1637d9a4a0c, test_target_kernel.py 1bf13482ba3b864369c57b07ebacb29ebc8505b1, test_target_firewall.py a1a06864aa9693dbc9e568cf108996320cc35f74. Python 3.13.5, `PYTHONPATH=backend python -m pytest -q -p no:cacheprovider backend/tests/test_target_firewall.py backend/tests/test_target_kernel.py`: **49 passed in 0.18s**. Direct checkout still unavailable (DNS); Docker and PowerShell not installed here. This is exact-source Python verification, not native kernel, actual TLS/Chromium or PowerShell acceptance. Native success gates and later interrupted/cancelled aggregate regression remain pending.
 
 ## Next development priorities
 
