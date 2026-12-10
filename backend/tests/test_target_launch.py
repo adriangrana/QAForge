@@ -104,6 +104,7 @@ def test_provisioning_review_binds_exact_public_firewall_and_role_isolation():
     assert roles["connector"]["network"] == roles["firewall-installer"]["network"] == "holder-namespace"
     assert roles["connector"]["capabilities"] == []
     assert roles["firewall-installer"]["capabilities"] == ["NET_ADMIN"]
+    assert roles["firewall-installer"]["mounts"] == []
     with pytest.raises(ValueError):
         provisioning_review(plan.encode(), "0"*64)
     changed = prepare(addresses=("1.1.1.1",))

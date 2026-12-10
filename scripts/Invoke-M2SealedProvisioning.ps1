@@ -105,17 +105,24 @@ try {
             }
             $stageArgs = @('run','--rm','-i','--name',"$Project-split-stage") + $common + @('--network','none','--user','10001:10001','--mount',$mounts.plan,$imageId,'python','-m','qaforge.target_runtime','stage',$Digest)
             Write-QAForgeDockerOutput (Invoke-QAForgeBoundedDocker -Arguments $stageArgs -InputText $raw -TimeoutSeconds 60) | Out-Host
+            # Read back the immutable staged bytes as their unprivileged owner.
+            # NET_ADMIN alone cannot traverse UID-10001 mode-0700 directories.
+            $readbackArgs = @('run','--rm','--name',"$Project-split-stage") + $common + @('--network','none','--user','10001:10001','--mount',"$($mounts.plan),readonly",$imageId,'python','-m','qaforge.target_sealed_runtime','read-staged',$Digest)
+            $readback = Invoke-QAForgeBoundedDocker -Arguments $readbackArgs -TimeoutSeconds 30
+            if ($readback.exit_code -ne 0 -or $readback.stderr -or $readback.stdout -cne $raw) { throw 'Sealed staged manifest readback failed' }
+            # Both privileged helpers receive the verified bytes via stdin;
+            # neither mounts private storage nor gains DAC capabilities.
             # One ephemeral NET_ADMIN process installs. A different process
             # reads the complete live ruleset; both verify the exact namespace.
-            $setup = @('run','--rm','--name',"$Project-split-firewall") + $common + @('--network',"container:$holder",'--user','0:0','--cap-add','NET_ADMIN','--mount',"$($mounts.plan),readonly",$imageId,'python','-m','qaforge.target_sealed_runtime')
-            $installResult = Invoke-QAForgeBoundedDocker -Arguments ($setup + @('install',$Digest,$namespace)) -TimeoutSeconds 30
+            $setup = @('run','--rm','-i','--name',"$Project-split-firewall") + $common + @('--network',"container:$holder",'--user','0:0','--cap-add','NET_ADMIN',$imageId,'python','-m','qaforge.target_sealed_runtime')
+            $installResult = Invoke-QAForgeBoundedDocker -Arguments ($setup + @('install',$Digest,$namespace)) -InputText $readback.stdout -TimeoutSeconds 30
             $installResult | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath (Join-Path $root 'sealed-install-private.json') -Encoding UTF8
             if ($installResult.exit_code -ne 0) { throw 'Sealed kernel installation failed; see private install artifact' }
             $installed = Read-SealedJson $installResult
             if ($installed.manifest_sha256 -cne $Digest -or $installed.namespace -cne $namespace -or
                 $installed.firewall_sha256 -cne $review.firewall_sha256 -or $installed.installed -ne $true -or
                 $installed.kernel_verified -ne $false -or $installed.external_execution -ne $false) { throw 'Installation evidence mismatch' }
-            $inspectResult = Invoke-QAForgeBoundedDocker -Arguments ($setup + @('inspect',$Digest,$namespace)) -TimeoutSeconds 30
+            $inspectResult = Invoke-QAForgeBoundedDocker -Arguments ($setup + @('inspect',$Digest,$namespace)) -InputText $readback.stdout -TimeoutSeconds 30
             $inspectResult | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath (Join-Path $root 'sealed-inspect-private.json') -Encoding UTF8
             if ($inspectResult.exit_code -ne 0) { throw 'Independent kernel inspection failed; see private inspect artifact' }
             $evidence = Read-SealedJson $inspectResult

@@ -20,8 +20,9 @@ def provisioning_review(raw, expected_sha256):
     roles = [
         {"role": "holder", "network": "dedicated-egress", "uid": 10001,
          "capabilities": [], "mounts": [], "database_access": False},
+        # Host supplies the exact validated manifest via bounded stdin.
         {"role": "firewall-installer", "network": "holder-namespace", "uid": 0,
-         "capabilities": ["NET_ADMIN"], "mounts": ["plan:ro"], "database_access": False},
+         "capabilities": ["NET_ADMIN"], "mounts": [], "database_access": False},
         {"role": "connector", "network": "holder-namespace", "uid": 10001,
          "capabilities": [], "mounts": ["connector:rw", "plan:ro"], "database_access": False},
         {"role": "broker", "network": "internal-storage", "uid": 10001,

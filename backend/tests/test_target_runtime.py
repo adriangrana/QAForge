@@ -45,3 +45,55 @@ def test_never_overwrite_link(tmp_path):
     with pytest.raises(FileExistsError):
         stage_manifest(link, plan.encode(), plan.digest)
     assert target.read_bytes() == b'unchanged'
+
+
+
+def test_sealed_readback_retains_private_mode_and_checks_digest(tmp_path, monkeypatch):
+    from qaforge import target_sealed_runtime as sealed
+    plan = prepare()
+    path = tmp_path / 'launch.json'
+    stage_manifest(path, plan.encode(), plan.digest)
+    monkeypatch.setattr(sealed, 'PLAN_PATH', path)
+    calls = []
+    monkeypatch.setattr(sealed, 'sealed_namespace', lambda **kw: calls.append(kw))
+    assert sealed.read_staged(plan.digest) == plan.encode()
+    assert calls == [{'uid': sealed.UID}]
+    assert stat.S_IMODE(path.stat().st_mode) == 0o400
+    with pytest.raises(ValueError):
+        sealed.read_staged('0' * 64)
+
+
+@pytest.mark.parametrize('operation', ['install', 'inspect'])
+def test_sealed_kernel_role_consumes_exact_input_without_volume(operation, tmp_path, monkeypatch):
+    from qaforge import target_sealed_runtime as sealed
+    from test_target_kernel import raw, ruleset
+    plan = prepare()
+    namespace = 'net:[42]'
+    checks = []
+    monkeypatch.setattr(sealed, 'sealed_namespace', lambda **kw: checks.append(kw))
+    monkeypatch.setattr(sealed, 'PRIVATE_DIRS', (str(tmp_path / 'absent'),))
+    monkeypatch.setattr(sealed, 'load_manifest', lambda *args: pytest.fail('Privileged role read a volume'))
+    snapshot = (b'{"nftables":[]}' if operation == 'install'
+                else raw(ruleset(plan.binding.addresses)))
+    monkeypatch.setattr(sealed, '_kernel_snapshot', lambda: snapshot)
+    commands = []
+    monkeypatch.setattr(sealed, '_nft', lambda *args, **kw: commands.append((args, kw)))
+    role = getattr(sealed, operation)
+    report = role(plan.digest, namespace, plan.encode())
+    assert report['manifest_sha256'] == plan.digest
+    assert report['external_execution'] is False
+    assert report['kernel_verified'] is (operation == 'inspect')
+    assert checks == [{'uid': 0, 'capability': sealed.NET_ADMIN, 'expected': namespace}]
+    assert len(commands) == (1 if operation == 'install' else 0)
+    commands.clear()
+    with pytest.raises(ValueError):
+        role(plan.digest, namespace, plan.encode() + b' ')
+    with pytest.raises(ValueError):
+        role('0' * 64, namespace, plan.encode())
+    with pytest.raises(ValueError):
+        role(plan.digest, namespace, b'x' * (sealed.MAX_PLAN_BYTES + 1))
+    assert commands == []
+    (tmp_path / 'absent').mkdir()
+    with pytest.raises(ValueError):
+        role(plan.digest, namespace, plan.encode())
+    assert commands == []

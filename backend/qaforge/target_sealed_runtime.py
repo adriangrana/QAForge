@@ -19,6 +19,7 @@ import time
 from .target_firewall import render_public_firewall
 from .target_kernel import MAX_RULESET_BYTES, require_empty_ruleset, verify_ruleset
 from .target_runtime import PLAN_PATH, load_manifest
+from .target_launch import MAX_PLAN_BYTES, decode_plan
 
 PRIVATE_DIRS = ("/plan", "/connector", "/ipc")
 UID = 10001
@@ -68,7 +69,13 @@ def init_volume(path):
 
 
 def _nft(*args, raw=None):
-    result = subprocess.run(["nft", *args], input=raw, capture_output=True, timeout=5, check=True)
+    operation = "install-ruleset" if args == ("-f", "-") else "list-ruleset"
+    try:
+        result = subprocess.run(["nft", *args], input=raw, capture_output=True, timeout=5, check=True)
+    except (OSError, subprocess.SubprocessError):
+        # Fixed category only; never expose native diagnostics or manifest bytes.
+        print(f"Sealed nft operation failed: {operation}", file=sys.stderr)
+        raise
     if len(result.stdout) > MAX_RULESET_BYTES or len(result.stderr) > MAX_RULESET_BYTES:
         raise ValueError("Kernel output exceeds bound")
     return result.stdout
@@ -80,9 +87,29 @@ def _kernel_snapshot():
     return _nft("-j", "list", "ruleset")
 
 
-def install(digest, namespace):
-    sealed_namespace(uid=0, capability=NET_ADMIN, expected=namespace)
-    plan = load_manifest(PLAN_PATH, digest)
+def read_staged(digest):
+    # The unprivileged owner, not the NET_ADMIN role, reads the private plan.
+    sealed_namespace(uid=UID)
+    return load_manifest(PLAN_PATH, digest).encode()
+
+
+def _kernel_plan(digest, namespace, raw):
+    try:
+        sealed_namespace(uid=0, capability=NET_ADMIN, expected=namespace)
+        if any(Path(path).exists() for path in (*PRIVATE_DIRS, "/cert", "/trust")):
+            raise ValueError("Privileged helper must not mount runtime material")
+    except (ValueError, OSError):
+        print("Sealed kernel namespace prerequisites denied", file=sys.stderr)
+        raise
+    try:
+        return decode_plan(raw, digest)
+    except ValueError:
+        print("Sealed kernel manifest input denied", file=sys.stderr)
+        raise
+
+
+def install(digest, namespace, raw):
+    plan = _kernel_plan(digest, namespace, raw)
     require_empty_ruleset(_kernel_snapshot())
     firewall = render_public_firewall(plan.binding.addresses).encode("ascii")
     _nft("-f", "-", raw=firewall)
@@ -92,9 +119,8 @@ def install(digest, namespace):
             "kernel_verified": False, "external_execution": False}
 
 
-def inspect(digest, namespace):
-    sealed_namespace(uid=0, capability=NET_ADMIN, expected=namespace)
-    plan = load_manifest(PLAN_PATH, digest)
+def inspect(digest, namespace, raw):
+    plan = _kernel_plan(digest, namespace, raw)
     snapshot = _kernel_snapshot()
     try:
         semantic = verify_ruleset(snapshot, plan.binding.addresses)
@@ -130,8 +156,11 @@ def main():
         elif len(args) == 2 and args[0] == "init-volume":
             init_volume(args[1])
             print("Private volume initialized")
+        elif len(args) == 2 and args[0] == "read-staged":
+            sys.stdout.buffer.write(read_staged(args[1]))
         elif len(args) == 3 and args[0] in ("install", "inspect"):
-            report = (install if args[0] == "install" else inspect)(args[1], args[2])
+            raw = sys.stdin.buffer.read(MAX_PLAN_BYTES + 1)
+            report = (install if args[0] == "install" else inspect)(args[1], args[2], raw)
             print(json.dumps(report, sort_keys=True, separators=(",", ":")))
         elif len(args) == 2 and args[0] == "unprivileged":
             sealed_namespace(uid=UID, expected=args[1])

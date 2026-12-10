@@ -437,3 +437,7 @@ Reference rehearsal: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./
 ### Local upgrade rehearsal readiness correction
 
 Owner local upgrade rehearsal at 72e2810 restored the actual schema-11 archive with exact fingerprints, then stopped at Windows PowerShell 5.1 NativeCommandError from the transient direct urllib readiness probe. No migration failure or successful upgrade established; original persistent volume remains outside the isolated rehearsal. Replace direct docker exec health polling with Docker-managed bounded healthcheck using a quiet fixed loopback module, proxy disabled, and inspect health state. Preserve full startup diagnostics on failure without treating Uvicorn stderr as a terminating PowerShell error. Optional image removal no longer masks an earlier error. No acceptance or fingerprint checks relaxed; repeat the full isolated rehearsal on the new exact commit. No schema change.
+
+### M2.3 sealed provisioning — native correction pending
+
+Native TargetSealed at `1d781c4`: 59 Python tests passed, first kernel installation failed after staging. Correction separates unprivileged manifest readback from mount-free NET_ADMIN helpers and verifies canonical bytes/digest on bounded stdin. No added permissions, routes or schema changes. Native focused rerun required; no M2.3 acceptance claimed. See `docs/HANDOFF.md`.
