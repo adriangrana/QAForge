@@ -97,3 +97,48 @@ def test_sealed_kernel_role_consumes_exact_input_without_volume(operation, tmp_p
     with pytest.raises(ValueError):
         role(plan.digest, namespace, plan.encode())
     assert commands == []
+
+@pytest.mark.parametrize('which', ['connector', 'browser'])
+@pytest.mark.parametrize('outcome', ['denied', 'unavailable', 'success'])
+def test_sealed_role_probe_requires_protocol_denial(which, outcome, monkeypatch):
+    from qaforge import target_sealed_roles as roles
+    plan = prepare()
+    error, message, attr = (
+        (roles.ConnectorDenied, 'Connector request denied', 'request_pinned')
+        if which == 'connector' else
+        (roles.BridgeDenied, 'Bridge request denied', 'request_document')
+    )
+    calls = []
+
+    def operation(*args, **kwargs):
+        calls.append((args, kwargs))
+        if outcome != 'success':
+            raise error(message if outcome == 'denied' else 'Unavailable')
+
+    monkeypatch.setattr(roles, attr, operation)
+    probe = getattr(roles, 'probe_' + which)
+    if outcome == 'denied':
+        probe(plan, deadline=123)
+    else:
+        with pytest.raises((error, ValueError)):
+            probe(plan, deadline=123)
+    assert len(calls) == 1
+    assert calls[0][1] == {'deadline': 123}
+    args = calls[0][0]
+    if which == 'connector':
+        assert args == (roles.CONNECTOR_SOCKET, roles._connector_plan(plan),
+                        1, plan.binding.addresses[0], plan.start_path)
+    else:
+        assert args == (roles.BROWSER_SOCKET, plan.binding.policy.scope.origin + plan.start_path)
+
+
+def test_sealed_role_refuses_transport_reservation_and_liveness(capsys):
+    from qaforge import target_sealed_roles as roles
+    with pytest.raises(roles.ConnectorDenied):
+        roles._deny_transport('example.com', '1.1.1.1', '/')
+    with pytest.raises(ValueError):
+        roles._deny_reservation(None, 'https://example.com/', 'GET')
+    with pytest.raises(ValueError):
+        roles._deny_liveness(None, 1, 'https://example.com/', 'GET')
+    assert capsys.readouterr().out.splitlines() == [
+        'Sealed connector transport denied', 'Sealed broker reservation denied']

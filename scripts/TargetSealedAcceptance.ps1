@@ -34,10 +34,18 @@ function Invoke-QAForgeTargetSealedAcceptance {
         try { & "$PSScriptRoot/Invoke-M2SealedProvisioning.ps1" -Project $Project -Manifest $file -Digest ('0' * 64) -WorkerImage $WorkerImage -ConfirmSealed | Out-Null }
         catch { $bad = $_.Exception.Message -ceq 'Sealed manifest digest mismatch' }
         Check ($bad -and -not (Test-Path -LiteralPath $journal)) "sealed $variant mismatched digest denied before resources"
-        $result = & "$PSScriptRoot/Invoke-M2SealedProvisioning.ps1" -Project $Project -Manifest $file -Digest $digest -WorkerImage $WorkerImage -ConfirmSealed
+        $result = & "$PSScriptRoot/Invoke-M2SealedProvisioning.ps1" -Project $Project -Manifest $file -Digest $digest -WorkerImage $WorkerImage -ConfirmSealed -VerifyRoles
         Check ($result.kernel_verified -eq $true -and $result.network_sealed -eq $true -and $result.cleanup_verified -eq $true -and
             $result.session_claimed -eq $false -and $result.external_execution -eq $false -and
             $result.manifest_sha256 -ceq $digest -and ($result.addresses -join ',') -ceq (($addresses | Sort-Object) -join ',')) "sealed $variant real kernel policy independently verified with no destination traffic"
+        $roleEvidence = $result.role_integration
+        Check ($roleEvidence.schema -ceq 'qaforge-sealed-role-evidence-v1' -and
+            $roleEvidence.manifest_sha256 -ceq $digest -and $roleEvidence.connector_namespace -ceq $result.namespace -and
+            $roleEvidence.broker_namespace -cnotmatch '^$' -and $roleEvidence.browser_namespace -cnotmatch '^$' -and
+            $roleEvidence.broker_namespace -cne $result.namespace -and $roleEvidence.browser_namespace -cne $result.namespace -and
+            $roleEvidence.broker_namespace -cne $roleEvidence.browser_namespace -and
+            $roleEvidence.connector_transport_denied -eq $true -and $roleEvidence.browser_reservation_denied -eq $true -and
+            $roleEvidence.external_execution -eq $false -and $roleEvidence.kernel_policy_sha256 -ceq $result.kernel_policy_sha256) "sealed $variant real private role IPC denials and unchanged kernel policy"
         $spec = Read-QAForgeSplitResourceJournal -Path $journal -Project $Project -SessionId ([guid]$session) -Digest $digest -Profile static
         $roles = Get-QAForgeOwnedSplitContainers -Project $Project -SessionId ([guid]$session) -Digest $digest -Profile static
         $storage = Get-QAForgeOwnedSplitStorage $spec

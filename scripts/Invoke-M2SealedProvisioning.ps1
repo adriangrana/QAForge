@@ -6,7 +6,8 @@ param(
     [Parameter(Mandatory=$true)][string]$Manifest,
     [Parameter(Mandatory=$true)][string]$Digest,
     [Parameter(Mandatory=$true)][string]$WorkerImage,
-    [switch]$ConfirmSealed
+    [switch]$ConfirmSealed,
+    [switch]$VerifyRoles
 )
 $ErrorActionPreference = 'Stop'
 if (-not $ConfirmSealed -or $Project -cnotmatch '^qaforge-m1-(test|focus)-[a-f0-9]{8}$' -or
@@ -150,8 +151,40 @@ try {
                 $storage.volumes.Count -ne 3 -or @($storage.volumes | Where-Object { @("$Project-split-plan","$Project-split-ipc","$Project-split-connector") -cnotcontains $_ }).Count) {
                 throw 'Unexpected sealed resource inventory'
             }
+            # A separate explicit negative role integration gate, still no DB or IP access.
+            if ($VerifyRoles) {
+                . "$PSScriptRoot/TargetSealedRoles.ps1"
+                $roleEvidence = Invoke-QAForgeSealedRoles -Project $Project -Holder $holder -Namespace $namespace -ImageId $imageId -Digest $Digest -Common $common -Mounts $mounts -Spec $spec
+                $roleInventory = Get-QAForgeOwnedSplitContainers -Project $Project -SessionId $sessionId -Digest $Digest -Profile static
+                if ($roleInventory.ids.Count -ne 4 -or $roleInventory.by_role.holder -cne $holder -or
+                    $roleInventory.by_role.connector -cne $roleEvidence.connector_id -or
+                    $roleInventory.by_role.broker -cne $roleEvidence.broker_id -or
+                    $roleInventory.by_role.browser -cne $roleEvidence.browser_id) {
+                    throw 'Unexpected sealed role inventory'
+                }
+                Assert-Holder
+                $postResult = Invoke-QAForgeBoundedDocker -Arguments ($setup + @('inspect',$Digest,$namespace)) -InputText $readback.stdout -TimeoutSeconds 30
+                $postResult | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath (Join-Path $root 'sealed-inspect-after-roles-private.json') -Encoding UTF8
+                $post = Read-SealedJson $postResult
+                if ($post.schema -cne 'qaforge-sealed-kernel-evidence-v1' -or $post.session_id -cne $spec.session -or
+                    $post.manifest_sha256 -cne $Digest -or $post.namespace -cne $namespace -or
+                    $post.firewall_sha256 -cne $evidence.firewall_sha256 -or $post.kernel_policy_sha256 -cne $evidence.kernel_policy_sha256 -or
+                    ($post.addresses -join ',') -cne ($evidence.addresses -join ',') -or
+                    $post.kernel_verified -ne $true -or $post.network_sealed -ne $true -or $post.external_execution -ne $false) {
+                    throw 'Sealed kernel policy changed after role integration'
+                }
+                $postSnapshot = [Convert]::FromBase64String([string]$post.kernel_snapshot_base64)
+                if ($postSnapshot.Length -lt 1 -or $postSnapshot.Length -gt 65536) { throw 'Invalid post-role kernel snapshot' }
+                $postSha = [Security.Cryptography.SHA256]::Create()
+                try { $postDigest = [BitConverter]::ToString($postSha.ComputeHash($postSnapshot)).Replace('-','').ToLowerInvariant() }
+                finally { $postSha.Dispose() }
+                if ($postDigest -cne $post.kernel_snapshot_sha256) { throw 'Post-role kernel snapshot digest mismatch' }
+                [IO.File]::WriteAllBytes((Join-Path $root 'sealed-kernel-after-roles.json'),$postSnapshot)
+                $roleEvidence | Add-Member -NotePropertyName kernel_policy_sha256 -NotePropertyValue $post.kernel_policy_sha256
+                $evidence | Add-Member -NotePropertyName role_integration -NotePropertyValue $roleEvidence
+            }
             # Check live approval again before returning evidence; no claim,
-            # reservation, broker/connector launch or report import.
+            # reservation or report import.
             Write-QAForgeDockerOutput (Invoke-QAForgeBoundedDocker -Arguments $preflightArgs -InputText $raw) | Out-Host
         } catch {
             if ($_.Exception.Message -match 'deadline exceeded|stdin write failed|output capture failed|exit code unavailable') {
