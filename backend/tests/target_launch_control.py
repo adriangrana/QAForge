@@ -57,6 +57,7 @@ def main():
     assert verified.returncode == 0 and b"preflight only" in verified.stdout
     assert cli(["check", "0"*64], cli_raw).returncode == 2
     assert cli(["claim"], cli_raw).returncode == 2
+    assert cli(["receipt", cli_digest.decode("ascii")], cli_raw).returncode == 2
     assert cli(["prepare"], json.dumps({**request, "confirmed": False}).encode("ascii")).returncode == 2
     assert cli(["prepare"], b'{"confirmed":true,' + json.dumps(request).encode("ascii")[1:]).returncode == 2
     with store.connect() as conn:
@@ -107,6 +108,7 @@ def main():
     alternate = replace(plan, start_path="/catalog")
     assert alternate.digest != plan.digest and alternate.intent == intent
     denied(lambda: sessions.read_static_receipt(plan))
+    assert cli(["receipt", digest], raw).returncode == 2
     denied(lambda: sessions.reserve_static(alternate, ORIGIN + "/", "GET"))
     denied(lambda: sessions.reserve_static(plan, ORIGIN + "/outside", "GET"))
     assert sessions.reserve_static(plan, ORIGIN + "/", "GET") == 1
@@ -126,6 +128,17 @@ def main():
         "schema": "qaforge-static-broker-receipt-v1", "session_id": str(intent.id),
         "manifest_sha256": digest, "requests_used": 2, "close_reason": "cancelled"}
     denied(lambda: sessions.read_static_receipt(prepare(fresh())))
+    for wrong_raw, wrong_digest in ((raw, "0"*64), (alternate.encode(), alternate.digest),
+                                    (raw+b" ", digest)):
+        rejected = cli(["receipt", wrong_digest], wrong_raw)
+        assert rejected.returncode == 2 and not rejected.stdout
+    # Repeated trusted reads never consume a reservation or change the closed row.
+    expected_receipt = sessions.read_static_receipt(plan)
+    for _ in range(2):
+        observed = cli(["receipt", digest], raw)
+        assert observed.returncode == 0 and not observed.stderr
+        assert json.loads(observed.stdout) == expected_receipt
+    assert sessions.read_static_receipt(plan) == expected_receipt
     # Only the claimed synthetic plan is emitted; host retains it as evidence,
     # not as a reusable launch permission.
     print(raw.decode("ascii"))

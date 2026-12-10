@@ -22,6 +22,34 @@ function Invoke-QAForgeTargetTopologyAcceptance {
     Invoke-QAForgeControlledSupervisor -Project $Project -Operation { Invoke-QAForgeTargetTopologyAcceptanceCore @forward }
 }
 
+# Host independently reads the committed row through the trusted local API
+# container, not broker stdout or a browser-provided observation.
+function Read-QAForgeStaticTerminalReceipt {
+    param([string[]]$Compose,[string]$PlanText,[string]$Digest,[string]$SessionId,
+          [ValidateSet('completed','cancelled','failed')][string]$Reason,
+          [int]$ExpectedRequests,[string]$Path)
+    if ($Digest -cnotmatch '^[a-f0-9]{64}$' -or $ExpectedRequests -lt 0 -or $ExpectedRequests -gt 100) {
+        throw 'Invalid static receipt expectation'
+    }
+    $result = Invoke-QAForgeBoundedDocker -Arguments ($Compose + @('exec','-T','api','python','-m','qaforge.m2_target_launch','receipt',$Digest)) -InputText $PlanText
+    if ($result.exit_code -ne 0 -or $result.stderr.Length -ne 0 -or
+        $result.stdout.Length -lt 1 -or $result.stdout.Length -gt 1024) {
+        throw 'Static terminal receipt unavailable'
+    }
+    $record = $result.stdout | ConvertFrom-Json
+    $fields = @($record.PSObject.Properties.Name | Sort-Object)
+    if (($fields -join ',') -cne 'close_reason,manifest_sha256,requests_used,schema,session_id' -or
+        $record.schema -cne 'qaforge-static-broker-receipt-v1' -or
+        $record.session_id -cne $SessionId -or $record.manifest_sha256 -cne $Digest -or
+        $record.close_reason -cne $Reason -or
+        ($record.requests_used -isnot [int] -and $record.requests_used -isnot [long]) -or
+        $record.requests_used -ne $ExpectedRequests) {
+        throw 'Static terminal receipt does not match trusted run outcome'
+    }
+    [IO.File]::WriteAllText($Path,$result.stdout,[Text.Encoding]::ASCII)
+    Write-Host "Verified independent durable terminal receipt: $Reason, $ExpectedRequests reservations"
+}
+
 function Invoke-QAForgeTargetTopologyAcceptanceCore {
     param([string]$Project,[string]$Root,[string]$WorkerImage,[string]$Base,[hashtable]$Headers,[guid]$ProjectId,[switch]$PersistReport,[switch]$VerifyDashboard,[switch]$ManifestRun,[switch]$CancelRun,[switch]$RecoveryRun,[switch]$ComparisonRun,[ValidateSet('clean','defective')][string]$LabProfile,[pscustomobject]$LabRequest,[string]$WorkspaceProject)
     if ($Project -cnotmatch '^qaforge-m1-(test|focus)-[a-f0-9]{8}$') { throw 'Split topology requires a disposable project' }
@@ -275,6 +303,7 @@ function Invoke-QAForgeTargetTopologyAcceptanceCore {
                     if ($remaining -gt 0) { Start-Sleep -Milliseconds ([int][math]::Ceiling($remaining*1000)) }
                     Invoke-QAForgeJournaledSessionRecovery -Path $journal -Project $Project -SessionId ([guid]$identity[3]) -Digest $planDigest -Profile static
                     Write-QAForgeDockerOutput (Invoke-QAForgeBoundedDocker -Arguments ($compose + @('exec','-T','api','python','-','recovered') + $identity + @($planDigest)) -InputText (Get-Content -Raw -LiteralPath 'backend/tests/target_recovery_control.py'))
+                    Read-QAForgeStaticTerminalReceipt -Compose $compose -PlanText $planText -Digest $planDigest -SessionId $identity[3] -Reason failed -ExpectedRequests 1 -Path (Join-Path $Root 'static-terminal-receipt.json')
                     Check $true "expired interrupted session marked failed idempotently; no report or reused budget"
                     return
                 }
@@ -292,6 +321,7 @@ function Invoke-QAForgeTargetTopologyAcceptanceCore {
                 Check $true "cancelled durable session rejects new reads, relaunch, success close and report import"
                 $kernelAfter = Get-QAForgeRoutedFirewallSnapshot -Setup $setup -WorkerImage $WorkerImage -Allowed $upstreamIp -Holder $holder -Path (Join-Path $Root 'cancel-firewall-after.json')
                 Assert-QAForgeRoutedFirewallTraffic -Before $kernelBefore -After $kernelAfter -Log (Join-Path $Root 'cancel-firewall-counters.log')
+                Read-QAForgeStaticTerminalReceipt -Compose $compose -PlanText $planText -Digest $planDigest -SessionId $identity[3] -Reason cancelled -ExpectedRequests 1 -Path (Join-Path $Root 'static-terminal-receipt.json')
                 Check $true "independent kernel egress remained enforced during live cancellation"
                 return
             }
@@ -339,6 +369,9 @@ function Invoke-QAForgeTargetTopologyAcceptanceCore {
         }
         $kernelAfter = Get-QAForgeRoutedFirewallSnapshot -Setup $setup -WorkerImage $WorkerImage -Allowed $upstreamIp -Holder $holder -Path (Join-Path $Root 'split-firewall-after.json')
         Assert-QAForgeRoutedFirewallTraffic -Before $kernelBefore -After $kernelAfter -Log (Join-Path $Root 'split-firewall-counters.log')
+        if ($ManifestRun) {
+            Read-QAForgeStaticTerminalReceipt -Compose $compose -PlanText $planText -Digest $planDigest -SessionId $identity[3] -Reason completed -ExpectedRequests $readBudget -Path (Join-Path $Root 'static-terminal-receipt.json')
+        }
         Check $true "split Chromium, durable DB broker and independent kernel-filtered TLS connector completed $readBudget approved reads"
         if ($PersistReport) {
             $payloadFile = Join-Path $Root 'controlled-observations.json'
