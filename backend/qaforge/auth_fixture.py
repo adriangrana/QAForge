@@ -19,13 +19,19 @@ ACCOUNT = ORIGIN + "/account"
 MARK = ORIGIN + "/mark"
 COOKIE = "qaforge_session"
 IDENTITY = "synthetic-viewer"
+# Existing standalone journey retained; scoped plans only use reader/editor.
+IDENTITIES = {"legacy": (IDENTITY, True), "reader": ("synthetic-reader", False),
+              "editor": ("synthetic-editor", True)}
 MARK_BODY = b"value=checked"
 LOGIN_HTML = '<h1>Fixture login</h1><form id="login" method="post" action="/session"><input name="username" required><input type="password" name="password" required><button type="submit">Sign in</button></form>'
 MARK_HTML = '<form id="mark" method="post" action="/mark"><input type="hidden" name="value" value="checked"><button type="submit">Mark checked</button></form>'
 
 
 class AuthFixture:
-    def __init__(self):
+    def __init__(self, profile="legacy"):
+        if type(profile) is not str or profile not in IDENTITIES:
+            raise ValueError("Unknown synthetic identity")
+        self.identity, self.can_mutate = IDENTITIES[profile]
         self._lock = Lock()
         self._password = token_urlsafe(24)
         self._token = None
@@ -35,7 +41,7 @@ class AuthFixture:
 
     def credentials(self):
         with self._lock:
-            return IDENTITY, self._password
+            return self.identity, self._password
 
     def login_body(self):
         username, password = self.credentials()
@@ -62,7 +68,7 @@ class AuthFixture:
                 if self._attempted:
                     return 403, "Fixture request denied", None
                 self._attempted = True
-                expected = urlencode({"username": IDENTITY, "password": self._password}).encode("ascii")
+                expected = urlencode({"username": self.identity, "password": self._password}).encode("ascii")
                 if cookie or not compare_digest(body, expected):
                     return 401, "Fixture authentication denied", None
                 self._token = token_urlsafe(32)
@@ -71,10 +77,12 @@ class AuthFixture:
                 if not authenticated:
                     return 401, "Fixture authentication required", None
                 state = "checked" if self._checked else "initial"
-                return 200, '<h1>Fixture account</h1><p id="state">' + state + "</p>" + MARK_HTML, None
+                return 200, '<h1>Fixture account</h1><p id="state">' + state + "</p>" + (MARK_HTML if self.can_mutate else ""), None
             if method == "POST" and url == MARK and body == MARK_BODY:
                 if not authenticated:
                     return 401, "Fixture authentication required", None
+                if not self.can_mutate:
+                    return 403, "Fixture request denied", None
                 if self._checked:
                     return 409, "Fixture already checked", None
                 self._checked = True
@@ -83,8 +91,10 @@ class AuthFixture:
 
 
 @contextmanager
-def auth_fixture():
-    state = AuthFixture()
+def auth_fixture(*, profile="legacy", max_requests=12):
+    if type(max_requests) is not int or not 1 <= max_requests <= 12:
+        raise ValueError("Invalid auth fixture budget")
+    state = AuthFixture(profile)
     audit = {"accepted": 0, "denied": 0, "budget_denied": 0}
     lock = Lock()
     rate = RequestRate()
@@ -93,7 +103,7 @@ def auth_fixture():
     def admit():
         nonlocal reserved
         with lock:
-            if reserved >= 12:
+            if reserved >= max_requests:
                 audit["budget_denied"] += 1
                 return False
             if not rate.admit():

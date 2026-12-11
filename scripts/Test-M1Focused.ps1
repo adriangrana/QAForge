@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)]
-    [ValidateSet('Fingerprint','Regression','Navigation','Isolation','Observation','Cyclic','Resources','FormPolicy','Exports','Backup','Dashboard','Environments','TargetPolicy','UIProbe','Targets','TargetReadiness','GatewayBridge','TargetPipeline','TargetEgress','TargetFirewall','TargetConnector','TargetTopology','TargetReports','TargetReportUI','TargetLaunch','TargetProvision','TargetLifecycle','TargetLifecycleBatch','TestLibrary','TestSuites','TestRegressions','ApiStatusContracts','ApiJsonContracts','ApiJsonJobs','ApiSavedContracts','ApiScalarAssertions','ApiTlsTransport','ApiJsonLaunch','ApiTlsReports','ApiJsonRecovery','TargetStaticRecovery','TargetHostRecovery','TargetLab','UxRemediation','TargetSealed','AuthFixture')]
+    [ValidateSet('Fingerprint','Regression','Navigation','Isolation','Observation','Cyclic','Resources','FormPolicy','Exports','Backup','Dashboard','Environments','TargetPolicy','UIProbe','Targets','TargetReadiness','GatewayBridge','TargetPipeline','TargetEgress','TargetFirewall','TargetConnector','TargetTopology','TargetReports','TargetReportUI','TargetLaunch','TargetProvision','TargetLifecycle','TargetLifecycleBatch','TestLibrary','TestSuites','TestRegressions','ApiStatusContracts','ApiJsonContracts','ApiJsonJobs','ApiSavedContracts','ApiScalarAssertions','ApiTlsTransport','ApiJsonLaunch','ApiTlsReports','ApiJsonRecovery','TargetStaticRecovery','TargetHostRecovery','TargetLab','UxRemediation','TargetSealed','AuthFixture','AuthEnvironment')]
     [string]$Suite,
     [ValidateRange(1024,65535)][int]$Port = 18082,
     [switch]$ColdBuild,
@@ -62,7 +62,7 @@ try {
             Invoke-QAForgeBoundedNativeAcceptance
             . ./scripts/TargetHostRecoveryAcceptance.ps1
             Invoke-QAForgeHostRecoveryAcceptance -Project $project -Root $root -WorkerImage $workerImage
-        } elseif ($Suite -notin @('Backup','Dashboard','Environments','Targets','TargetReadiness','TargetPipeline','TargetTopology','TargetReports','TargetReportUI','TargetLaunch','TargetProvision','TargetLifecycle','TargetLifecycleBatch','TestLibrary','TestSuites','TestRegressions','ApiStatusContracts','ApiJsonJobs','ApiSavedContracts','ApiJsonLaunch','ApiTlsReports','ApiJsonRecovery','TargetStaticRecovery','TargetLab','UxRemediation','TargetSealed')) {
+        } elseif ($Suite -notin @('Backup','Dashboard','Environments','Targets','TargetReadiness','TargetPipeline','TargetTopology','TargetReports','TargetReportUI','TargetLaunch','TargetProvision','TargetLifecycle','TargetLifecycleBatch','TestLibrary','TestSuites','TestRegressions','ApiStatusContracts','ApiJsonJobs','ApiSavedContracts','ApiJsonLaunch','ApiTlsReports','ApiJsonRecovery','TargetStaticRecovery','TargetLab','UxRemediation','TargetSealed','AuthEnvironment')) {
             $testArgs = @('-q','-rP','-p','no:cacheprovider')
             switch ($Suite) {
                 'Navigation' { $testArgs += 'backend/tests/http_browser_acceptance.py' }
@@ -71,7 +71,7 @@ try {
                 'Cyclic' { $testArgs += 'backend/tests/cyclic_acceptance.py' }
                 'Resources' { $testArgs += 'backend/tests/resource_acceptance.py' }
                 'FormPolicy' { $testArgs += 'backend/tests/forms_policy_acceptance.py' }
-                'AuthFixture' { $testArgs += @('backend/tests/test_auth_fixture.py','backend/tests/auth_browser_acceptance.py') }
+                'AuthFixture' { $testArgs += @('backend/tests/test_auth_fixture.py','backend/tests/auth_browser_acceptance.py','backend/tests/test_auth_plan.py') }
                 'Exports' { $testArgs += 'backend/tests/export_acceptance.py' }
                 'TargetPolicy' { $testArgs += @('backend/tests/test_target_scope.py','backend/tests/test_target_authorization.py','backend/tests/test_target_gateway.py','backend/tests/test_target_transport.py','backend/tests/test_target_tls.py','backend/tests/test_target_deadline.py','backend/tests/test_target_configuration.py','backend/tests/test_target_session.py','backend/tests/test_target_session_read.py') }
                 'UIProbe' { $testArgs += @('backend/tests/test_ui_probe.py','backend/tests/ui_probe_acceptance.py') }
@@ -115,7 +115,42 @@ try {
             $h = @{Authorization=$headers.Authorization; 'Idempotency-Key'=[guid]::NewGuid().ToString()}
             $formProject = Invoke-RestMethod -Method Post -Uri "$base/projects" -Headers $h -ContentType 'application/json' -Body '{"name":"Focused backup fixture","scope_version":"http-demo-form-v1"}' -TimeoutSec 10
             Check ($formProject.scope.version -eq 'http-demo-form-v1' -and -not $formProject.scope.external_targets) "focused fixture project uses synthetic form scope"
-            if ($Suite -eq 'TargetSealed') {
+            if ($Suite -eq 'AuthEnvironment') {
+                . ./scripts/BoundedNative.ps1
+                Docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --shm-size 512m $workerImage python -m pytest -q -p no:cacheprovider backend/tests/test_auth_plan.py backend/tests/test_auth_fixture.py backend/tests/auth_browser_acceptance.py | Tee-Object -FilePath (Join-Path $root 'auth-unit-browser.log')
+                Check $true "canonical scoped identities, HTTP role enforcement and existing authentication journey"
+                $eh = @{Authorization=$headers.Authorization; 'Idempotency-Key'=[guid]::NewGuid().ToString()}
+                $environment = Invoke-RestMethod -Method Post -Uri "$base/projects/$($formProject.id)/environments" -Headers $eh -ContentType 'application/json' -Body '{"name":"Read only authentication fixture","scope_version":"http-demo-v1"}' -TimeoutSec 10
+                $projectId = ([guid]$formProject.id).ToString()
+                $readerId = ([guid]$environment.id).ToString()
+                $denied = Invoke-QAForgeBoundedDocker -Arguments ($compose + @('exec','-T','api','python','-m','qaforge.m2_auth_plan',$projectId,$readerId,'fixture:editor','confirm-synthetic'))
+                if ($denied.exit_code -ne 2 -or $denied.stdout.Trim()) { throw 'Read-only environment accepted editor' }
+                $missing = Invoke-QAForgeBoundedDocker -Arguments ($compose + @('exec','-T','api','python','-m','qaforge.m2_auth_plan',$projectId,([guid]::NewGuid().ToString()),'fixture:reader','confirm-synthetic'))
+                if ($missing.exit_code -ne 2 -or $missing.stdout.Trim()) { throw 'Missing environment accepted' }
+                Check $true "trusted PostgreSQL scope lookup refuses editor in narrowed environment and missing identity"
+                foreach ($item in @(@{role='reader';envId=$readerId;requests=8;mutate=$false},@{role='editor';envId=$projectId;requests=10;mutate=$true})) {
+                    $identity = 'fixture:' + $item.role
+                    $prepared = Invoke-QAForgeBoundedDocker -Arguments ($compose + @('exec','-T','api','python','-m','qaforge.m2_auth_plan',$projectId,$item.envId,$identity,'confirm-synthetic'))
+                    $lines = @(Write-QAForgeDockerOutput $prepared)
+                    if ($lines.Count -ne 2 -or $lines[1] -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid authentication plan output' }
+                    $planFile = Join-Path $root "auth-$($item.role)-plan.json"
+                    [IO.File]::WriteAllText($planFile,$lines[0],[Text.Encoding]::ASCII)
+                    if ((Get-FileHash -LiteralPath $planFile -Algorithm SHA256).Hash.ToLowerInvariant() -cne $lines[1]) { throw 'Auth plan digest mismatch' }
+                    $workerArgs = @('run','--rm','-i','--init','--network','none','--user','10001:10001','--cap-drop','ALL','--security-opt','no-new-privileges','--pids-limit','256','--memory','2g','--shm-size','512m',$workerImage,'python','-m','qaforge.auth_runner','scoped',$lines[1],$projectId,$item.envId)
+                    $observed = Invoke-QAForgeBoundedDocker -Arguments $workerArgs -InputText $lines[0] -TimeoutSeconds 60
+                    if ($observed.exit_code -ne 0 -or $observed.stderr.Length -ne 0 -or $observed.stdout.Length -gt 2048) { throw 'Scoped auth worker failed' }
+                    $receipt = $observed.stdout | ConvertFrom-Json
+                    if ($receipt.schema -cne 'qaforge-auth-fixture-v1' -or $receipt.project_id -cne $projectId -or
+                        $receipt.environment_id -cne $item.envId -or $receipt.identity_ref -cne $identity -or
+                        $receipt.plan_sha256 -cne $lines[1] -or $receipt.status -cne 'completed' -or
+                        $receipt.requests -ne $item.requests -or $receipt.controlled_mutation -ne $item.mutate -or
+                        $receipt.unauthenticated_denied -ne $true -or $receipt.authenticated_read -ne $true -or
+                        $receipt.stale_session_denied -ne $true -or $receipt.seed_restored -ne $true -or
+                        $receipt.external_execution -ne $false) { throw 'Scoped auth receipt mismatch' }
+                    [IO.File]::WriteAllText((Join-Path $root "auth-$($item.role)-receipt.json"),$observed.stdout,[Text.Encoding]::ASCII)
+                    Check $true "actual isolated $($item.role) Chromium journey matches exact environment and plan"
+                }
+            } elseif ($Suite -eq 'TargetSealed') {
                 Docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 256m $workerImage python -m pytest -q -p no:cacheprovider backend/tests/test_target_kernel.py backend/tests/test_target_launch.py backend/tests/test_target_runtime.py | Tee-Object -FilePath (Join-Path $root 'sealed-kernel-unit.log')
                 Check $true "exact full kernel ruleset inspection and manifest integrity tests"
                 . ./scripts/TargetSealedAcceptance.ps1

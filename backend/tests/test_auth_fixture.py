@@ -76,3 +76,23 @@ def test_fixture_total_request_budget():
             assert send(proxy, "GET", ACCOUNT)[0] == 401
         assert send(proxy, "GET", ACCOUNT)[0] == 429
         assert audit["accepted"] == 12 and audit["budget_denied"] == 1
+
+def test_scoped_reader_cannot_mutate():
+    with auth_fixture(profile="reader") as (proxy, state, audit):
+        cookie = login(proxy, state)
+        status, body, _ = send(proxy, "GET", ACCOUNT, cookie=cookie)
+        assert status == 200 and b">initial<" in body and b'id="mark"' not in body
+        assert send(proxy, "POST", MARK, MARK_BODY, cookie)[0] == 403
+        assert b">initial<" in send(proxy, "GET", ACCOUNT, cookie=cookie)[1]
+        assert audit["denied"] == 1
+
+
+def test_scoped_editor_and_independent_session():
+    with auth_fixture(profile="editor") as (proxy, state, _):
+        cookie = login(proxy, state)
+        assert send(proxy, "POST", MARK, MARK_BODY, cookie)[0] == 200
+        with auth_fixture(profile="editor") as (other, other_state, _):
+            assert send(other, "GET", ACCOUNT, cookie=cookie)[0] == 401
+            fresh = login(other, other_state)
+            assert b">initial<" in send(other, "GET", ACCOUNT, cookie=fresh)[1]
+        assert b">checked<" in send(proxy, "GET", ACCOUNT, cookie=cookie)[1]
