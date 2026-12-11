@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)]
-    [ValidateSet('Fingerprint','Regression','Navigation','Isolation','Observation','Cyclic','Resources','FormPolicy','Exports','Backup','Dashboard','Environments','TargetPolicy','UIProbe','Targets','TargetReadiness','GatewayBridge','TargetPipeline','TargetEgress','TargetFirewall','TargetConnector','TargetTopology','TargetReports','TargetReportUI','TargetLaunch','TargetProvision','TargetLifecycle','TargetLifecycleBatch','TestLibrary','TestSuites','TestRegressions','ApiStatusContracts','ApiJsonContracts','ApiJsonJobs','ApiSavedContracts','ApiScalarAssertions','ApiTlsTransport','ApiJsonLaunch','ApiTlsReports','ApiJsonRecovery','TargetStaticRecovery','TargetHostRecovery','TargetLab','UxRemediation','TargetSealed')]
+    [ValidateSet('Fingerprint','Regression','Navigation','Isolation','Observation','Cyclic','Resources','FormPolicy','Exports','Backup','Dashboard','Environments','TargetPolicy','UIProbe','Targets','TargetReadiness','GatewayBridge','TargetPipeline','TargetEgress','TargetFirewall','TargetConnector','TargetTopology','TargetReports','TargetReportUI','TargetLaunch','TargetProvision','TargetLifecycle','TargetLifecycleBatch','TestLibrary','TestSuites','TestRegressions','ApiStatusContracts','ApiJsonContracts','ApiJsonJobs','ApiSavedContracts','ApiScalarAssertions','ApiTlsTransport','ApiJsonLaunch','ApiTlsReports','ApiJsonRecovery','TargetStaticRecovery','TargetHostRecovery','TargetLab','UxRemediation','TargetSealed','AuthFixture')]
     [string]$Suite,
     [ValidateRange(1024,65535)][int]$Port = 18082,
     [switch]$ColdBuild,
@@ -71,6 +71,7 @@ try {
                 'Cyclic' { $testArgs += 'backend/tests/cyclic_acceptance.py' }
                 'Resources' { $testArgs += 'backend/tests/resource_acceptance.py' }
                 'FormPolicy' { $testArgs += 'backend/tests/forms_policy_acceptance.py' }
+                'AuthFixture' { $testArgs += @('backend/tests/test_auth_fixture.py','backend/tests/auth_browser_acceptance.py') }
                 'Exports' { $testArgs += 'backend/tests/export_acceptance.py' }
                 'TargetPolicy' { $testArgs += @('backend/tests/test_target_scope.py','backend/tests/test_target_authorization.py','backend/tests/test_target_gateway.py','backend/tests/test_target_transport.py','backend/tests/test_target_tls.py','backend/tests/test_target_deadline.py','backend/tests/test_target_configuration.py','backend/tests/test_target_session.py','backend/tests/test_target_session_read.py') }
                 'UIProbe' { $testArgs += @('backend/tests/test_ui_probe.py','backend/tests/ui_probe_acceptance.py') }
